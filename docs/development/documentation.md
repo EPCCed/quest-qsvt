@@ -41,7 +41,8 @@ committed SVG with the same basename. Normal CMake documentation builds use the
 committed SVG files and do not require Node.
 
 The Nix development environment supplies the pinned renderers and browser.
-After entering `devenv shell` or `nix develop`, update or verify figures with:
+The reference environment for committed SVG bytes is `x86_64-linux`. After
+entering `devenv shell` or `nix develop` there, update or verify figures with:
 
 ```bash
 python docs/figures/render.py --write
@@ -50,11 +51,19 @@ python docs/figures/render.py --check
 
 Mermaid CLI `mmdc` is discovered on `PATH` and must report version 11.16.0.
 Its Nix wrapper supplies a pinned browser without using a host installation.
-Graphviz `dot` renders `.dot` files only when it reports version 14.1.4;
-SVG output varies between Graphviz releases, so this pin makes byte comparison
-defensible. The locked browser also affects text metrics; after an explicit
-browser update, inspect and regenerate paired SVGs before accepting the new
-lock. `--check` renders only to a temporary directory and leaves the
-worktree unchanged. Doxygen discovers its separately installed Awesome CSS
-assets during configuration. Missing tools or assets fail with a diagnostic;
-configuration and rendering never download replacements.
+Graphviz `dot` renders `.dot` files only when it reports version 14.1.4.
+Both renderers use DejaVu Sans: `mermaid.json` selects it for Mermaid, and
+Graphviz sources name it explicitly. On Linux the shell sets `FONTCONFIG_FILE`
+to a generated configuration containing only the locked DejaVu Sans font;
+it includes neither host font directories nor host alias rules. Renderer
+versions alone are insufficient to reproduce text metrics.
+
+After an explicit renderer, browser, font, or dependency-lock update, inspect
+and regenerate paired SVGs before accepting the new lock. Compare diagram
+labels, connections, accessibility attributes, and layout as well as running
+`--check` again. Other platforms can build documentation from the committed
+SVGs; their renderer output has not been qualified for byte equality with the
+reference environment. `--check` renders only to a temporary directory and
+leaves the worktree unchanged. Doxygen discovers its separately installed
+Awesome CSS assets during configuration. Missing tools or assets fail with a
+diagnostic; configuration and rendering never download replacements.
