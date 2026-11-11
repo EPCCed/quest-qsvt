@@ -144,6 +144,34 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 
 namespace {
 
+[[nodiscard]] auto reconstruct_physical_solution(
+		Eigen::VectorXcd const& extracted,
+		double rhs_norm,
+		double sigma_max,
+		double reciprocal_scale) -> Eigen::VectorXcd {
+	int rhs_exponent{};
+	int sigma_exponent{};
+	int reciprocal_exponent{};
+	double const rhs_fraction = std::frexp(rhs_norm, &rhs_exponent);
+	double const sigma_fraction = std::frexp(sigma_max, &sigma_exponent);
+	double const reciprocal_fraction =
+			std::frexp(reciprocal_scale, &reciprocal_exponent);
+	double const fraction = rhs_fraction / (sigma_fraction * reciprocal_fraction);
+	int const exponent = rhs_exponent - sigma_exponent - reciprocal_exponent;
+	auto const scale_component = [=](double value) {
+		int component_exponent{};
+		double const component_fraction = std::frexp(value, &component_exponent);
+		return std::scalbn(component_fraction * fraction,
+		                   component_exponent + exponent);
+	};
+	// Keep every intermediate in the normal range; only the final scalbn may
+	// produce a subnormal physical component.
+	return extracted.unaryExpr([&](std::complex<double> amplitude) {
+		return std::complex<double>{scale_component(amplitude.real()),
+		                            scale_component(amplitude.imag())};
+	});
+}
+
 template <typename Execution>
 [[nodiscard]] auto synthesize_transform_spec(
 		Execution& execution,
@@ -736,10 +764,10 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				return EXIT_FAILURE;
 			}
 			extracted_padded = std::move(*extracted);
-			double const physical_scale =
-					solve_info->sigma_max * solve_scale->reciprocal_scale;
 			Eigen::VectorXcd const solution_padded =
-					extracted_padded * (*rhs_norm / physical_scale);
+					reconstruct_physical_solution(extracted_padded, *rhs_norm,
+					                              solve_info->sigma_max,
+					                              solve_scale->reciprocal_scale);
 			Eigen::VectorXcd const solution = crop_original_solution(
 					solution_padded, solve_info->problem_geometry.original_cols);
 
