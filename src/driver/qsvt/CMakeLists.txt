@@ -1,6 +1,11 @@
 add_library(qsvt_driver OBJECT)
 add_library(quest_qsvt::qsvt_driver ALIAS qsvt_driver)
 
+if(quest_qsvt_REDUCE_GCC_DRIVER_MEMORY)
+	set_property(SOURCE src/controls.cpp APPEND PROPERTY COMPILE_OPTIONS
+		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
+endif()
+
 target_sources(
 	qsvt_driver
 	PRIVATE src/build_specs.cpp
