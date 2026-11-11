@@ -8,6 +8,7 @@
 #include <concepts>
 #include <limits>
 #include <memory>
+#include <new>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -160,6 +161,108 @@ TEST_CASE("Polynomial coefficient admission precedes source snapshotting",
 	CHECK(
 			cause->kind ==
 			qsp_tools::solvers::PipelineInfrastructureFailureKind::coefficient_limit);
+}
+
+TEST_CASE(
+		"Retention ownership is allocated before production and publication shares "
+		"payloads",
+		"[unit][qsp][pipeline][evidence][retention][allocation]") {
+	using namespace qsp_tools::solvers;
+	using Source = PipelineSourceEvidence<Real>;
+	using Completion = qsp_tools::weiss::CompletionReport<Scalar>;
+	auto calls = std::size_t{};
+	auto fail_at = std::numeric_limits<std::size_t>::max();
+	auto allocate =
+			[&]<typename Value, typename... Arguments>(Arguments&&... arguments) {
+				if (++calls == fail_at) {
+					throw std::bad_alloc{};
+				}
+				return std::make_shared<Value>(std::forward<Arguments>(arguments)...);
+			};
+	auto retention = detail::PipelineRetentionState<Real>{
+			.policy = {
+					.source = true, .normalized_target = true, .completion = true}};
+	auto capped = retention;
+	capped.policy.max_bytes = 0;
+	fail_at = 1U;
+	auto rejected_cap = detail::reserve_pipeline_artifact<Source>(
+			capped, true, 4096U * sizeof(Scalar), allocate);
+	REQUIRE_FALSE(rejected_cap.has_value());
+	CHECK(calls == 0U);
+	CHECK(std::get<PipelineInfrastructureFailure>(rejected_cap.error().cause)
+	          .kind == PipelineInfrastructureFailureKind::retention_limit);
+	fail_at = std::numeric_limits<std::size_t>::max();
+	auto reserved = detail::reserve_pipeline_artifact<Source>(
+			retention, true, 4096U * sizeof(Scalar), allocate);
+	REQUIRE(reserved.has_value());
+	CHECK(calls == 2U);
+
+	// The producing allocation is moved into the already admitted owner.
+	auto coefficients =
+			Eigen::VectorX<Scalar>::Constant(4096, Scalar{0.125, 0.0}).eval();
+	auto const* original_payload = coefficients.data();
+	auto source = reserved->commit(Source{PolynomialSourceSnapshot<Real>{
+			.basis = qsp_tools::polynomial::Basis::Chebyshev,
+			.coefficients = std::move(coefficients),
+			.offset = 0,
+			.parameters = {}}});
+	reserved->state.evidence->source = source;
+	auto const& snapshot = std::get<PolynomialSourceSnapshot<Real>>(*source);
+	CHECK(snapshot.coefficients.data() == original_payload);
+	auto const committed = reserved->state.evidence;
+
+	for (auto const allocation : {1U, 2U}) {
+		auto const before = calls;
+		fail_at = before + allocation;
+		auto rejected = detail::reserve_pipeline_artifact<Completion>(
+				reserved->state, true, 4096U * sizeof(Scalar), allocate);
+		REQUIRE_FALSE(rejected.has_value());
+		CHECK(calls == fail_at);
+		auto const* cause =
+				std::get_if<PipelineInfrastructureFailure>(&rejected.error().cause);
+		REQUIRE(cause);
+		CHECK(cause->kind ==
+		      PipelineInfrastructureFailureKind::retention_allocation_failure);
+		CHECK(rejected.error().evidence == committed);
+		CHECK_FALSE(committed->completion);
+	}
+
+	// No ownership allocation remains available while the failure is published.
+	fail_at = calls + 1U;
+	auto const before_publication = calls;
+	auto failure = detail::stage_failure<Real>(
+			PipelineFailureCode::resource_limit,
+			qsp_tools::nlft::Error::ResourceLimit, committed);
+	auto published = detail::public_failure<Real>(
+			detail::graph::IndexedFailure<detail::PipelineStageFailure<Real>>{
+					{.stage = detail::graph::StageId::inverse_nlft, .index = 0},
+					std::move(failure)});
+	CHECK(calls == before_publication);
+	CHECK(published.available_evidence() == committed);
+	CHECK(published.available_evidence()->source == source);
+	CHECK(std::get<PolynomialSourceSnapshot<Real>>(
+						*published.available_evidence()->source)
+	          .coefficients.data() == original_payload);
+	CHECK(snapshot.coefficients(4095) == Scalar{0.125, 0.0});
+}
+
+TEST_CASE(
+		"Function requests do not promise a bounded approximation-history "
+		"retention policy",
+		"[unit][qsp][pipeline][api][retention]") {
+	auto options = Options{};
+	options.retention.source = true;
+	auto request = qsp_tools::solvers::make_function_phase_request<Real>(
+			CertifiedConstant{}, 0,
+			qsp_tools::critical_point::interval_t<Real>{-1.0, 1.0}, options);
+	REQUIRE_FALSE(request.has_value());
+	CHECK(request.error().location().stage ==
+	      qsp_tools::solvers::PipelineStage::validation);
+	CHECK(request.error().code() ==
+	      qsp_tools::solvers::PipelineFailureCode::invalid_configuration);
+	CHECK(std::get<qsp_tools::solvers::PipelineRequestFailure>(
+						request.error().cause()) ==
+	      qsp_tools::solvers::PipelineRequestFailure::invalid_stage_policy);
 }
 
 }  // namespace

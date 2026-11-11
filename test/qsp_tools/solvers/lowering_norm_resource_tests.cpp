@@ -14,6 +14,8 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
           "[unit][qsp_solver][resource][controls]") {
 	auto const zero = Laurent{{Scalar{}}, 0};
 	auto options = Options{};
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
 	options.lowering.max_workspace_bytes =
 			sizeof(GQSPControlSequence<Real>::gate_type) - 1U;
 
@@ -32,7 +34,7 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
 	// Reflection is fully certified before route-specific control allocation.
 	auto const& evidence = result.error().available_evidence();
 	REQUIRE(evidence);
-	REQUIRE(evidence->completion.has_value());
+	REQUIRE(evidence->completion != nullptr);
 	REQUIRE(evidence->nlft.has_value());
 	REQUIRE(evidence->reflection_coefficients);
 	REQUIRE_FALSE(evidence->reflection_coefficients->empty());
@@ -41,8 +43,8 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
 
 TEST_CASE("QSP maps undecided certified norm resource evidence",
           "[unit][qsp_solver][resource][norm-admission]") {
-	auto const unresolved = Laurent{
-			{Scalar{0.4, 0.0}, Scalar{0.4, 0.0}, Scalar{-0.4, 0.0}}, 0};
+	auto const unresolved =
+			Laurent{{Scalar{0.4, 0.0}, Scalar{0.4, 0.0}, Scalar{-0.4, 0.0}}, 0};
 
 	auto const check = [&unresolved](Options options, weiss::Error expected) {
 		auto result = run_control(unresolved, options);
