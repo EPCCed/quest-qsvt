@@ -38,6 +38,34 @@ namespace {
 	return result;
 }
 
+[[nodiscard]] auto standard_robustness(double block_error,
+                                      double alpha,
+                                      std::size_t degree)
+		-> std::expected<double, GuaranteeError> {
+	if (degree == 0U || block_error == 0.0) {
+		return 0.0;
+	}
+
+	// Keep the ratio near one and restore its binary scale only after the
+	// square root and degree factor. The unscaled ratio need not fit in double.
+	auto error_exponent = 0;
+	auto alpha_exponent = 0;
+	auto const error_fraction = std::frexp(block_error, &error_exponent);
+	auto const alpha_fraction = std::frexp(alpha, &alpha_exponent);
+	auto exponent = error_exponent - alpha_exponent;
+	auto ratio = error_fraction / alpha_fraction;
+	if (exponent % 2 != 0) {
+		ratio *= 2.0;
+		--exponent;
+	}
+	auto const scaled = 4.0 * static_cast<double>(degree) * std::sqrt(ratio);
+	auto const result = std::ldexp(scaled, exponent / 2);
+	if (!std::isfinite(result)) {
+		return std::unexpected(GuaranteeError::ArithmeticOverflow);
+	}
+	return result;
+}
+
 [[nodiscard]] auto attributable_observation(std::optional<double> const& left,
                                             std::optional<double> const& right)
 		-> std::optional<double> {
@@ -227,7 +255,7 @@ auto product(BlockEncodingGuarantee const& lhs,
 	auto alpha = checked_multiply(lhs.alpha, rhs.alpha);
 	auto first_error = checked_multiply(lhs.alpha, rhs.block_error);
 	auto second_error = checked_multiply(rhs.alpha, lhs.block_error);
-	if (!alpha || !first_error || !second_error) {
+	if (!alpha || *alpha == 0.0 || !first_error || !second_error) {
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	auto block_error = checked_add(*first_error, *second_error);
@@ -275,9 +303,8 @@ auto estimate_standard(QSVTTransform const& transform, ErrorBudget budget)
 	report.missing_premises =
 			detail::missing_standard_premises(guarantee.validation);
 	if (report.missing_premises.empty()) {
-		auto const ratio = guarantee.block_error / guarantee.alpha;
-		auto robustness = checked_multiply(
-				4.0 * static_cast<double>(transform.degree()), std::sqrt(ratio));
+		auto robustness = standard_robustness(guarantee.block_error,
+		                                      guarantee.alpha, transform.degree());
 		if (!robustness) {
 			return std::unexpected(robustness.error());
 		}
