@@ -64,6 +64,23 @@ interval covers the physical domain. This result represents a real Chebyshev
 transformation, not the analytic unit-circle polynomial obtained by interpreting
 the same coefficients as monomials.
 
+`fitting_set` accepts ordered disjoint closed physical intervals within the
+physical domain, including singleton intervals. An empty list selects the whole
+physical domain. Parity requirements refer to the standard Chebyshev variable.
+The existing Remez adapter supports the whole physical interval with unrestricted
+parity; it reports `unsupported_request` for other combinations. A constructor
+must honor requested parity exactly: the common boundary rejects contrary
+coefficients rather than projecting them.
+
+`FixedDegreeConstructor` preserves concrete constructor, callable, and executor
+types. A caller-supplied numerical constructor has a `constexpr` static `name`
+and returns `std::expected<NumericalConstruction<Real>, Failure>` when called
+with the executor, scaled target, and fixed-degree request. It supplies exactly
+`degree + 1` increasing-order Chebyshev coefficients, plus optional sampled error
+and optimizer stopping information. A point callable is sufficient for this
+path; interval and interval-autodiff capabilities belong specifically to
+`CertifiedRemez`. No new numerical constructor is selected by default here.
+
 The stored `output_scale()` is the actual floating-point multiplier computed
 from `(1 - strict_slack) / normalization`. Construction approximates that
 multiplier times the original function. The coefficient values, fitting errors,
@@ -87,6 +104,9 @@ coefficient storage, and retains scalar evidence rather than nested Remez root
 histories. `max_result_bytes` limits the modeled result payload and owner;
 constructor workspace is separately controlled by the selected algorithm.
 `modeled_storage_bytes()` is deterministic accounting, not measured peak memory.
+It includes the result state, coefficient payload, and fitting-interval payload;
+shared-control-block and allocator overhead are excluded. Method names have
+static storage, and the result owns its fitting-set copy before construction.
 The existing `remez_approximation()` API remains available when a full Remez
 report is needed.
 

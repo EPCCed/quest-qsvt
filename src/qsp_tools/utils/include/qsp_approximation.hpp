@@ -1,11 +1,11 @@
 #pragma once
 
+#include "polynomial/core.hpp"
 #include "remez.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
 #include <memory>
-#include <string>
 #include <string_view>
 
 namespace qsp_tools::approximation {
@@ -34,16 +34,23 @@ struct Failure final {
 /** Domain of the real Chebyshev transformation, in the standard variable. */
 enum class GlobalDomain : std::uint8_t { real_unit_interval };
 
+/** Parity of coefficients in the standard Chebyshev variable. */
+enum class ParityRequirement : std::uint8_t { unrestricted, even, odd };
+
 /** Explicit requirements for one construction in the degree-at-most-d space. */
 template <critical_point::interval_real Real>
 struct FixedDegreeOptions final {
 	int degree{};
 	critical_point::interval_t<Real> physical_domain{Real{-1}, Real{1}};
+	/** Ordered disjoint physical intervals; empty selects physical_domain. */
+	std::vector<critical_point::interval_t<Real>> fitting_set;
 	Real normalization{Real{1}};
 	Real strict_slack{};
 	/** Required later admission gap; construction does not establish it. */
 	Real required_contractivity_margin{};
-	/** Compact result payload and owner, excluding construction workspace. */
+	ParityRequirement parity{ParityRequirement::unrestricted};
+	/** Modeled payload/owner; excludes allocator, control-block and workspace
+	 * bytes. */
 	std::size_t max_result_bytes{std::size_t{1} << 30U};
 };
 
@@ -64,14 +71,42 @@ class FixedDegreeRequest final {
 		    !std::isfinite(options.required_contractivity_margin) ||
 		    options.required_contractivity_margin < Real{} ||
 		    !(options.required_contractivity_margin < Real{1}) ||
-		    options.max_result_bytes == 0) {
+		    options.max_result_bytes == 0 ||
+		    (options.parity != ParityRequirement::unrestricted &&
+		     options.parity != ParityRequirement::even &&
+		     options.parity != ParityRequirement::odd)) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
 		auto const scale = (Real{1} - options.strict_slack) / options.normalization;
 		if (!std::isfinite(scale) || !(scale > Real{})) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
-		return FixedDegreeRequest{std::move(options), std::move(*map), scale};
+		try {
+			if (options.fitting_set.empty()) {
+				options.fitting_set.push_back(options.physical_domain);
+			}
+			auto const contained =
+					std::ranges::all_of(options.fitting_set, [&](auto const& interval) {
+						return !interval.is_empty() &&
+						       std::isfinite(interval.lower_unchecked()) &&
+						       std::isfinite(interval.upper_unchecked()) &&
+						       options.physical_domain.contains(
+											 interval.lower_unchecked()) &&
+						       options.physical_domain.contains(interval.upper_unchecked());
+					});
+			auto const overlap = std::ranges::adjacent_find(
+					options.fitting_set, [](auto const& left, auto const& right) {
+						return !(left.upper_unchecked() < right.lower_unchecked());
+					});
+			if (!contained || overlap != options.fitting_set.end()) {
+				return std::unexpected(Failure{.code = FailureCode::invalid_request});
+			}
+			return FixedDegreeRequest{std::move(options), std::move(*map), scale};
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(Failure{.code = FailureCode::allocation_failure});
+		} catch (std::length_error const&) {
+			return std::unexpected(Failure{.code = FailureCode::allocation_failure});
+		}
 	}
 
 	[[nodiscard]] auto degree() const noexcept -> int { return options_.degree; }
@@ -80,6 +115,10 @@ class FixedDegreeRequest final {
 		return map_;
 	}
 	[[nodiscard]] auto output_scale() const noexcept -> Real { return scale_; }
+	[[nodiscard]] auto fitting_set() const noexcept
+			-> std::span<critical_point::interval_t<Real> const> {
+		return options_.fitting_set;
+	}
 	[[nodiscard]] auto options() const noexcept
 			-> FixedDegreeOptions<Real> const& {
 		return options_;
@@ -130,13 +169,26 @@ struct OptimizerStopping final {
 	Real relative{};
 };
 
+/**
+ * Numerical constructor output in increasing Chebyshev order, with degree+1
+ * coefficients. Observations refer to the supplied scaled target on its fitting
+ * set; this type cannot supply a uniform proof or minimax certificate.
+ */
+template <critical_point::interval_real Real>
+struct NumericalConstruction final {
+	Eigen::VectorX<Real> coefficients;
+	std::optional<SampledMaximum<Real>> sampled_maximum;
+	std::optional<OptimizerStopping<Real>> optimizer_stopping;
+};
+
 /** @cond INTERNAL */
 namespace detail {
 template <critical_point::interval_real Real>
 struct Storage final {
 	FixedDegreeRequest<Real> request;
-	std::string method;
-	std::optional<remez::RemezPolynomial<Real>> polynomial;
+	std::string_view method;
+	std::optional<polynomial::Polynomial<Real, polynomial::Basis::Chebyshev>>
+			polynomial;
 	FittingError<Real> error;
 	std::optional<OptimizerStopping<Real>> stopping;
 	std::size_t bytes{};
@@ -164,12 +216,20 @@ struct ResultAccess;
 template <critical_point::interval_real Real>
 class ChebyshevApproximation final {
  public:
+	using real_type = Real;
+	using polynomial_type =
+			polynomial::Polynomial<Real, polynomial::Basis::Chebyshev>;
+	/** The supported polynomial acts on the standard variable, not physical x. */
+	[[nodiscard]] auto polynomial() const noexcept -> polynomial_type const& {
+		return *storage_->polynomial;
+	}
 	[[nodiscard]] auto coefficients() const noexcept
 			-> Eigen::VectorX<Real> const& {
-		return storage_->polynomial->coefficients();
+		return polynomial().coeffs();
 	}
 	[[nodiscard]] auto evaluate(Real physical_argument) const -> Real {
-		return storage_->polynomial->evaluate(physical_argument);
+		return chebyshev::evaluate_chebyshev(
+				coefficients(), domain_map().standard_argument(physical_argument));
 	}
 	[[nodiscard]] auto request() const noexcept
 			-> FixedDegreeRequest<Real> const& {
@@ -181,7 +241,10 @@ class ChebyshevApproximation final {
 	}
 	[[nodiscard]] auto fitting_set() const noexcept
 			-> std::span<critical_point::interval_t<Real> const> {
-		return {&domain_map().domain(), std::size_t{1}};
+		return request().fitting_set();
+	}
+	[[nodiscard]] auto parity_requirement() const noexcept -> ParityRequirement {
+		return request().options().parity;
 	}
 	[[nodiscard]] auto global_domain() const noexcept -> GlobalDomain {
 		return GlobalDomain::real_unit_interval;
@@ -243,6 +306,14 @@ struct CertifiedRemez final {
 	                              Function const& function,
 	                              FixedDegreeRequest<Real> const& request) const
 			-> std::expected<remez::RemezReport<Real>, Failure> {
+		auto const fitting = request.fitting_set();
+		auto const& domain = request.domain_map().domain();
+		if (request.options().parity != ParityRequirement::unrestricted ||
+		    fitting.size() != 1 ||
+		    fitting.front().lower_unchecked() != domain.lower_unchecked() ||
+		    fitting.front().upper_unchecked() != domain.upper_unchecked()) {
+			return std::unexpected(Failure{.code = FailureCode::unsupported_request});
+		}
 		auto report =
 				hpx::dataflow(executor, [&] {
 					return remez::remez_approximation<Real>(function, request.degree(),
@@ -265,10 +336,17 @@ template <critical_point::interval_real Real>
 [[nodiscard]] auto result_storage_bytes(FixedDegreeRequest<Real> const& request,
                                         std::string_view method)
 		-> std::expected<std::size_t, Failure> {
+	if (method.empty()) {
+		return std::unexpected(Failure{.code = FailureCode::invalid_request});
+	}
 	auto const coefficient_bytes = remez::detail::checked_size_product(
 			static_cast<std::size_t>(request.degree()) + 1U, sizeof(Real));
-	auto const fixed_bytes = remez::detail::checked_size_sum(
-			sizeof(detail::Storage<Real>), method.size());
+	auto const fitting_bytes = remez::detail::checked_size_product(
+			request.fitting_set().size(), sizeof(critical_point::interval_t<Real>));
+	auto const fixed_bytes =
+			fitting_bytes ? remez::detail::checked_size_sum(
+													sizeof(detail::Storage<Real>), *fitting_bytes)
+			              : std::nullopt;
 	auto const bytes =
 			coefficient_bytes && fixed_bytes
 	        ? remez::detail::checked_size_sum(*coefficient_bytes, *fixed_bytes)
@@ -279,17 +357,56 @@ template <critical_point::interval_real Real>
 	return *bytes;
 }
 
+/** Point evaluation is sufficient for the common numerical boundary. */
+template <typename Function, typename Real>
+concept PointFunction = critical_point::interval_real<Real> &&
+                        requires(Function const& function, Real point) {
+													{
+														std::invoke(function, point)
+													} -> std::convertible_to<Real>;
+												};
+
+/**
+ * A concrete constructor with a constexpr static name and an expected numerical
+ * or Remez report. It receives a concrete executor and the already scaled
+ * target.
+ */
+template <typename Algorithm,
+          typename Executor,
+          typename Function,
+          typename Real>
+concept FixedDegreeConstructor =
+		PointFunction<Function, Real> &&
+		requires(Algorithm const& algorithm,
+		         Executor const& executor,
+		         detail::ScaledTarget<Function, Real> const& target,
+		         FixedDegreeRequest<Real> const& request) {
+			typename std::integral_constant<std::size_t,
+			                                std::string_view{Algorithm::name}.size()>;
+			requires std::same_as<
+									 decltype(algorithm(executor, target, request)),
+									 std::expected<NumericalConstruction<Real>, Failure>> ||
+									 std::same_as<
+											 decltype(algorithm(executor, target, request)),
+											 std::expected<remez::RemezReport<Real>, Failure>>;
+		};
+
 /** Construct at the requested degree without promising application accuracy. */
 template <typename Executor,
+          typename Algorithm,
           critical_point::interval_real Real,
           typename Function>
-	requires remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
+	requires FixedDegreeConstructor<Algorithm,
+	                                Executor,
+	                                std::remove_cvref_t<Function>,
+	                                Real>
 [[nodiscard]] auto approximate(Executor executor,
-                               CertifiedRemez<Real> const& algorithm,
+                               Algorithm const& algorithm,
                                Function&& function,
                                FixedDegreeRequest<Real> const& request)
 		-> std::expected<ChebyshevApproximation<Real>, Failure> {
-	auto bytes = result_storage_bytes(request, algorithm.name);
+	constexpr std::string_view method{Algorithm::name};
+	auto bytes = result_storage_bytes(request, method);
 	if (!bytes) {
 		return std::unexpected(bytes.error());
 	}
@@ -300,23 +417,68 @@ template <typename Executor,
 				        .available_bytes = request.options().max_result_bytes});
 	}
 	try {
-		auto storage = std::make_shared<detail::Storage<Real>>(
-				detail::Storage<Real>{.request = request,
-				                      .method = std::string{algorithm.name},
-				                      .bytes = *bytes});
+		auto storage =
+				std::make_shared<detail::Storage<Real>>(detail::Storage<Real>{
+						.request = request, .method = method, .bytes = *bytes});
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};
 		auto report = algorithm(executor, target, request);
 		if (!report) {
 			return std::unexpected(std::move(report.error()));
 		}
-		storage->error.uniform_upper_bound =
-				UniformUpperBound<Real>{report->upper_bound()};
-		storage->error.minimax_gap = MinimaxGap<Real>{report->gap()};
-		storage->stopping =
-				OptimizerStopping<Real>{report->config().absolute_tolerance(),
-				                        report->config().relative_tolerance()};
-		storage->polynomial.emplace(std::move(*report).into_polynomial());
+		auto coefficients = Eigen::VectorX<Real>{};
+		if constexpr (std::same_as<typename decltype(report)::value_type,
+		                           remez::RemezReport<Real>>) {
+			if (report->termination() != remez::RemezTermination::Certified) {
+				return std::unexpected(Failure{.code = FailureCode::nonconvergence,
+				                               .termination = report->termination()});
+			}
+			auto const& map = report->polynomial().domain_map();
+			if (map.center() != request.domain_map().center() ||
+			    map.scale() != request.domain_map().scale() ||
+			    request.fitting_set().size() != 1 ||
+			    request.fitting_set().front().lower_unchecked() !=
+			        map.domain().lower_unchecked() ||
+			    request.fitting_set().front().upper_unchecked() !=
+			        map.domain().upper_unchecked()) {
+				return std::unexpected(Failure{.code = FailureCode::invalid_output});
+			}
+			storage->error.uniform_upper_bound =
+					UniformUpperBound<Real>{report->upper_bound()};
+			storage->error.minimax_gap = MinimaxGap<Real>{report->gap()};
+			storage->stopping =
+					OptimizerStopping<Real>{report->config().absolute_tolerance(),
+					                        report->config().relative_tolerance()};
+			coefficients = std::move(*report).into_polynomial().into_coefficients();
+		} else {
+			storage->error.sampled_maximum = report->sampled_maximum;
+			storage->stopping = report->optimizer_stopping;
+			coefficients = std::move(report->coefficients);
+		}
+		auto const& sampled = storage->error.sampled_maximum;
+		auto const& stopping = storage->stopping;
+		if ((sampled && (!std::isfinite(sampled->value) ||
+		                 sampled->value < Real{} || sampled->samples == 0)) ||
+		    (stopping &&
+		     (!std::isfinite(stopping->absolute) || stopping->absolute < Real{} ||
+		      !std::isfinite(stopping->relative) || stopping->relative < Real{})) ||
+		    coefficients.size() !=
+		        static_cast<Eigen::Index>(request.degree()) + 1 ||
+		    !coefficients.allFinite()) {
+			return std::unexpected(Failure{.code = FailureCode::invalid_output});
+		}
+		auto const parity = request.options().parity;
+		if (parity != ParityRequirement::unrestricted &&
+		    !std::ranges::all_of(
+						std::views::iota(Eigen::Index{}, coefficients.size()),
+						[&](auto index) {
+							return ((index % 2 == 0) ==
+							        (parity == ParityRequirement::even)) ||
+							       coefficients[index] == Real{};
+						})) {
+			return std::unexpected(Failure{.code = FailureCode::invalid_output});
+		}
+		storage->polynomial.emplace(std::move(coefficients), 0);
 		return detail::ResultAccess::seal(std::move(storage));
 	} catch (std::bad_alloc const&) {
 		return std::unexpected(Failure{.code = FailureCode::allocation_failure});
