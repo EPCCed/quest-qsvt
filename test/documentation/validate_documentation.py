@@ -73,6 +73,7 @@ def _active_markdown(root: pathlib.Path) -> list[pathlib.Path]:
         for path in docs.rglob("*.md")
         if not _is_archive(path.relative_to(docs))
         and not _is_tool_artifact(path.relative_to(docs))
+        and not path.is_relative_to(docs / "agents")
     )
 
 

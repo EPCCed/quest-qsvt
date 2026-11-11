@@ -149,6 +149,11 @@ class DocumentationValidatorTests(unittest.TestCase):
         files["docs/orphan.md"] = "# Orphan\n"
         self.assertTrue(any("unreachable" in error for error in self.errors_for(files)))
 
+    def test_ignores_agent_configuration_outside_the_manual(self) -> None:
+        files = self.valid_root()
+        files["docs/agents/domain.md"] = "# Domain docs for engineering skills\n"
+        self.assertEqual(validate(self.make_root(files)), 0)
+
     def test_rejects_a_missing_local_file_link(self) -> None:
         files = self.valid_root()
         files["docs/guide.md"] = "# Guide\n\n[Missing](missing.md)\n"

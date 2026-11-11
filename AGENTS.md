@@ -182,9 +182,21 @@ identity, accounting, traversal, or prepared-resource code.
 ## Coding guidelines
 
 - Make minimal, targeted changes and preserve unrelated work.
-- Follow existing C++23 style, concepts, Eigen expression discipline, and RAII
-  ownership. Avoid unnecessary copies; use `.eval()` where lifetime or aliasing
-  requires materialization.
+- Use modern C++23 best practices and idioms, including concepts, constrained
+  templates, value semantics, and RAII ownership.
+- Use a functional, declarative programming style: compose transformations,
+  prefer immutable values, and isolate mutation and side effects at boundaries.
+  Prefer STL algorithms and range-v3 views and algorithms over hand-written
+  imperative loops. Use HPX algorithms with explicit execution policies for
+  sequenced or parallel execution.
+- Use `{fmt}` for formatting and spdlog for logging.
+- Prefer `constexpr` computation and metaprogramming for work determined at
+  compile time. Use Boost.Mp11 (`boost::mp11`) for type-level algorithms and
+  Boost.Hana (`boost::hana`) for heterogeneous compile-time programming.
+- Prefer static polymorphism and compile-time dispatch through concepts,
+  templates, and overloads over dynamic polymorphism and virtual dispatch.
+- Follow Eigen expression discipline. Avoid unnecessary copies; use `.eval()`
+  where lifetime or aliasing requires materialization.
 - Follow existing `std::optional` and `std::expected` error paths; avoid adding
   exceptions to core control flow.
 - Preserve numerical stability: prefer Clenshaw evaluation for Chebyshev data,
@@ -275,3 +287,20 @@ bd prime                # Refresh Beads context
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
+
+## Agent skills
+
+### Issue tracker
+
+Use Beads (`bd`) for all task tracking. Before issue work, read
+[the tracker workflow](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Use the five canonical triage labels. Before triaging, read
+[the label mapping](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Use a single context: root `GLOSSARY.md` and `docs/adr/`. Before codebase
+exploration, read [the domain doc rules](docs/agents/domain.md).

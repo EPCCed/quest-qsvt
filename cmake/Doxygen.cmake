@@ -82,11 +82,12 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 		"qsvt_tools::circuit::detail*"
 	)
 
-	# If not specified, exclude generated output, tests, and inactive history.
+	# By default, exclude generated output, tests, history, and agent configuration.
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
 		set(DOXYGEN_EXCLUDE_PATTERNS
 				"${_quest_qsvt_doxygen_source_root}/out/*"
 				"${_quest_qsvt_doxygen_source_root}/test/*"
+				"${_quest_qsvt_doxygen_source_root}/docs/agents/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/history/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/plans/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/superpowers/*"
