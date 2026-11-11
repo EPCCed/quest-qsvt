@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <Eigen/Core>
 #include <expected>
+#include <memory>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -151,8 +152,9 @@ TEST_CASE("Canonical content identity is kind shape and exact-value sensitive",
 	                                         PayloadValue{*projector}));
 }
 
-TEST_CASE("One freeze pool shares content while retaining descriptor evidence",
-          "[circuit][content-identity][pool][evidence]") {
+TEST_CASE(
+		"One freeze pool shares content while retaining copied descriptor evidence",
+		"[circuit][content-identity][pool][evidence]") {
 	auto const first = numeric_testing::make_unitary_with_capture(
 			Eigen::Matrix2cd::Identity(), ValidationTolerance{}, &first_environment);
 	auto const second = numeric_testing::make_unitary_with_capture(
@@ -160,9 +162,15 @@ TEST_CASE("One freeze pool shares content while retaining descriptor evidence",
 	REQUIRE(first);
 	REQUIRE(second);
 	REQUIRE(first->get() != second->get());
+	auto const first_copy = std::make_shared<UnitaryPayload>(**first);
+	auto second_copy = **second;
+	auto const second_owner =
+			std::make_shared<UnitaryPayload>(std::move(second_copy));
+	CHECK(first_copy.get() != first->get());
+	CHECK(PayloadNumericsAccess::fingerprint(second_copy) == second_fingerprint);
 
-	auto frozen = freeze(sequence(gate(DenseUnitary{{Qubit{0U}}, *first}),
-	                              gate(DenseUnitary{{Qubit{0U}}, *second})),
+	auto frozen = freeze(sequence(gate(DenseUnitary{{Qubit{0U}}, first_copy}),
+	                              gate(DenseUnitary{{Qubit{0U}}, second_owner})),
 	                     RegisterShape{1U});
 	REQUIRE(frozen);
 	auto const payloads = testing::inspect_payloads(*frozen);
@@ -176,6 +184,23 @@ TEST_CASE("One freeze pool shares content while retaining descriptor evidence",
 	      first_fingerprint);
 	CHECK(PayloadNumericsAccess::fingerprint(*retained_second) ==
 	      second_fingerprint);
+	for (auto const& [retained, admitted] :
+	     std::array{std::pair{retained_first, *first},
+	                std::pair{retained_second, *second}}) {
+		CHECK(testing::exact_content_equal(PayloadValue{retained},
+		                                   PayloadValue{admitted}));
+		auto const retained_numerics = PayloadNumericsAccess::numerics(*retained);
+		auto const admitted_numerics = PayloadNumericsAccess::numerics(*admitted);
+		CHECK(retained_numerics.dimension == admitted_numerics.dimension);
+		CHECK(retained_numerics.left_gram_error_bound ==
+		      admitted_numerics.left_gram_error_bound);
+		CHECK(retained_numerics.right_gram_error_bound ==
+		      admitted_numerics.right_gram_error_bound);
+		CHECK(retained_numerics.max_row_norm_bound ==
+		      admitted_numerics.max_row_norm_bound);
+		CHECK(retained_numerics.max_column_norm_bound ==
+		      admitted_numerics.max_column_norm_bound);
+	}
 
 	auto const stats = storage_stats(*frozen);
 	CHECK(stats.unique_unitary_payload_count == 1U);

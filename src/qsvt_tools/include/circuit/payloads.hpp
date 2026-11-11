@@ -49,6 +49,11 @@ struct ValidationTolerance {
  * content may later be pooled without merging independently admitted
  * descriptors or discarding their evidence. Signed zero is normalized only
  * for exact-content identity, not by mutating the exposed numerical value.
+ *
+ * Descriptors support copy construction, including from rvalues, without
+ * changing the source. Copy and move assignment are intentionally unavailable:
+ * a retained descriptor must never replace its content or admission evidence.
+ * Reassign the owning handle to select another descriptor.
  */
 [[nodiscard]] auto make_unitary(Eigen::MatrixXcd value,
                                 ValidationTolerance tolerance = {})
@@ -68,6 +73,11 @@ struct ValidationTolerance {
 /** Factory-admitted unitary descriptor retaining content and proof evidence. */
 class UnitaryPayload final {
  public:
+	/** Copy the admitted descriptor without modifying its source. */
+	UnitaryPayload(UnitaryPayload const&) noexcept = default;
+	auto operator=(UnitaryPayload const&) -> UnitaryPayload& = delete;
+	auto operator=(UnitaryPayload&&) -> UnitaryPayload& = delete;
+
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
@@ -101,6 +111,11 @@ class UnitaryPayload final {
 /** Factory-admitted isometry descriptor retaining content and proof evidence. */
 class IsometryPayload final {
  public:
+	/** Copy the admitted descriptor without modifying its source. */
+	IsometryPayload(IsometryPayload const&) noexcept = default;
+	auto operator=(IsometryPayload const&) -> IsometryPayload& = delete;
+	auto operator=(IsometryPayload&&) -> IsometryPayload& = delete;
+
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
@@ -133,6 +148,11 @@ class IsometryPayload final {
 /** Factory-admitted unit-modulus diagonal descriptor and proof evidence. */
 class DiagonalPayload final {
  public:
+	/** Copy the admitted descriptor without modifying its source. */
+	DiagonalPayload(DiagonalPayload const&) noexcept = default;
+	auto operator=(DiagonalPayload const&) -> DiagonalPayload& = delete;
+	auto operator=(DiagonalPayload&&) -> DiagonalPayload& = delete;
+
 	[[nodiscard]] auto value() const noexcept -> Eigen::VectorXcd const&;
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
@@ -163,6 +183,11 @@ class DiagonalPayload final {
 /** Factory-admitted exact Pauli-word descriptor. */
 class PauliPayload final {
  public:
+	/** Copy the admitted descriptor without modifying its source. */
+	PauliPayload(PauliPayload const&) noexcept = default;
+	auto operator=(PauliPayload const&) -> PauliPayload& = delete;
+	auto operator=(PauliPayload&&) -> PauliPayload& = delete;
+
 	[[nodiscard]] auto value() const noexcept -> std::string const&;
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
@@ -179,6 +204,12 @@ class PauliPayload final {
 /** Factory-admitted Hermitian-idempotent descriptor and proof evidence. */
 class DenseProjectorPayload final {
  public:
+	/** Copy the admitted descriptor without modifying its source. */
+	DenseProjectorPayload(DenseProjectorPayload const&) noexcept = default;
+	auto operator=(DenseProjectorPayload const&)
+			-> DenseProjectorPayload& = delete;
+	auto operator=(DenseProjectorPayload&&) -> DenseProjectorPayload& = delete;
+
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 

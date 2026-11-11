@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace {
@@ -32,6 +33,22 @@ auto valid_isometry() -> Eigen::MatrixXcd {
 	value(0, 0) = 1.0;
 	value(1, 1) = 1.0;
 	return value;
+}
+
+template <class Payload>
+void check_descriptor_copies(Payload const& admitted) {
+	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<Payload>);
+	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<Payload>);
+	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<Payload>);
+	// Rvalues bind to the copy constructor and must leave the source usable.
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Payload>);
+	auto copied = admitted;
+	auto from_rvalue = Payload{std::move(copied)};
+	CHECK(std::addressof(copied.value()) == std::addressof(admitted.value()));
+	CHECK(std::addressof(from_rvalue.value()) ==
+	      std::addressof(admitted.value()));
+	CHECK(copied.bytes() == admitted.bytes());
+	CHECK(from_rvalue.bytes() == admitted.bytes());
 }
 
 TEST_CASE("Payload records are final, immutable, and factory-owned",
@@ -78,6 +95,11 @@ TEST_CASE("Payload records are final, immutable, and factory-owned",
 	CHECK(diagonal.value()->bytes() == 4U * sizeof(std::complex<double>));
 	CHECK(pauli.value()->bytes() == 4U * sizeof(char));
 	CHECK(projector.value()->bytes() == 4U * sizeof(std::complex<double>));
+	check_descriptor_copies(**unitary);
+	check_descriptor_copies(**isometry);
+	check_descriptor_copies(**diagonal);
+	check_descriptor_copies(**pauli);
+	check_descriptor_copies(**projector);
 }
 
 TEST_CASE("Equal payload values retain distinct address identity",
