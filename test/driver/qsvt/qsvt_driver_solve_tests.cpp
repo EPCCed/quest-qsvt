@@ -417,6 +417,15 @@ TEST_CASE("solve preserves physical amplitudes when the scale product overflows"
 					utils::io::state_vector::read_state_vector(solution_output);
 			REQUIRE(solution);
 			REQUIRE(solution->size() == reference.size());
+			REQUIRE(solution->allFinite());
+			for (auto const value : *solution) {
+				CHECK(value.real() != 0.0);
+				CHECK(value.imag() != 0.0);
+				if (rhs_exponent == 0) {
+					CHECK(std::fpclassify(value.real()) == FP_SUBNORMAL);
+					CHECK(std::fpclassify(value.imag()) == FP_SUBNORMAL);
+				}
+			}
 			// The exact physical vector is reference * 2^(rhs_exponent - 1025).
 			// Scale components independently so even the subnormal case is compared
 			// at unit magnitude without squared-norm underflow or a huge multiplier.
