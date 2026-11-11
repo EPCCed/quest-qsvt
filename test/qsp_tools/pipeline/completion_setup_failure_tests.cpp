@@ -58,15 +58,17 @@ TEST_CASE(
 										 RejectedCompletionStateAllocation{})
 					    .task;
 				});
+		auto const report_node =
+				graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
 		auto report = graph::dataflow_leaf(
-				*context, node, graph::SemanticNode::report_seal, 0,
+				*context, report_node, graph::SemanticNode::report_seal, 0,
 				graph::IndexedNodeTask<std::shared_ptr<detail::ReflectionInput<Real>>,
 				                       Failure>{*attachment, std::move(completion)},
 				[](auto&&) -> std::expected<Report, Failure> {
 					return std::unexpected(detail::map_nlft_failure<Real>(
 							qsp_tools::nlft::Error::InvalidInput));
 				});
-		detail::bind_pipeline_root<Real>({node, std::move(report)}, seal.state,
+		detail::bind_pipeline_root<Real>({report_node, std::move(report)}, seal.state,
 		                                 seal.construction);
 		auto result = seal.public_result.get();
 		REQUIRE_FALSE(result);
