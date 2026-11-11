@@ -169,6 +169,16 @@ let
       };
     });
     browser = if darwin then pkgs.google-chrome else pkgs.chromium;
+    # Fontconfig's default configuration includes host and user font directories.
+    # Isolate Linux figure layout from those fonts, including host alias rules.
+    figure-fontconfig = pkgs.writeText "quest-qsvt-figure-fonts.conf" ''
+      <?xml version="1.0"?>
+      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+      <fontconfig>
+        <dir>${pkgs.dejavu_fonts.minimal}/share/fonts</dir>
+        <cachedir prefix="xdg">fontconfig</cachedir>
+      </fontconfig>
+    '';
     # Preserve the complete renderer closure used for committed SVGs, including
     # Mermaid 11.16.1 and Puppeteer 25.5.0 beneath CLI 11.16.0.
     mermaid = pkgs.buildNpmPackage {
@@ -208,6 +218,8 @@ let
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
     PYTHONNOUSERSITE = "1";
     PUPPETEER_EXECUTABLE_PATH = lib.getExe dependencies.browser;
+  } // lib.optionalAttrs (!darwin) {
+    FONTCONFIG_FILE = "${dependencies.figure-fontconfig}";
   };
 in {
   inherit stdenv dependencies cmakeDependencies packages env;
