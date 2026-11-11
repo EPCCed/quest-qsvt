@@ -15,14 +15,17 @@ namespace graph = qsp_tools::detail::graph_execution;
 
 // Obtain completed upstream artifacts through the supported public request.
 // The private tail seam supplies only faults that cannot be forced naturally.
-auto completed_input() -> std::shared_ptr<detail::ReflectionInput<Real>> {
+auto completed_input(int degree = 1)
+		-> std::shared_ptr<detail::ReflectionInput<Real>> {
 	auto options = Options{};
 	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	options.nlft.max_resident_bytes = 1;
+	auto coefficients = Eigen::VectorX<Scalar>::Zero(degree + 1).eval();
+	coefficients(degree) = Scalar{0.25, 0.0};
 	auto request = make_polynomial_phase_request(
-			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+			Polynomial{std::move(coefficients), 0}, options);
 	REQUIRE(request);
 	auto result = run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
 	REQUIRE_FALSE(result);
@@ -47,7 +50,9 @@ auto completed_input() -> std::shared_ptr<detail::ReflectionInput<Real>> {
 
 TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
           "[unit][qsp][pipeline][evidence][inverse-late][placement]") {
-	auto input = completed_input();
+	// A multi-node plan is needed to overflow a placement range. A two-entry
+	// serial plan has only ordinal zero and accepts every representable base.
+	auto input = completed_input(2048);
 	auto const retained = input->prepared.retention.evidence;
 	auto context = graph::make_graph_context(
 			hpx::execution::sequenced_executor{},
@@ -66,7 +71,7 @@ TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
 	REQUIRE(failure.available_evidence());
 	CHECK(failure.available_evidence() == retained);
 	REQUIRE(failure.available_evidence()->nlft);
-	CHECK(failure.available_evidence()->nlft->coefficient_count == 2);
+	CHECK(failure.available_evidence()->nlft->coefficient_count == 2049);
 	CHECK_FALSE(failure.available_evidence()->nlft->final_telemetry);
 	CHECK(failure.available_evidence()->completion == retained->completion);
 	CHECK(failure.available_evidence()->admitted_gap_lower_bound ==
