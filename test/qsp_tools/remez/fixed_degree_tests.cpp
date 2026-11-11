@@ -72,18 +72,20 @@ TEST_CASE("Fixed-degree Remez records scaled physical Chebyshev output",
 namespace {
 struct EndpointLine final {
 	static constexpr std::string_view name = "test_endpoint_line";
-	template <typename Executor, typename Function>
+	template <typename Executor,
+	          typename Function,
+	          critical_point::interval_real Real>
 	auto operator()(Executor const&,
 	                Function const& function,
-	                approximation::FixedDegreeRequest<double> const& request)
-			const -> std::expected<approximation::NumericalConstruction<double>,
-			                       approximation::Failure> {
+	                approximation::FixedDegreeRequest<Real> const& request) const
+			-> std::expected<approximation::NumericalConstruction<Real>,
+			                 approximation::Failure> {
 		auto const& domain = request.domain_map().domain();
 		auto const left = function(domain.lower_unchecked());
 		auto const right = function(domain.upper_unchecked());
-		auto coefficients =
-				Eigen::Vector2d{(left + right) / 2.0, (right - left) / 2.0};
-		auto maximum = 0.0;
+		auto coefficients = Eigen::Vector<Real, 2>{(left + right) / Real{2},
+		                                           (right - left) / Real{2}};
+		auto maximum = Real{};
 		for (auto const& interval : request.fitting_set()) {
 			for (auto point :
 			     {interval.lower_unchecked(), interval.upper_unchecked()}) {
@@ -93,9 +95,9 @@ struct EndpointLine final {
 				maximum = std::max(maximum, std::abs(value - function(point)));
 			}
 		}
-		return approximation::NumericalConstruction<double>{
+		return approximation::NumericalConstruction<Real>{
 				.coefficients = std::move(coefficients),
-				.sampled_maximum = approximation::SampledMaximum<double>{
+				.sampled_maximum = approximation::SampledMaximum<Real>{
 						maximum, 2U * request.fitting_set().size()}};
 	}
 };
@@ -161,6 +163,33 @@ TEST_CASE(
 		CHECK(rejected.error().available_bytes == 1);
 		CHECK(evaluations == 0);
 	}
+}
+
+TEST_CASE("Point callable results convert to the requested scalar precision",
+          "[unit][remez][approximation][approximation_conversion]") {
+	auto evaluations = std::size_t{};
+	auto function = [&evaluations](float x) -> double {
+		++evaluations;
+		return 0.25 * x;
+	};
+	static_assert(approximation::PointFunction<decltype(function), float>);
+	static_assert(!remez::CertifyingRemezFunction<decltype(function), float>);
+	auto request = approximation::FixedDegreeRequest<float>::create(
+			{.degree = 1,
+			 .normalization = 2.0F,
+			 .strict_slack = 0.25F,
+			 .parity = approximation::ParityRequirement::odd});
+	REQUIRE(request);
+	auto result = approximation::approximate(hpx::execution::sequenced_executor{},
+	                                         EndpointLine{}, function, *request);
+	REQUIRE(result);
+	CHECK(evaluations > 0);
+	CHECK(result->precision_digits() == 24);
+	CHECK(result->evaluate(1.0F) == 0.09375F);
+	CHECK(result->evaluate(-1.0F) == -0.09375F);
+	REQUIRE(result->error().sampled_maximum);
+	CHECK(result->error().sampled_maximum->value == 0.0F);
+	CHECK_FALSE(result->error().uniform_upper_bound);
 }
 
 TEST_CASE("Consuming a mapped polynomial returns owned coefficient values",
