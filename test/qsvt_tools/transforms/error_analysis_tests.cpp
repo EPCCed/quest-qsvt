@@ -672,6 +672,26 @@ TEST_CASE("standard robustness retains representable extreme-scale bounds",
 	}
 }
 
+TEST_CASE("standard robustness rounds the smallest positive bound outward",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = std::numeric_limits<double>::max();
+	guarantee.block_error = std::numeric_limits<double>::denorm_min();
+	guarantee.full_oracle_error = 0.0;
+	auto const report = qsvt_tools::analysis::estimate_standard(
+			standard_transform(guarantee));
+	REQUIRE(report.has_value());
+	REQUIRE(report->qsvt_robustness_bound.has_value());
+
+	// DBL_MAX = 2^1024 * (1 - 2^-53), so the degree-three bound is
+	// (12 * 2^-1049) / sqrt(1 - 2^-53), strictly above 12 * 2^-1049.
+	// Its excess is less than one subnormal step: the next double is the
+	// smallest representable upper bound, independently of the evaluation path.
+	constexpr auto smallest_upper_bound = 0x0.0000018000001p-1022;
+	CHECK(*report->qsvt_robustness_bound >= smallest_upper_bound);
+	CHECK(report->budget.encoding == *report->qsvt_robustness_bound);
+}
+
 TEST_CASE("standard estimates enumerate every missing theorem premise",
           "[error-analysis][standard]") {
 	using Premise = qsvt_tools::analysis::StandardPremise;
