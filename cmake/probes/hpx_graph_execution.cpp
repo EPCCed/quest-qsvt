@@ -11,11 +11,11 @@
 #include <utility>
 
 namespace execution = hpx::execution;
-namespace experimental = hpx::execution::experimental;
+namespace hpx_experimental = hpx::execution::experimental;
 
-using scheduler_type = experimental::thread_pool_scheduler;
+using scheduler_type = hpx_experimental::thread_pool_scheduler;
 using scheduled_executor_type =
-		experimental::scheduler_executor<scheduler_type>;
+		hpx_experimental::scheduler_executor<scheduler_type>;
 
 template <class Executor>
 using async_result =

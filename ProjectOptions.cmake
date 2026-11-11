@@ -56,6 +56,14 @@ macro(quest_qsvt_setup_options)
             "Build Caliper-instrumented QSP graph profiling tools"
             OFF
     )
+    option(
+            quest_qsvt_REDUCE_GCC_DRIVER_MEMORY
+            "Collect GCC compiler garbage more often for the large driver translation units"
+            OFF
+    )
+    if (quest_qsvt_REDUCE_GCC_DRIVER_MEMORY AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        message(FATAL_ERROR "quest_qsvt_REDUCE_GCC_DRIVER_MEMORY requires GCC")
+    endif ()
     cmake_dependent_option(
             quest_qsvt_ENABLE_GLOBAL_HARDENING
             "Attempt to push hardening options to built dependencies"
@@ -160,6 +168,7 @@ macro(quest_qsvt_setup_options)
                 quest_qsvt_ENABLE_COVERAGE
                 quest_qsvt_ENABLE_PCH
                 quest_qsvt_ENABLE_CACHE
+                quest_qsvt_REDUCE_GCC_DRIVER_MEMORY
         )
     endif ()
 endmacro()
@@ -275,7 +284,7 @@ macro(quest_qsvt_find_dependencies)
     find_package(Boost 1.90 CONFIG REQUIRED COMPONENTS headers)
 
     # HPX types are part of the installed executor-aware API contract.
-    find_package(HPX 1.11 CONFIG REQUIRED)
+    find_package(HPX 2.0 CONFIG REQUIRED)
     quest_qsvt_check_hpx_graph_execution()
 
     # Profiling is optional and remains a concrete observer at the driver edge;
