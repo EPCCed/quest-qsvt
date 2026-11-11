@@ -119,6 +119,37 @@ TEST_CASE("Freeze preserves an exact weakened capability container",
 	STATIC_REQUIRE(std::same_as<capabilities_t<Circuit<caps>>, caps>);
 }
 
+TEST_CASE("Shared expression moves preserve both values for inspection and freeze",
+          "[circuit][freeze][shared-move]") {
+	auto source = share(gate(PauliX{Qubit{1U}}));
+	auto const* identity = source.identity();
+	REQUIRE(identity != nullptr);
+	auto check_values = [&](auto const& destination) {
+		// Check before dereferencing or freezing so the regression fails safely.
+		REQUIRE(source.identity() == identity);
+		REQUIRE(destination.identity() == identity);
+		CHECK(source.expression().value().targets().front() == Qubit{1U});
+		CHECK(destination.expression().value().targets().front() == Qubit{1U});
+		for (auto const* expression :
+		     std::array<decltype(source) const*, 2U>{&source, &destination}) {
+			auto frozen = freeze(*expression, RegisterShape{2U});
+			REQUIRE(frozen);
+			CHECK_FALSE(frozen->empty());
+			CHECK(required_qubits(*frozen) == 2U);
+		}
+	};
+	SECTION("move construction") {
+		auto destination = decltype(source){std::move(source)};
+		check_values(destination);
+	}
+	SECTION("move assignment replaces a distinct existing expression") {
+		auto destination = share(gate(PauliX{Qubit{0U}}));
+		REQUIRE(destination.identity() != identity);
+		destination = std::move(source);
+		check_values(destination);
+	}
+}
+
 TEST_CASE("Canonical freeze removes identities in local topological order",
           "[circuit][canonical]") {
 	auto expression = sequence(
