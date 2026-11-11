@@ -170,10 +170,11 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	}
 	if (reflection.nlft.logical_work > options.nlft.max_work ||
 	    reflection.nlft.known_resident_bytes > options.nlft.max_resident_bytes ||
-	    reflection.nlft.final_resident_coefficients_bytes != 0 ||
-	    reflection.nlft.final_leased_physical_bytes != 0 ||
-	    reflection.nlft.final_active_coefficient_leases != 0 ||
-	    reflection.nlft.final_active_leases != 0) {
+	    !reflection.nlft.final_telemetry ||
+	    reflection.nlft.final_telemetry->resident_coefficients_bytes != 0 ||
+	    reflection.nlft.final_telemetry->leased_physical_bytes != 0 ||
+	    reflection.nlft.final_telemetry->active_coefficient_leases != 0 ||
+	    reflection.nlft.final_telemetry->active_leases != 0) {
 		return std::unexpected("NLFT evidence violates its resource contract");
 	}
 	if (reflection.direct_certificate.reconstruction_upper_bound().value_or(

@@ -15,6 +15,221 @@ using qsp_pipeline_test::Polynomial;
 using qsp_pipeline_test::Real;
 using qsp_pipeline_test::Scalar;
 
+TEST_CASE("Inverse planning rejection preserves completed upstream evidence",
+          "[unit][qsp][pipeline][evidence][inverse-plan]") {
+	auto options = Options{};
+	options.nlft.max_resident_bytes = 1U;
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
+	options.collect_fast_diagnostic = false;
+	auto request = qsp_tools::solvers::make_polynomial_phase_request(
+			Polynomial{{Scalar{0.0, 0.0}, Scalar{0.25, 0.0}}, 0}, options);
+	REQUIRE(request.has_value());
+	auto result = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*request));
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().location() ==
+	      qsp_tools::solvers::PipelineFailureLocation{
+						.stage = qsp_tools::solvers::PipelineStage::inverse_nlft,
+						.index = 0});
+	CHECK(result.error().code() ==
+	      qsp_tools::solvers::PipelineFailureCode::resource_limit);
+	REQUIRE(
+			std::holds_alternative<qsp_tools::nlft::Error>(result.error().cause()));
+	CHECK(std::get<qsp_tools::nlft::Error>(result.error().cause()) ==
+	      qsp_tools::nlft::Error::ResourceLimit);
+	auto const& evidence = result.error().available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->source);
+	REQUIRE(evidence->normalized_target);
+	REQUIRE(evidence->completion);
+	CHECK(evidence->normalized_target->size() == 2);
+	CHECK(evidence->normalized_target->at(0) == Scalar{0.125, 0.0});
+	CHECK(evidence->normalized_target->at(1) == Scalar{0.125, 0.0});
+	auto const* source =
+			std::get_if<qsp_tools::solvers::PolynomialSourceSnapshot<Real>>(
+					&*evidence->source);
+	REQUIRE(source);
+	CHECK(source->basis == qsp_tools::polynomial::Basis::Chebyshev);
+	CHECK(source->offset == 0);
+	REQUIRE(source->coefficients.size() == 2);
+	CHECK(source->coefficients(0) == Scalar{});
+	CHECK(source->coefficients(1) == Scalar{0.25, 0.0});
+	CHECK(evidence->admitted_gap_lower_bound ==
+	      evidence->completion->admission().gap_lower_bound());
+	CHECK(evidence->completion->admission().gap_lower_bound() > 0.7);
+	CHECK_FALSE(evidence->nlft);
+	CHECK_FALSE(evidence->reflection_coefficients);
+	CHECK_FALSE(evidence->fast_diagnostic);
+}
+
+TEST_CASE(
+		"Generalized inverse planning rejection owns the exact requested evidence",
+		"[unit][qsp][pipeline][evidence][inverse-plan][controls]") {
+	auto failure = [] {
+		auto options = Options{};
+		options.nlft.max_resident_bytes = 1U;
+		options.collect_fast_diagnostic = false;
+		options.retention = {
+				.source = true, .normalized_target = true, .completion = true};
+		auto request = qsp_tools::solvers::make_polynomial_control_request(
+				Polynomial{{Scalar{0.125, 0.0}, Scalar{0.0625, 0.0}}, 0}, options);
+		REQUIRE(request.has_value());
+		auto result = qsp_tools::solvers::run_qsp(
+				hpx::execution::sequenced_executor{}, std::move(*request));
+		REQUIRE_FALSE(result.has_value());
+		return std::move(result.error());
+	}();
+	CHECK(failure.location() ==
+	      qsp_tools::solvers::PipelineFailureLocation{
+						.stage = qsp_tools::solvers::PipelineStage::inverse_nlft,
+						.index = 0});
+	CHECK(failure.code() ==
+	      qsp_tools::solvers::PipelineFailureCode::resource_limit);
+	REQUIRE(std::holds_alternative<qsp_tools::nlft::Error>(failure.cause()));
+	CHECK(std::get<qsp_tools::nlft::Error>(failure.cause()) ==
+	      qsp_tools::nlft::Error::ResourceLimit);
+	auto const& evidence = failure.available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->source);
+	REQUIRE(evidence->normalized_target);
+	REQUIRE(evidence->completion);
+	auto const* source =
+			std::get_if<qsp_tools::solvers::PolynomialSourceSnapshot<Real>>(
+					&*evidence->source);
+	REQUIRE(source);
+	CHECK(source->basis == qsp_tools::polynomial::Basis::Chebyshev);
+	CHECK(source->offset == 0);
+	REQUIRE(source->coefficients.size() == 2);
+	CHECK(source->coefficients(0) == Scalar{0.125, 0.0});
+	CHECK(source->coefficients(1) == Scalar{0.0625, 0.0});
+	CHECK(evidence->normalized_target->offset() == 0);
+	REQUIRE(evidence->normalized_target->size() == 2);
+	CHECK(evidence->normalized_target->at(0) == Scalar{0.125, 0.0});
+	CHECK(evidence->normalized_target->at(1) == Scalar{0.0625, 0.0});
+	CHECK(evidence->admitted_gap_lower_bound ==
+	      evidence->completion->admission().gap_lower_bound());
+	REQUIRE(evidence->admitted_gap_lower_bound);
+	CHECK(*evidence->admitted_gap_lower_bound > 0.8);
+	CHECK(evidence->completion->residual().upper_bound() <= 2e-12);
+	CHECK_FALSE(evidence->nlft);
+	CHECK_FALSE(evidence->reflection_coefficients);
+	CHECK_FALSE(evidence->direct_certificate);
+	CHECK_FALSE(evidence->fast_diagnostic);
+}
+
+TEST_CASE(
+		"Inverse planning retains essential typed failure without extensive "
+		"evidence",
+		"[unit][qsp][pipeline][evidence][inverse-plan][retention]") {
+	auto options = Options{};
+	options.nlft.max_resident_bytes = 1U;
+	options.collect_fast_diagnostic = false;
+	auto request = qsp_tools::solvers::make_polynomial_phase_request(
+			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+	REQUIRE(request.has_value());
+	auto result = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*request));
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().location() ==
+	      qsp_tools::solvers::PipelineFailureLocation{
+						.stage = qsp_tools::solvers::PipelineStage::inverse_nlft,
+						.index = 0});
+	CHECK(result.error().code() ==
+	      qsp_tools::solvers::PipelineFailureCode::resource_limit);
+	REQUIRE(
+			std::holds_alternative<qsp_tools::nlft::Error>(result.error().cause()));
+	CHECK(std::get<qsp_tools::nlft::Error>(result.error().cause()) ==
+	      qsp_tools::nlft::Error::ResourceLimit);
+	CHECK_FALSE(result.error().available_evidence());
+}
+
+TEST_CASE(
+		"Retention caps admit exact boundaries and preserve earlier committed "
+		"artifacts",
+		"[unit][qsp][pipeline][evidence][retention][resources]") {
+	using namespace qsp_tools::solvers;
+	auto options = Options{};
+	options.nlft.max_resident_bytes = 1U;
+	options.collect_fast_diagnostic = false;
+	options.retention = {.source = true,
+	                     .normalized_target = true,
+	                     .completion = true,
+	                     .max_bytes = 0};
+	auto run = [&] {
+		auto request = make_polynomial_phase_request(
+				Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+		REQUIRE(request.has_value());
+		return run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	};
+	for (auto const stage :
+	     {PipelineStage::materialization, PipelineStage::preparation,
+	      PipelineStage::completion}) {
+		auto result = run();
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().location().stage == stage);
+		CHECK(result.error().code() == PipelineFailureCode::resource_limit);
+		auto const* cause =
+				std::get_if<PipelineInfrastructureFailure>(&result.error().cause());
+		REQUIRE(cause);
+		CHECK(cause->kind == PipelineInfrastructureFailureKind::retention_limit);
+		CHECK(cause->available == options.retention.max_bytes);
+		REQUIRE(cause->requested > cause->available);
+		auto const& evidence = result.error().available_evidence();
+		if (stage == PipelineStage::materialization) {
+			CHECK_FALSE(evidence);
+		} else {
+			REQUIRE(evidence);
+			REQUIRE(evidence->source);
+			CHECK(static_cast<bool>(evidence->normalized_target) ==
+			      (stage == PipelineStage::completion));
+			CHECK_FALSE(evidence->admitted_gap_lower_bound);
+			CHECK_FALSE(evidence->completion);
+			CHECK_FALSE(evidence->nlft);
+		}
+		// One below the reported charge must reject this same producer.
+		auto const exact = cause->requested;
+		options.retention.max_bytes = exact - 1U;
+		auto below = run();
+		REQUIRE_FALSE(below.has_value());
+		CHECK(below.error().location().stage == stage);
+		auto const* below_cause =
+				std::get_if<PipelineInfrastructureFailure>(&below.error().cause());
+		REQUIRE(below_cause);
+		CHECK(below_cause->kind ==
+		      PipelineInfrastructureFailureKind::retention_limit);
+		CHECK(below_cause->requested == exact);
+		// The exact charge admits this producer, reaching the next boundary.
+		options.retention.max_bytes = exact;
+	}
+	auto result = run();
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().location().stage == PipelineStage::inverse_nlft);
+	REQUIRE(result.error().available_evidence());
+	CHECK(result.error().available_evidence()->completion != nullptr);
+}
+
+TEST_CASE("Retention selection keeps unrequested upstream artifacts absent",
+          "[unit][qsp][pipeline][evidence][retention]") {
+	auto options = Options{};
+	options.nlft.max_resident_bytes = 1U;
+	options.collect_fast_diagnostic = false;
+	options.retention.normalized_target = true;
+	auto request = qsp_tools::solvers::make_polynomial_phase_request(
+			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+	REQUIRE(request.has_value());
+	auto result = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*request));
+	REQUIRE_FALSE(result.has_value());
+	auto const& evidence = result.error().available_evidence();
+	REQUIRE(evidence);
+	CHECK_FALSE(evidence->source);
+	CHECK(evidence->normalized_target != nullptr);
+	CHECK_FALSE(evidence->admitted_gap_lower_bound);
+	CHECK_FALSE(evidence->completion);
+	CHECK_FALSE(evidence->nlft);
+}
+
 TEST_CASE("Unified function-to-phase graph retains atomic certified evidence",
 					"[unit][qsp][pipeline][function][evidence]") {
 	auto request = qsp_tools::solvers::make_function_phase_request<Real>(
@@ -47,10 +262,11 @@ TEST_CASE("Unified function-to-phase graph retains atomic certified evidence",
 	          .has_value());
 	CHECK(result->reflection().direct_certificate.response_upper_bound() <=
 	      result->options().gamma_response_tolerance);
-	CHECK(result->reflection().nlft.final_resident_coefficients_bytes == 0U);
-	CHECK(result->reflection().nlft.final_leased_physical_bytes == 0U);
-	CHECK(result->reflection().nlft.final_active_coefficient_leases == 0U);
-	CHECK(result->reflection().nlft.final_active_leases == 0U);
+	REQUIRE(result->reflection().nlft.final_telemetry);
+	CHECK(result->reflection().nlft.final_telemetry->resident_coefficients_bytes == 0U);
+	CHECK(result->reflection().nlft.final_telemetry->leased_physical_bytes == 0U);
+	CHECK(result->reflection().nlft.final_telemetry->active_coefficient_leases == 0U);
+	CHECK(result->reflection().nlft.final_telemetry->active_leases == 0U);
 	REQUIRE(result->reflection().fast_diagnostic.has_value());
 	REQUIRE(result->reflection().fast_diagnostic->has_value());
 	CHECK(result->reflection().fast_diagnostic->value().response_l1_upper_bound <=
