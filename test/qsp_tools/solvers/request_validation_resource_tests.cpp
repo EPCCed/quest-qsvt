@@ -1,7 +1,7 @@
 #include "solver_test_support.hpp"
 
-#include <hpx/modules/executors.hpp>
 #include <hpx/manage_runtime.hpp>
+#include <hpx/modules/executors.hpp>
 #include <hpx/modules/resource_partitioner.hpp>
 #include <hpx/runtime_local/run_as_hpx_thread.hpp>
 
@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -277,7 +278,8 @@ TEST_CASE("Materialized support admits exact independent preparation caps",
 					INFO("resource=" << static_cast<int>(limit.kind)
 					                 << " exact=" << exact << " phase=" << phase);
 					auto options = Options{};
-					options.preparation.*limit.member = limit.required - (exact ? 0U : 1U);
+					options.preparation.*limit.member =
+							limit.required - (exact ? 0U : 1U);
 					options.retention.source = true;
 					options.retention.normalized_target = true;
 					// Stop after preparation and completion, independently of the
@@ -294,14 +296,16 @@ TEST_CASE("Materialized support admits exact independent preparation caps",
 						}
 						auto request = make_polynomial_control_request(
 								Laurent{Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0}),
-								        32}, options);
+								        32},
+								options);
 						REQUIRE(request.has_value());
 						return run_qsp(executor, std::move(*request));
 					}();
 					REQUIRE_FALSE(result.has_value());
 					CHECK(result.error().code() == PipelineFailureCode::resource_limit);
 					if (exact) {
-						CHECK(result.error().location().stage == PipelineStage::inverse_nlft);
+						CHECK(result.error().location().stage ==
+						      PipelineStage::inverse_nlft);
 						auto const* cause = std::get_if<nlft::Error>(&result.error().cause());
 						REQUIRE(cause != nullptr);
 						CHECK(*cause == nlft::Error::ResourceLimit);
@@ -328,6 +332,12 @@ TEST_CASE("Materialized support admits exact independent preparation caps",
 							auto const& evidence = result.error().available_evidence();
 							REQUIRE(evidence);
 							REQUIRE(evidence->source);
+							auto const* source = std::get_if<PolynomialSourceSnapshot<Real>>(
+									evidence->source.get());
+							REQUIRE(source != nullptr);
+							CHECK(source->offset == 32);
+							REQUIRE(source->coefficients.size() == 1);
+							CHECK(source->coefficients(0) == Scalar{0.25, 0.0});
 							CHECK_FALSE(evidence->normalized_target);
 						}
 					}
@@ -358,4 +368,25 @@ TEST_CASE("Materialized support admits exact independent preparation caps",
 		});
 		check(executor);
 	}
+}
+
+TEST_CASE("Laurent target retention uses its admitted materialized support",
+          "[unit][qsp_solver][resource][support][retention]") {
+	auto values = Eigen::VectorX<Scalar>::Zero(2).eval();
+	values(0) = Scalar{0.25, 0.0};
+	auto options = Options{};
+	options.preparation.max_coefficients = 33U;
+	options.retention.normalized_target = true;
+	options.retention.max_bytes = 33U * sizeof(Scalar) +
+	                              sizeof(std::optional<Laurent>) +
+	                              sizeof(PipelinePartialEvidence<Real>);
+	options.nlft.max_resident_bytes = 1U;
+	auto result = run_typed_control(Laurent{std::move(values), 32}, options);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().location().stage == PipelineStage::inverse_nlft);
+	auto const& evidence = result.error().available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->normalized_target);
+	CHECK(evidence->normalized_target->size() == 33);
+	CHECK(evidence->normalized_target->at(32) == Scalar{0.25, 0.0});
 }
