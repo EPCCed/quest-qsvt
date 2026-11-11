@@ -7,6 +7,9 @@ target_sources(
 			inverse_failure_lifecycle_tests.cpp
 			inverse_submission_tests.cpp
 			completion_setup_failure_tests.cpp
+			root_telemetry_failure_tests.cpp
+			root_telemetry_runtime_tests.cpp
+			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
 			test_support.hpp
