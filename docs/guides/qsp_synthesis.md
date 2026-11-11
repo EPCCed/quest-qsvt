@@ -345,6 +345,25 @@ arithmetic operations. The norm, preparation, lowering, and direct-certificate
 policies also default their own logical-work caps to \f$2^{33}\f$; NLFT has a
 separate plan policy.
 
+Preparation admits both stored input and the dense support required by the
+selected route before conversion or target allocation. For example, one
+nonzero Laurent coefficient at exponent 32 requires 33 dense control-target
+entries. The coefficient limit counts entries; the workspace limit counts
+bytes; the work limit counts logical operations, including padding. Direct
+Chebyshev and Laurent routes use a conservative envelope of seven complex
+vectors and eight logical operations per admitted entry; other bases also
+account for conversion storage and work. Each exhausted cap reports its own
+typed cause and requested/available quantities in those units. A count that
+cannot be represented by polynomial storage is an index-overflow failure,
+independently of those caps.
+
+Source snapshot admission retains its existing stored-input boundary. A later
+preparation rejection preserves an already retained source without claiming a
+materialized target. Requested normalized-target retention uses the admitted
+target extent, including positive-delay padding and excluding unused trailing
+zeros in Laurent controls. Public phase/control cap regressions and a bounded
+target-allocation test in `unit_tests_qsp_solvers` cover these boundaries.
+
 `weiss::Options::max_iterations` caps spectral-factorization attempts only; it
 is not a certified-norm refinement cap. Certified norm admission uses
 exact-zero tail semantics and receives its complete grid, workspace, and work
