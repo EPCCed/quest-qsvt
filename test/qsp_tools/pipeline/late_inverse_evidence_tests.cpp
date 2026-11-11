@@ -1,0 +1,76 @@
+#include "test_support.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <limits>
+#include <memory>
+#include <utility>
+#include <variant>
+
+namespace {
+
+using namespace qsp_pipeline_test;
+using namespace qsp_tools::solvers;
+namespace graph = qsp_tools::detail::graph_execution;
+
+// Obtain completed upstream artifacts through the supported public request.
+// The private tail seam supplies only faults that cannot be forced naturally.
+auto completed_input() -> std::shared_ptr<detail::ReflectionInput<Real>> {
+	auto options = Options{};
+	options.collect_fast_diagnostic = false;
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
+	options.nlft.max_resident_bytes = 1;
+	auto request = make_polynomial_phase_request(
+			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+	REQUIRE(request);
+	auto result = run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	REQUIRE_FALSE(result);
+	auto const& evidence = result.error().available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->source);
+	REQUIRE(evidence->normalized_target);
+	REQUIRE(evidence->completion);
+	options.nlft = {};
+	return std::make_shared<detail::ReflectionInput<Real>>(
+			detail::ReflectionInput<Real>{
+					.prepared = {
+							.source = evidence->source,
+							.target = *evidence->normalized_target,
+							.options = options,
+							.retention = {
+									.policy = options.retention,
+									.evidence = std::make_shared<PipelinePartialEvidence<Real>>(
+											*evidence)}},
+					.completion = evidence->completion});
+}
+
+TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
+          "[unit][qsp][pipeline][evidence][inverse-late][placement]") {
+	auto input = completed_input();
+	auto const retained = input->prepared.retention.evidence;
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7eU}});
+	REQUIRE(context);
+	auto root = detail::submit_gamma_graph(
+			*context, std::move(input), std::numeric_limits<std::size_t>::max());
+	auto failed = root.task.get();
+	REQUIRE_FALSE(failed);
+	auto failure = detail::public_failure<Real>(std::move(failed.error()));
+	CHECK(failure.location() == PipelineFailureLocation{
+			.stage = PipelineStage::inverse_nlft, .index = 0});
+	CHECK(failure.code() == PipelineFailureCode::resource_limit);
+	CHECK(std::get<qsp_tools::nlft::Error>(failure.cause()) ==
+	      qsp_tools::nlft::Error::ResourceLimit);
+	REQUIRE(failure.available_evidence());
+	CHECK(failure.available_evidence() == retained);
+	REQUIRE(failure.available_evidence()->nlft);
+	CHECK(failure.available_evidence()->nlft->coefficient_count == 2);
+	CHECK_FALSE(failure.available_evidence()->nlft->final_telemetry);
+	CHECK(failure.available_evidence()->completion == retained->completion);
+	CHECK(failure.available_evidence()->admitted_gap_lower_bound ==
+	      retained->completion->admission().gap_lower_bound());
+}
+
+}  // namespace

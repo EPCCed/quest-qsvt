@@ -3,6 +3,7 @@ target_sources(
 	unit_tests_qsp_pipeline
 	PRIVATE api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
+			late_inverse_evidence_tests.cpp
 			numerical_evidence_tests.cpp
 			test_support.hpp
 )

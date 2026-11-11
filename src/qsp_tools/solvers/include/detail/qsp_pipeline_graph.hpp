@@ -647,7 +647,8 @@ template <graph::GraphExecutor Executor,
           PipelineReal Real>
 [[nodiscard]] auto submit_gamma_graph(
 		graph::GraphContext<Executor, Observer> const& context,
-		std::shared_ptr<ReflectionInput<Real>> input)
+		std::shared_ptr<ReflectionInput<Real>> input,
+		std::size_t placement_base = 1)
 		-> graph::IndexedNodeTask<ReflectionReady<Real>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -667,7 +668,7 @@ template <graph::GraphExecutor Executor,
 		                                                std::move(failure));
 	}
 	auto placement = nlft_graph::PlanNodePlacement::create(
-			*plan, graph::StageId::inverse_nlft, 1);
+			*plan, graph::StageId::inverse_nlft, placement_base);
 	if (!placement) {
 		return body_failure_task<ReflectionReady<Real>>(
 				planner, map_nlft_failure<Real>(placement.error()));
