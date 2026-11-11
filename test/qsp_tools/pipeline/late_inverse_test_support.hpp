@@ -6,6 +6,7 @@
 #include <hpx/modules/resource_partitioner.hpp>
 #include <hpx/runtime_local/run_as_hpx_thread.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -69,7 +70,8 @@ template <typename Context, typename Submission>
 auto publish_inverse_failure(
 		Context const& context,
 		std::shared_ptr<qsp_tools::solvers::detail::ReflectionInput<Real>> input,
-		Submission submission) -> hpx::future<Result> {
+		Submission submission,
+		std::size_t placement_base = 1) -> hpx::future<Result> {
 	using namespace qsp_tools::solvers;
 	namespace graph = qsp_tools::detail::graph_execution;
 	using Failure = detail::PipelineStageFailure<Real>;
@@ -86,9 +88,10 @@ auto publish_inverse_failure(
 					hpx::make_ready_future(
 							graph::NodeResult<std::shared_ptr<detail::ReflectionInput<Real>>,
 							                  Failure>{std::move(input)})},
-			[context, submission = std::move(submission)](auto&& ready) mutable {
-				return detail::submit_gamma_graph(context, std::move(ready), 1,
-				                                  std::move(submission))
+			[context, submission = std::move(submission),
+			 placement_base](auto&& ready) mutable {
+				return detail::submit_gamma_graph(context, std::move(ready),
+				                                  placement_base, std::move(submission))
 				    .task;
 			});
 	auto const report_node =

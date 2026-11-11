@@ -3,7 +3,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include <limits>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -106,37 +105,6 @@ struct RejectedInverseSubmission final {
 		return std::unexpected(qsp_tools::nlft::Error::ResourceLimit);
 	}
 };
-
-TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
-          "[unit][qsp][pipeline][evidence][inverse-late][placement]") {
-	// A multi-node plan is needed to overflow a placement range. A two-entry
-	// serial plan has only ordinal zero and accepts every representable base.
-	auto input = completed_input(2048);
-	auto const retained = input->prepared.retention.evidence;
-	auto context = graph::make_graph_context(
-			hpx::execution::sequenced_executor{},
-			graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7eU}});
-	REQUIRE(context);
-	auto root = detail::submit_gamma_graph(
-			*context, std::move(input), std::numeric_limits<std::size_t>::max());
-	auto failed = root.task.get();
-	REQUIRE_FALSE(failed);
-	auto failure = detail::public_failure<Real>(std::move(failed.error()));
-	CHECK(failure.location() ==
-	      PipelineFailureLocation{.stage = PipelineStage::inverse_nlft,
-	                              .index = 0});
-	CHECK(failure.code() == PipelineFailureCode::resource_limit);
-	CHECK(std::get<qsp_tools::nlft::Error>(failure.cause()) ==
-	      qsp_tools::nlft::Error::ResourceLimit);
-	REQUIRE(failure.available_evidence());
-	CHECK(failure.available_evidence() == retained);
-	REQUIRE(failure.available_evidence()->nlft);
-	CHECK(failure.available_evidence()->nlft->coefficient_count == 2049);
-	CHECK_FALSE(failure.available_evidence()->nlft->final_telemetry);
-	CHECK(failure.available_evidence()->completion == retained->completion);
-	CHECK(failure.available_evidence()->admitted_gap_lower_bound ==
-	      retained->completion->admission().gap_lower_bound());
-}
 
 TEST_CASE("Exceptional inverse root retains committed evidence after drainage",
           "[unit][qsp][pipeline][evidence][inverse-late][infrastructure]") {

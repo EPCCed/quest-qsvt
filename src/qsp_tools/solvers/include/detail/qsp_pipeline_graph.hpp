@@ -281,8 +281,8 @@ template <PipelineReal Real,
 						}
 					}();
 					if (!publication) {
-						PipelineFailureAccess::retain_if_absent(
-								publication.error(), state->evidence->latest);
+						PipelineFailureAccess::retain_if_absent(publication.error(),
+						                                        state->evidence->latest);
 					}
 					context.finish(root, outcome);
 					try {
@@ -666,12 +666,11 @@ template <graph::GraphExecutor Executor,
 
 struct PipelineInverseSubmission final {
 	template <typename Context, typename Scalar>
-	[[nodiscard]] auto operator()(
-			Context const& context,
-			nlft::details::NlftPlan plan,
-			polynomial::Laurent<Scalar> factor,
-			polynomial::Laurent<Scalar> target,
-			nlft_graph::PlanNodePlacement placement) const {
+	[[nodiscard]] auto operator()(Context const& context,
+	                              nlft::details::NlftPlan plan,
+	                              polynomial::Laurent<Scalar> factor,
+	                              polynomial::Laurent<Scalar> target,
+	                              nlft_graph::PlanNodePlacement placement) const {
 		return nlft_graph::submit_inverse_graph(
 				context, std::move(plan), std::move(factor), std::move(target), true,
 				std::move(placement));
@@ -714,16 +713,16 @@ template <graph::GraphExecutor Executor,
 	if (!placement) {
 		auto failure = map_nlft_failure<Real>(placement.error());
 		failure.evidence = prepared_partial(input->prepared);
-		return body_failure_task<ReflectionReady<Real>>(
-				planner, std::move(failure));
+		return body_failure_task<ReflectionReady<Real>>(planner,
+		                                                std::move(failure));
 	}
 	auto const attachment =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
-	auto submitted = submission(
-			context, std::move(*plan),
-			polynomial::Laurent<Complex>{input->completion->factor()},
-			polynomial::Laurent<Complex>{input->prepared.target},
-			std::move(*placement));
+	auto submitted =
+			submission(context, std::move(*plan),
+			           polynomial::Laurent<Complex>{input->completion->factor()},
+			           polynomial::Laurent<Complex>{input->prepared.target},
+			           std::move(*placement));
 	if (!submitted) {
 		return body_failure_task<ReflectionReady<Real>>(
 				planner, map_nlft_failure<Real>(submitted.error()));
@@ -1622,8 +1621,7 @@ struct PolynomialPipelineBuilder {
 							static_cast<std::size_t>(owned.polynomial().size()),
 							sizeof(std::complex<Real>));
 					auto retention = PipelineRetentionState<Real>{
-							.policy = owned.options().retention,
-							.publication = publication};
+							.policy = owned.options().retention, .publication = publication};
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
 									std::move(retention), owned.options().retention.source,
@@ -1694,8 +1692,8 @@ template <graph::GraphExecutor Executor,
 		auto seal = make_pipeline_root_seal<Real>(context, validation);
 		auto failure_root = validation;
 		try {
-			auto root = PipelineBuilder<Request>::submit(
-					context, std::move(request), seal.state->evidence);
+			auto root = PipelineBuilder<Request>::submit(context, std::move(request),
+			                                             seal.state->evidence);
 			failure_root = root.node;
 			bind_pipeline_root(std::move(root), seal.state, seal.construction);
 		} catch (...) {

@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <limits>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -40,6 +41,42 @@ struct InvalidInverseBody final {
 		return submitted;
 	}
 };
+
+TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
+          "[unit][qsp][pipeline][evidence][inverse-late][placement]") {
+	auto const controls = GENERATE(false, true);
+	auto const scheduled = GENERATE(false, true);
+	CAPTURE(controls, scheduled);
+	with_executor(scheduled, [&](auto executor) {
+		// A multi-node plan is needed to overflow a placement range. A serial
+		// plan with only ordinal zero accepts every representable base.
+		auto input = completed_input(2048, controls);
+		auto const retained = input->prepared.retention.evidence;
+		auto context = graph::make_graph_context(
+				executor, graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7eU}});
+		REQUIRE(context);
+		auto result =
+				publish_inverse_failure(*context, std::move(input),
+				                        detail::PipelineInverseSubmission{},
+				                        std::numeric_limits<std::size_t>::max())
+						.get();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().location() ==
+		      PipelineFailureLocation{.stage = PipelineStage::inverse_nlft,
+		                              .index = 0});
+		CHECK(result.error().code() == PipelineFailureCode::resource_limit);
+		CHECK(std::get<nlft::Error>(result.error().cause()) ==
+		      nlft::Error::ResourceLimit);
+		REQUIRE(result.error().available_evidence());
+		CHECK(result.error().available_evidence() == retained);
+		REQUIRE(retained->nlft);
+		CHECK(retained->nlft->coefficient_count == 2049);
+		CHECK_FALSE(retained->nlft->final_telemetry);
+		CHECK(retained->completion);
+		CHECK(retained->admitted_gap_lower_bound ==
+		      retained->completion->admission().gap_lower_bound());
+	});
+}
 
 TEST_CASE("Inverse task-body failure preserves evidence and releases leases",
           "[unit][qsp][pipeline][evidence][inverse-late][body][leases]") {
