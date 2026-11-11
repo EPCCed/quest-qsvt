@@ -205,7 +205,8 @@ struct PreparedPipelineTarget final {
 
 template <PipelineReal Real, typename Polynomial>
 [[nodiscard]] auto admit_preparation(Polynomial const& input,
-                                     PipelinePreparationOptions const& options)
+                                     PipelinePreparationOptions const& options,
+                                     std::size_t materialized_count = 0U)
 		-> std::expected<void, PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
 	if (input.size() <= 0 || !input.coeffs_dense().allFinite()) {
@@ -213,7 +214,8 @@ template <PipelineReal Real, typename Polynomial>
 				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
 				                    polynomial::PolynomialError::InvalidArgument));
 	}
-	auto const count = static_cast<std::size_t>(input.size());
+	auto const count =
+			std::max(static_cast<std::size_t>(input.size()), materialized_count);
 	if (count > options.max_coefficients) {
 		return std::unexpected(resource_failure<Real>(
 				PipelineInfrastructureFailureKind::coefficient_limit, count,
@@ -271,6 +273,76 @@ template <PipelineReal Real, typename Polynomial>
 	return {};
 }
 
+struct PipelinePreparationSize final {
+	Eigen::Index target_count{};
+	int source_begin{};
+	int source_count{};
+	int target_begin{};
+};
+
+template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
+[[nodiscard]] auto admit_target_preparation(
+		Polynomial const& input,
+		PipelinePreparationOptions const& options)
+		-> std::expected<PipelinePreparationSize, PipelineStageFailure<Real>> {
+	auto size = PipelinePreparationSize{.target_count = input.size(),
+	                                    .source_count = input.size()};
+	if constexpr (Route == PipelineRoute::controls &&
+	              Polynomial::basis_v == polynomial::Basis::Laurent) {
+		// Inspect exact support without first copying or trimming the input.
+		auto const coefficients = std::span{
+				input.coeffs_dense().data(),
+				static_cast<std::size_t>(input.coeffs_dense().size())};
+		auto const nonzero = [](auto const& value) {
+			return std::abs(value) > real_t<typename Polynomial::scalar_type>{};
+		};
+		auto const first = std::ranges::find_if(coefficients, nonzero);
+		if (first == coefficients.end()) {
+			size = {.target_count = 1};
+		} else {
+			auto const last =
+					std::ranges::find_if(coefficients | std::views::reverse, nonzero);
+			auto const begin =
+					static_cast<int>(std::distance(coefficients.begin(), first));
+			auto const end =
+					input.size() -
+					static_cast<int>(std::distance(coefficients.rbegin(), last));
+			auto const first_exponent =
+					static_cast<std::int64_t>(input.offset()) + begin;
+			if (first_exponent < 0) {
+				return std::unexpected(stage_failure<Real>(
+						PipelineFailureCode::invalid_polynomial,
+						polynomial::PolynomialError::InvalidArgument));
+			}
+			auto const count = static_cast<std::int64_t>(input.offset()) + end;
+			// Dense polynomial storage uses an int count as well as an Eigen index.
+			if (!std::in_range<int>(count) || !std::in_range<Eigen::Index>(count)) {
+				return std::unexpected(resource_failure<Real>(
+						PipelineInfrastructureFailureKind::index_overflow));
+			}
+			size = {.target_count = static_cast<Eigen::Index>(count),
+			        .source_begin = begin,
+			        .source_count = end - begin,
+			        .target_begin = static_cast<int>(first_exponent)};
+		}
+	}
+	if (auto admitted = admit_preparation<Real>(
+				input, options, static_cast<std::size_t>(size.target_count));
+	    !admitted) {
+		return std::unexpected(std::move(admitted.error()));
+	}
+	return size;
+}
+
+// The allocator is a private, statically dispatched target-allocation seam.
+template <PipelineReal Real>
+struct PipelineTargetAllocator final {
+	[[nodiscard]] auto operator()(Eigen::Index count) const
+			-> Eigen::VectorX<std::complex<Real>> {
+		return Eigen::VectorX<std::complex<Real>>::Zero(count);
+	}
+};
+
 template <PipelineReal Real>
 [[nodiscard]] auto projection_bound(
 		Eigen::VectorX<std::complex<Real>> const& original,
@@ -318,10 +390,6 @@ template <PipelineReal Real, typename Polynomial>
 		bool outward_total_available)
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
-	if (auto admitted = admit_preparation<Real>(input, options.preparation);
-	    !admitted) {
-		return std::unexpected(std::move(admitted.error()));
-	}
 	auto converted = input.template convert_to<polynomial::Basis::Chebyshev>();
 	if (!converted) {
 		return std::unexpected(map_polynomial_failure<Real>(converted.error()));
@@ -410,51 +478,26 @@ template <PipelineReal Real, typename Polynomial>
 			.options = std::move(options)};
 }
 
-template <PipelineReal Real, typename Polynomial>
+template <PipelineReal Real, typename Polynomial, typename Allocator>
 [[nodiscard]] auto prepare_control_target(
 		Polynomial const& input,
 		std::shared_ptr<PipelineSourceEvidence<Real> const> source,
-		PipelineOptions<Real> options)
+		PipelineOptions<Real> options,
+		PipelinePreparationSize const& admitted,
+		Allocator const& allocate)
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
-	if (auto admitted = admit_preparation<Real>(input, options.preparation);
-	    !admitted) {
-		return std::unexpected(std::move(admitted.error()));
-	}
 
 	auto target = std::optional<polynomial::Laurent<Complex>>{};
 	if constexpr (Polynomial::basis_v == polynomial::Basis::Laurent) {
-		auto trimmed = input.trimmed(real_t<typename Polynomial::scalar_type>{});
-		if (trimmed.size() == 0) {
-			target.emplace(Eigen::VectorX<Complex>::Zero(1), 0);
-		} else {
-			if (trimmed.offset() < 0) {
-				return std::unexpected(
-						stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
-						                    polynomial::PolynomialError::InvalidArgument));
-			}
-			auto const padded_count =
-					checked_add(static_cast<std::size_t>(trimmed.offset()),
-					            static_cast<std::size_t>(trimmed.size()));
-			auto const padded_bytes =
-					padded_count ? checked_multiply(*padded_count, sizeof(Complex))
-					             : std::nullopt;
-			if (!padded_count || !padded_bytes ||
-			    *padded_count > options.preparation.max_coefficients ||
-			    *padded_bytes > options.preparation.max_workspace_bytes ||
-			    *padded_count > static_cast<std::size_t>(
-															std::numeric_limits<Eigen::Index>::max())) {
-				return std::unexpected(resource_failure<Real>(
-						PipelineInfrastructureFailureKind::workspace_limit,
-						padded_bytes.value_or(std::numeric_limits<std::size_t>::max()),
-						options.preparation.max_workspace_bytes));
-			}
-			Eigen::VectorX<Complex> coefficients = Eigen::VectorX<Complex>::Zero(
-					static_cast<Eigen::Index>(*padded_count));
-			coefficients.segment(trimmed.offset(), trimmed.size()) =
-					trimmed.coeffs_dense().template cast<Complex>();
-			target.emplace(std::move(coefficients), 0);
+		auto coefficients = allocate(admitted.target_count);
+		if (admitted.source_count > 0) {
+			coefficients.segment(admitted.target_begin, admitted.source_count) =
+					input.coeffs_dense()
+							.segment(admitted.source_begin, admitted.source_count)
+							.template cast<Complex>();
 		}
+		target.emplace(std::move(coefficients), 0);
 	} else {
 		auto converted = input.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!converted) {
@@ -485,26 +528,29 @@ template <PipelineReal Real, typename Polynomial>
 	                                    .options = std::move(options)};
 }
 
-template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
+template <PipelineRoute Route,
+          PipelineReal Real,
+          typename Polynomial,
+          typename Allocator = PipelineTargetAllocator<Real>>
 [[nodiscard]] auto prepare_retained_target(
 		Polynomial const& input,
 		std::shared_ptr<PipelineSourceEvidence<Real> const> source,
 		PipelineOptions<Real> options,
 		PipelineRetentionState<Real> retention,
-		bool outward_total_available = false)
+		bool outward_total_available = false,
+		Allocator const& allocate = {})
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Target = polynomial::Laurent<std::complex<Real>>;
+	auto size = admit_target_preparation<Route, Real>(input, options.preparation);
+	if (!size) {
+		size.error().evidence = retention.evidence;
+		return std::unexpected(std::move(size.error()));
+	}
 	auto reservation =
 			PipelineArtifactReservation<Target, Real>{.state = std::move(retention)};
 	if (reservation.state.policy.normalized_target) {
-		// Covers dense positive delays and either Laurent support endpoint;
-		// basis conversion and normalization cannot enlarge this envelope.
-		auto const offset = static_cast<std::int64_t>(input.offset());
-		auto const extent = checked_add(static_cast<std::size_t>(input.size()),
-		                                static_cast<std::size_t>(std::abs(offset)));
-		auto const bytes =
-				extent ? checked_multiply(*extent, sizeof(std::complex<Real>))
-				       : std::nullopt;
+		auto const bytes = checked_multiply(
+				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
 		auto admitted =
 				reserve_pipeline_artifact<Target>(reservation.state, true, bytes);
 		if (!admitted) {
@@ -520,7 +566,7 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 				                                  outward_total_available);
 			} else {
 				return prepare_control_target<Real>(input, std::move(source),
-				                                    std::move(options));
+				                                    std::move(options), *size, allocate);
 			}
 		}();
 		if (!prepared) {
