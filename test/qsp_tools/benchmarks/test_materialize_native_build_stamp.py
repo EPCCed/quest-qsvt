@@ -24,7 +24,7 @@ class NativeStampMaterializerTests(unittest.TestCase):
         header.write_text(f'#define HPX_HAVE_MALLOC "{configured}"\n')
         version = prefix / "include/jemalloc/jemalloc.h"
         version.parent.mkdir(parents=True)
-        version.write_text('#define JEMALLOC_VERSION "5.4.0"\n')
+        version.write_text('#define JEMALLOC_VERSION "5.4.0-0-g0000000000000000000000000000000000000000"\n')
         library = prefix / f"lib/lib{linked}.so.2"
         library.parent.mkdir(parents=True)
         library.write_bytes(b"allocator library fixture")
@@ -35,7 +35,8 @@ class NativeStampMaterializerTests(unittest.TestCase):
         provenance.update(materializer.dependencies.capture_dependencies([prefix]))
         allocator = {
             "schema_version": "nlft-allocator-1",
-            "kind": "jemalloc", "provider": "jemalloc", "version": "5.4.0",
+            "kind": "jemalloc", "provider": "jemalloc",
+            "version": "5.4.0-0-g0000000000000000000000000000000000000000",
             "library": {"absolute_path": str(library), "sha256": hashlib.sha256(library.read_bytes()).hexdigest()},
             "configuration": {
                 "hpx_malloc": "jemalloc",
@@ -155,6 +156,57 @@ class NativeStampMaterializerTests(unittest.TestCase):
                 arguments, build, _, description = self.fixture(Path(temporary).resolve())
                 self.configure_allocator(arguments, build, description, configured=configured, linked=linked)
                 with self.assertRaisesRegex(materializer.dependencies.CampaignRunError, "configuration disagrees with linked allocator"):
+                    materializer.materialize(**arguments)
+                self.assertFalse(arguments["output"].exists())
+
+    def test_explicit_other_allocator_descriptors_require_matching_native_evidence(self) -> None:
+        for kind in ("tcmalloc", "mimalloc"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:
+                arguments, build, implementation, description = self.fixture(Path(temporary).resolve())
+                allocator = self.configure_allocator(arguments, build, description, configured=kind, linked=kind)
+                allocator.update({"kind": kind, "provider": kind, "version": "explicit-version", "configuration": {}})
+                library_alias = Path(temporary) / ("lib" + kind + ".so")
+                library_alias.symlink_to(allocator["library"]["absolute_path"])
+                allocator["library"]["absolute_path"] = str(library_alias)
+                build["allocator_identity_sha256"] = materializer.contract.canonical_sha256(allocator)
+                description.clear()
+                description.update(_expected_description(arguments["manifest"], implementation, build))
+                arguments["measurement_contract"] = {
+                    "instrumentation_kind": build["instrumentation_kind"],
+                    "allocator": allocator, "allocator_identity_sha256": build["allocator_identity_sha256"],
+                }
+                result = materializer.materialize(**arguments)
+                self.assertEqual(json.loads(arguments["output"].read_text())["measurement_contract"], arguments["measurement_contract"])
+                build["build_stamp_sha256"] = result["build_stamp_sha256"]
+                runner.attest_build_contract(
+                    arguments["manifest"], implementation, build, arguments["binary"], arguments["output"],
+                    {"LC_ALL": "C"}, description_runner=lambda *_: description,
+                )
+                prior = arguments["output"].read_bytes()
+                provenance = build["provenance"]["build"]
+                prefix = Path(provenance["dependency_prefixes"][0])
+                (prefix / "include/hpx/config/defines.hpp").write_text('#define HPX_HAVE_MALLOC "system"\n')
+                provenance.update(materializer.dependencies.capture_dependencies([prefix]))
+                description.clear()
+                description.update(_expected_description(arguments["manifest"], implementation, build))
+                with self.assertRaisesRegex(materializer.dependencies.CampaignRunError, "configuration disagrees with linked allocator"):
+                    materializer.materialize(**arguments, overwrite=True)
+                self.assertEqual(arguments["output"].read_bytes(), prior)
+
+    def test_explicit_allocator_cannot_claim_configuration_or_binding_without_evidence(self) -> None:
+        for configuration in ({"hpx_malloc": "system"}, {"process_malloc_binding": "tcmalloc"}):
+            with self.subTest(configuration=configuration), tempfile.TemporaryDirectory() as temporary:
+                arguments, build, implementation, description = self.fixture(Path(temporary).resolve())
+                allocator = self.configure_allocator(arguments, build, description, configured="tcmalloc", linked="tcmalloc")
+                allocator.update({"kind": "tcmalloc", "provider": "gperftools", "version": "explicit-version", "configuration": configuration})
+                build["allocator_identity_sha256"] = materializer.contract.canonical_sha256(allocator)
+                description.clear()
+                description.update(_expected_description(arguments["manifest"], implementation, build))
+                arguments["measurement_contract"] = {
+                    "instrumentation_kind": build["instrumentation_kind"],
+                    "allocator": allocator, "allocator_identity_sha256": build["allocator_identity_sha256"],
+                }
+                with self.assertRaisesRegex(materializer.dependencies.CampaignRunError, "allocator.*evidence"):
                     materializer.materialize(**arguments)
                 self.assertFalse(arguments["output"].exists())
 

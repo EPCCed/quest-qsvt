@@ -10,7 +10,9 @@ import frozen_adapter_contract as frozen
 import input_generator_contract as generator
 
 
-def allocator_descriptor(evidence: dict[str, Any], build: dict[str, Any]) -> dict[str, Any]:
+def allocator_descriptor(
+    evidence: dict[str, Any], build: dict[str, Any], *, declared: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Describe allocator configuration and link inputs, not process malloc binding."""
     selected = set()
     for record in evidence["dependency_usage"]:
@@ -31,10 +33,28 @@ def allocator_descriptor(evidence: dict[str, Any], build: dict[str, Any]) -> dic
     library, kind = next(iter(libraries.items()), (None, "system"))
     if configured is not None and configured != kind:
         raise dependencies.CampaignRunError("HPX allocator configuration disagrees with linked allocator")
+    configuration = {
+        "hpx_malloc": configured or "unavailable",
+        "evidence_scope": "build-configuration-and-link-inputs",
+        "process_malloc_binding": "unobserved",
+    }
     if kind == "system":
         return frozen.system_allocator_descriptor()
+    library_identity = {"absolute_path": str(library), "sha256": dependencies._sha256_file(library)}
     if kind != "jemalloc":
-        raise dependencies.CampaignRunError(f"native allocator evidence is unsupported: {kind}")
+        if declared is None:
+            raise dependencies.CampaignRunError(f"native {kind} allocator requires an explicit descriptor")
+        if (
+            declared["kind"] != kind
+            or Path(declared["library"]["absolute_path"]).resolve() != library
+            or declared["library"]["sha256"] != library_identity["sha256"]
+            or any(key in declared["configuration"] and declared["configuration"][key] != value
+                   for key, value in configuration.items())
+        ):
+            raise dependencies.CampaignRunError("native allocator descriptor disagrees with build evidence")
+        # Preserve the caller-supplied provider/version: these allocators have
+        # no automatic version or process-binding discovery in this tool.
+        return declared
     provenance = build["provenance"]["build"]["dependency_provenance"]
     roots = {item["id"]: Path(item["absolute_path"]) for item in provenance["roots"]}
     versions = set()
@@ -49,12 +69,8 @@ def allocator_descriptor(evidence: dict[str, Any], build: dict[str, Any]) -> dic
     return {
         "schema_version": "nlft-allocator-1",
         "kind": kind, "provider": kind, "version": next(iter(versions)),
-        "library": {"absolute_path": str(library), "sha256": dependencies._sha256_file(library)},
-        "configuration": {
-            "hpx_malloc": configured or "unavailable",
-            "evidence_scope": "build-configuration-and-link-inputs",
-            "process_malloc_binding": "unobserved",
-        },
+        "library": library_identity,
+        "configuration": configuration,
     }
 
 

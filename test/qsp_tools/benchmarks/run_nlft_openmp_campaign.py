@@ -1390,7 +1390,8 @@ def attest_build_contract(
     verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
     try:
         native_contract = native.validate_native_contract(stamp["build_contract"], build=build, binary=binary, expected_implementation_commit=implementation["git_commit"])
-        if stamp["measurement_contract"]["allocator"] != native.allocator_descriptor(native_contract["build"], build):
+        allocator = stamp["measurement_contract"]["allocator"]
+        if allocator != native.allocator_descriptor(native_contract["build"], build, declared=allocator):
             raise CampaignRunError("native allocator descriptor disagrees with build evidence")
         source = Path(native_contract["source_dir"])
         return native.ordered_harness_contract(

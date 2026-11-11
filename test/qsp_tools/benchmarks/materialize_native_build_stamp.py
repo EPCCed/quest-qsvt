@@ -129,8 +129,13 @@ def materialize(
         project_roots=(source, build_directory), build=build,
         expected_build_identity=expected["build_identity_sha256"],
     )
-    allocator = native.allocator_descriptor(evidence["build"], build)
-    measurement = measurement_contract or {
+    if measurement_contract is not None:
+        runner.attest_measurement_contract(measurement_contract, build)
+    allocator = native.allocator_descriptor(
+        evidence["build"], build,
+        declared=measurement_contract["allocator"] if measurement_contract is not None else None,
+    )
+    measurement = measurement_contract if measurement_contract is not None else {
         "instrumentation_kind": build["instrumentation_kind"],
         "allocator": allocator,
         "allocator_identity_sha256": contract.canonical_sha256(allocator),
