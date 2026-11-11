@@ -667,13 +667,18 @@ template <graph::GraphExecutor Executor,
 		return body_failure_task<ReflectionReady<Real>>(planner,
 		                                                std::move(failure));
 	}
+	auto evidence = nlft_evidence(*plan);
+	if (auto const& retained = input->prepared.retention.evidence; retained) {
+		retained->nlft = evidence;
+	}
 	auto placement = nlft_graph::PlanNodePlacement::create(
 			*plan, graph::StageId::inverse_nlft, placement_base);
 	if (!placement) {
+		auto failure = map_nlft_failure<Real>(placement.error());
+		failure.evidence = prepared_partial(input->prepared);
 		return body_failure_task<ReflectionReady<Real>>(
-				planner, map_nlft_failure<Real>(placement.error()));
+				planner, std::move(failure));
 	}
-	auto evidence = nlft_evidence(*plan);
 	auto const attachment =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
 	auto submitted = nlft_graph::submit_inverse_graph(
