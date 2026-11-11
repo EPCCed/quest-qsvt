@@ -439,3 +439,51 @@ TEST_CASE("solve preserves physical amplitudes when the scale product overflows"
 		}
 	}
 }
+
+TEST_CASE("solve state output preserves direction independently of physical range",
+          "[qsvt-driver][integration][solve][state-range]") {
+	struct ScaleCase {
+		char const* name;
+		int sigma_exponent;
+		int reciprocal_exponent;
+		int rhs_exponent;
+	};
+	for (auto const& scale : {
+			 ScaleCase{"ordinary", 2, 1, 0},
+			 ScaleCase{"large reciprocal", 2, 1023, 100},
+			 ScaleCase{"subnormal physical vector", 2, 1023, 0},
+			 ScaleCase{"unrepresentable physical vector", 100, 1023, 0},
+			 ScaleCase{"small reciprocal and large RHS", 2, -49, 500}}) {
+		DYNAMIC_SECTION(scale.name) {
+			auto sandbox = TestSandbox{"solve-state-range"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("linear-phases", ".json");
+			auto const state_output = sandbox.file("state", ".h5");
+			write_dense_matrix_h5(
+					matrix_file,
+					std::scalbn(1.0, scale.sigma_exponent) * Eigen::Matrix2d::Identity());
+			write_qsp_angles_json(qsp_file, {std::numbers::pi / 4.0,
+			                                 std::numbers::pi / 4.0});
+			Eigen::Vector2cd const reference{
+					std::complex<double>{3.0, 4.0},
+					std::complex<double>{-4.0, 3.0}};
+			Eigen::Vector2cd const rhs =
+					reference * std::scalbn(1.0, scale.rhs_exponent);
+			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+
+			REQUIRE(run_driver_solve_with_rhs(
+							matrix_file, qsp_file, rhs_file, state_output, std::nullopt,
+							QSVTMethod::Classic,
+							std::scalbn(1.0, scale.reciprocal_exponent), true) ==
+			        EXIT_SUCCESS);
+			auto state = utils::io::state_vector::read_state_vector(state_output);
+			REQUIRE(state);
+			REQUIRE(state->size() == reference.size());
+			REQUIRE(state->allFinite());
+			Eigen::Vector2cd const expected = reference / std::sqrt(50.0);
+			CHECK((align_global_phase(Eigen::Vector2cd{*state}, expected) - expected)
+			              .norm() < 1e-12);
+		}
+	}
+}
