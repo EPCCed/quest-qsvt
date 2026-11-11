@@ -389,3 +389,44 @@ TEST_CASE("solve workflow rejects non-square matrices",
 	                                  rhs_file, std::nullopt, std::nullopt,
 	                                  QSVTMethod::Classic) == EXIT_FAILURE);
 }
+
+TEST_CASE("solve preserves physical amplitudes when the scale product overflows",
+          "[qsvt-driver][integration][solve][physical-range]") {
+	for (int const rhs_exponent : {100, 0}) {
+		DYNAMIC_SECTION("RHS exponent " << rhs_exponent) {
+			auto sandbox = TestSandbox{"solve-physical-range"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("linear-phases", ".json");
+			auto const solution_output = sandbox.file("solution", ".h5");
+			write_dense_matrix_h5(matrix_file, 4.0 * Eigen::Matrix2d::Identity());
+			// Im(U_00) = x for these degree-one symmetric Wx phases.
+			write_qsp_angles_json(qsp_file, {std::numbers::pi / 4.0,
+			                                 std::numbers::pi / 4.0});
+			Eigen::Vector2cd const reference{
+					std::complex<double>{3.0, 4.0},
+					std::complex<double>{-4.0, 3.0}};
+			Eigen::Vector2cd const rhs = reference * std::scalbn(1.0, rhs_exponent);
+			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+
+			REQUIRE(run_driver_solve_with_rhs(
+							matrix_file, qsp_file, rhs_file, std::nullopt, solution_output,
+							QSVTMethod::Classic, std::scalbn(1.0, 1023), true) ==
+			        EXIT_SUCCESS);
+			auto solution =
+					utils::io::state_vector::read_state_vector(solution_output);
+			REQUIRE(solution);
+			REQUIRE(solution->size() == reference.size());
+			// The exact physical vector is reference * 2^(rhs_exponent - 1025).
+			// Scale components independently so even the subnormal case is compared
+			// at unit magnitude without squared-norm underflow or a huge multiplier.
+			Eigen::Vector2cd const rescaled = solution->unaryExpr([&](auto value) {
+				return std::complex<double>{
+						std::scalbn(value.real(), 1025 - rhs_exponent),
+						std::scalbn(value.imag(), 1025 - rhs_exponent)};
+			});
+			CHECK((align_global_phase(rescaled, reference) - reference).norm() <
+			      1e-12);
+		}
+	}
+}
