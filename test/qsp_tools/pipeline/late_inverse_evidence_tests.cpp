@@ -12,6 +12,33 @@ namespace qsp_pipeline_test {
 
 using namespace qsp_tools::solvers;
 
+auto submit_plan_rejection(
+		qsp_tools::detail::graph_execution::GraphContext<
+				hpx::execution::sequenced_executor,
+				qsp_tools::detail::graph_execution::NoopObserver> const& context,
+		bool controls,
+		std::shared_ptr<detail::PipelineEvidenceState<Real>> publication)
+		-> detail::PipelineNodeTask<Real> {
+	auto options = Options{};
+	options.collect_fast_diagnostic = false;
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
+	options.nlft.max_resident_bytes = 1;
+	auto polynomial = Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0};
+	if (controls) {
+		auto request = make_polynomial_control_request(polynomial, options);
+		REQUIRE(request);
+		return detail::PipelineBuilder<std::remove_cvref_t<decltype(*request)>>::
+				submit(context, std::move(*request), std::move(publication));
+	}
+	auto request = make_polynomial_phase_request(polynomial, options);
+	REQUIRE(request);
+	return detail::PipelineBuilder<
+			std::remove_cvref_t<decltype(*request)>>::submit(context,
+			                                                 std::move(*request),
+			                                                 std::move(publication));
+}
+
 // Obtain completed upstream artifacts through the supported public request.
 // The private tail seam supplies only faults that cannot be forced naturally.
 auto completed_input(int degree, bool controls)

@@ -596,11 +596,13 @@ template <PipelineReal Real>
 
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real>
+          PipelineReal Real,
+          typename Allocator = PipelineRetentionAllocator>
 [[nodiscard]] auto submit_completion_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		PreparedPipelineTarget<Real> prepared,
-		graph::NodeId attachment)
+		graph::NodeId attachment,
+		Allocator allocate = {})
 		-> graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<Real>>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -621,8 +623,8 @@ template <graph::GraphExecutor Executor,
 				completion_root, std::move(reserved.error()));
 	}
 	prepared.retention = reserved->state;
-	auto state =
-			std::make_shared<PreparedPipelineTarget<Real>>(std::move(prepared));
+	auto state = allocate.template operator()<PreparedPipelineTarget<Real>>(
+			std::move(prepared));
 	auto const norm_policy = weiss::details::NormOptions{
 			.max_grid_size = state->options.norm.max_grid_size,
 			.max_workspace_bytes = state->options.norm.max_workspace_bytes,

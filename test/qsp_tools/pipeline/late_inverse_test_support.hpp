@@ -57,6 +57,14 @@ auto with_executor(bool scheduled, Check check) -> void {
 [[nodiscard]] auto completed_input(int degree = 1, bool controls = false)
 		-> std::shared_ptr<qsp_tools::solvers::detail::ReflectionInput<Real>>;
 
+[[nodiscard]] auto submit_plan_rejection(
+		qsp_tools::detail::graph_execution::GraphContext<
+				hpx::execution::sequenced_executor,
+				qsp_tools::detail::graph_execution::NoopObserver> const& context,
+		bool controls,
+		std::shared_ptr<qsp_tools::solvers::detail::PipelineEvidenceState<Real>>
+				publication) -> qsp_tools::solvers::detail::PipelineNodeTask<Real>;
+
 template <typename Context, typename Submission>
 auto publish_inverse_failure(
 		Context const& context,
