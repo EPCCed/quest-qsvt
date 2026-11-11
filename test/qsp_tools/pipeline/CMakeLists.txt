@@ -4,6 +4,8 @@ target_sources(
 	PRIVATE api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
 			late_inverse_evidence_tests.cpp
+			inverse_failure_lifecycle_tests.cpp
+			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
 			test_support.hpp
 )
