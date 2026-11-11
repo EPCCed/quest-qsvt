@@ -98,6 +98,7 @@ optimizer's absolute and relative stopping tolerances. These values are distinct
 from one another and from synthesis response certificates. A finite sampled
 maximum, when supplied by a numerical constructor, has its own optional field
 and is never promoted to a uniform bound.
+`precision_digits()` identifies the stored coefficient scalar precision.
 
 The compact result reserves its owner before construction, moves the completed
 coefficient storage, and retains scalar evidence rather than nested Remez root
@@ -110,13 +111,64 @@ static storage, and the result owns its fitting-set copy before construction.
 The existing `remez_approximation()` API remains available when a full Remez
 report is needed.
 
+### Compose approximation with synthesis
+
+Include `qsp_approximation_synthesis.hpp` through the installed
+`quest_qsvt::qsp_solver` target. In namespace `qsp_tools::solvers`,
+`make_approximation_phase_request(approximation, pipeline_options)` creates an
+owned request accepted by `run_qsp()` and `submit_qsp()`. It shares the existing
+immutable polynomial; creating this request does not copy its coefficients or
+perform another admission algorithm. Normal polynomial preparation checks the
+materialized support and synthesis establishes the required global margin.
+
+`run_approximation_qsp(executor, approximation, options)` returns an
+`ApproximationSynthesisResult` containing the completed approximation and the
+polynomial-stage `synthesis` result. `run_function_qsp(executor, algorithm,
+function, fixed_request, options)` composes the same operations as two joined
+stages. The constructor remains explicit and executes once. Configure its
+optimizer through the selected algorithm; `options.pipeline` governs polynomial
+synthesis. Its legacy `remez` field is unused by this polynomial route.
+
+The polynomial acts on the standard variable
+`t = (x - domain_map().center()) / domain_map().scale()`. The physical block
+encoding must use this same variable. Approximation fitting errors concern the
+recorded physical fitting set, while the nested synthesis certificates and
+`max_outward_response_error` concern the polynomial's response. The new
+composition does not automatically combine these into a function-response
+certificate, and a sampled fitting observation supplies no uniform guarantee.
+
+Set `options.retain_approximation_on_failure` to preserve the completed compact
+approximation when preparation or a later synthesis stage fails. Its
+`max_retained_approximation_bytes` cap uses the same modeled payload/owner scope
+as `modeled_storage_bytes()`. The convenience operation admits that retention
+before invoking the constructor; downstream failure shares the existing owner.
+Successful operations return both stages normally, independently of this
+failure-retention selection. The nested `options.pipeline.retention` separately
+controls polynomial, normalized-target, and completion history.
+
+The current Weiss implementation uses `completion_tolerance` both for completion
+accuracy and as its admission threshold. This adapter therefore requires
+`options.pipeline.completion_tolerance` to be at least the separately requested
+contractivity margin, and rejects an incompatible policy without changing either
+value. This temporary coupling does not turn approximation error or optimizer
+stopping tolerances into contractivity evidence.
+
+The [installed consumer](../../test/install/qsp_graph_consumer/main.cpp) exercises
+a concrete point-only degree-one constructor and composition under sequenced
+execution without a runtime and scheduled execution with a caller-owned runtime.
+It links only the supported installed `quest_qsvt::qsp_solver` target. Existing
+`make_function_phase_request()` callers may keep that API; use the explicit
+operations when approximation inspection, reuse, or bounded compact failure
+evidence is needed. Full nested Remez history remains a separate retention
+contract.
+
 ## Caller-owned HPX execution
 
 One request is assembled as one future/dataflow DAG on the executor supplied by
 the caller. The graph context owns that concrete executor together with its
 floating-point environment, transient-workspace admission, stable graph
-identity, and observer. A function request adds Remez as the approximation
-node; the same context then carries materialization and preparation, certified
+identity, and observer. A legacy `make_function_phase_request()` adds Remez as
+the approximation node; the same context then carries materialization and preparation, certified
 disc-norm admission, Weiss completion, inverse NLFT, direct reconstruction
 certification, optional fast reconstruction diagnostics, route-specific
 lowering, and immutable report sealing. A polynomial request enters at
@@ -367,12 +419,15 @@ the workspace measurements are captured; an absent measurement differs from
 a measured value of zero. The other NLFT fields describe an admitted plan,
 including its estimated resource requirements, rather than measured execution.
 
-Function requests currently keep their existing Remez-report retention
-behavior. They reject explicit bounded-retention selections at request
+Legacy `make_function_phase_request()` requests keep their existing Remez-report
+retention behavior. They reject explicit bounded-retention selections at request
 validation: nested approximation histories do not yet have this pre-producer
 storage bound. Their source report is shared after materialization, avoiding
 failure-time report reconstruction. This transitional function behavior is
 outside the polynomial retention-budget guarantee.
+A rejection before source sealing can omit the legacy Remez report. The compact
+composition above retains its separately completed approximation under its
+explicit policy.
 
 Infrastructure acquisition remains a distinct outer driver error, so an HPX
 life-cycle failure is not converted into a numerical failure or an

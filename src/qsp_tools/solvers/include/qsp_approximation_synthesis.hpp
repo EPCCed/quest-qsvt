@@ -3,6 +3,13 @@
 #include "qsp_approximation.hpp"
 #include "qsp_solver.hpp"
 
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
 namespace qsp_tools::solvers {
 
 /** @cond INTERNAL */
@@ -145,7 +152,7 @@ template <PipelineReal Real, typename Failure>
 }  // namespace detail
 /** @endcond */
 
-/** Synthesize an existing approximation without copying its source
+/** Synthesize classic phases without copying the approximation's source
  * coefficients. */
 template <execution::QSPExecutor Executor, PipelineReal Real>
 [[nodiscard]] auto run_approximation_qsp(
@@ -182,8 +189,9 @@ template <execution::QSPExecutor Executor, PipelineReal Real>
 }
 
 /**
- * Explicitly selected one-shot approximation followed by polynomial synthesis.
- * Retention capacity and stage policy are admitted before approximation begins.
+ * Explicitly selected one-shot approximation followed by classic phase
+ * synthesis. Retention capacity and stage policy are admitted before
+ * approximation begins.
  */
 template <execution::QSPExecutor Executor,
           typename Algorithm,

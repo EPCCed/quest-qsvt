@@ -37,6 +37,36 @@ TEST_CASE("Fixed-degree Remez records scaled physical Chebyshev output",
 	REQUIRE(result->fitting_set().size() == 1);
 	CHECK(result->fitting_set().front().lower_unchecked() == 2.0);
 	CHECK(result->fitting_set().front().upper_unchecked() == 6.0);
+
+	SECTION("near minimax optimality does not imply a small fitting error") {
+		auto options = request->options();
+		options.degree = 0;
+		auto constant_request =
+				approximation::FixedDegreeRequest<double>::create(options);
+		REQUIRE(constant_request);
+		auto constant = approximation::approximate(
+				hpx::execution::sequenced_executor{},
+				approximation::CertifiedRemez<double>{}, function, *constant_request);
+		REQUIRE(constant);
+		REQUIRE(constant->error().uniform_upper_bound);
+		REQUIRE(constant->error().minimax_gap);
+		CHECK_THAT(constant->error().uniform_upper_bound->value,
+		           Catch::Matchers::WithinAbs(0.09375, 1e-12));
+		CHECK(constant->error().minimax_gap->upper_bound < 1e-12);
+	}
+	SECTION("the Remez adapter rejects unsupported fitting sets explicitly") {
+		auto options = request->options();
+		options.fitting_set = {{2.0, 3.0}, {5.0, 6.0}};
+		auto disconnected =
+				approximation::FixedDegreeRequest<double>::create(options);
+		REQUIRE(disconnected);
+		auto rejected = approximation::approximate(
+				hpx::execution::sequenced_executor{},
+				approximation::CertifiedRemez<double>{}, function, *disconnected);
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error().code ==
+		      approximation::FailureCode::unsupported_request);
+	}
 }
 
 namespace {
