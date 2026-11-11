@@ -14,6 +14,7 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_QUEST` | `ON` | Build QuEST execution, diagnostics, Hadamard workflows, and drivers. |
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
+| `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
@@ -39,6 +40,15 @@ Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
 
+`quest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON` adds
+`--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768` only to the two large
+driver translation units. These GCC garbage-collection settings leave the
+optimization, debug-information, and floating-point flags unchanged; they do
+not propagate to installed consumers. They are not a memory limit. On hosts
+with limited memory, also build serially and set `TMPDIR` to a directory on
+disk so compiler assembly intermediates do not consume a RAM-backed temporary
+filesystem.
+
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
 with migration guidance; use `CMAKE_PREFIX_PATH`, package-specific roots, or
@@ -61,9 +71,11 @@ a nested FFT thread team. With FFTW, process-global plan lifecycle operations
 are serialized and restore the submitter floating-point environment, while
 prepared exclusive NLFT lanes execute without holding that lifecycle lock.
 
-HPX 1.11 or newer is required for every configuration because its executor,
+HPX 2.0 or newer is required for every configuration because its executor,
 future, and dataflow types are part of the installed QSP contract. The package
-configuration calls `find_dependency(HPX 1.11 CONFIG)`. QSP APIs accept the
+configuration calls `find_dependency(HPX 2.0 CONFIG)`. HPX discovers its
+required stdexec dependency; the pinned Nix package supplies it separately
+and links jemalloc. QSP APIs accept the
 supported concrete sequenced or scheduled executor; they do not probe OpenMP
 or choose a hidden task runtime.
 
