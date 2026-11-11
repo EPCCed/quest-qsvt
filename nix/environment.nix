@@ -6,19 +6,33 @@ let
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
   stdenv = if darwin then pkgs.llvmPackages_23.libcxxStdenv else pkgs.stdenv;
   sameCompiler = package: if darwin then package.override { inherit stdenv; } else package;
+  hpxSource = pkgs.fetchFromGitHub {
+    owner = "TheHPXProject"; repo = "hpx"; tag = "v2.0.0";
+    hash = "sha256-9ot3584DGSbT2Bqp0ejS8KyWzQn0fy1aYHcQ6TP1Bho=";
+  };
   base = final: {
     cudaPackages = pkgs.cudaPackages;
     eigen = pkgs.eigen_5;
     catch2 = sameCompiler pkgs.catch2_3;
     boost = sameCompiler pkgs.boost190;
+    jemalloc = sameCompiler pkgs.jemalloc;
+    stdexec = pkgs.callPackage ./stdexec.nix { inherit hpxSource; };
     # HPX's installed C++ API and shared libraries must use the same runtime as
     # consumers. Keep its local task runtime independent of MPI/networking and
-    # optional allocator libraries; QuEST controls MPI separately.
+    # QuEST's MPI policy. Use jemalloc consistently in builds and consumers.
     hpx = (pkgs.hpx.override { inherit stdenv; boost = final.boost; }).overrideAttrs (old: {
+      version = "2.0.0";
+      src = hpxSource;
+      # The nixpkgs HPX 1.11 Asio patch is already incorporated upstream.
+      patches = [ ./hpx-external-stdexec.patch ];
       buildInputs = [ pkgs.asio final.boost ];
+      propagatedBuildInputs = (old.propagatedBuildInputs or []) ++ [ final.stdexec final.jemalloc ];
       cmakeFlags = (old.cmakeFlags or []) ++ [
         "-DHPX_WITH_CXX_STANDARD=20"
-        "-DHPX_WITH_MALLOC=system"
+        "-DHPX_WITH_CXX_MODULES=OFF"
+        "-DHPX_WITH_MALLOC=jemalloc"
+        "-DJEMALLOC_ROOT=${lib.getDev final.jemalloc}"
+        "-DStdexec_ROOT=${final.stdexec}"
         "-DHPX_WITH_NETWORKING=OFF"
         "-DHPX_WITH_EXAMPLES=OFF"
         "-DHPX_WITH_TESTS=OFF"
@@ -182,7 +196,7 @@ let
     };
   };
   dependencies = lib.fix (final: let previous = base final; in previous // packageOverrides previous);
-  cmakeDependencies = with dependencies; [ eigen catch2 boost hpx fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
+  cmakeDependencies = with dependencies; [ eigen catch2 boost hpx stdexec jemalloc fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
     ++ dependencies.quest.cmakeDependencies;
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
     ++ (with dependencies; [ python graphviz mermaid browser ])
