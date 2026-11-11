@@ -49,7 +49,7 @@ cmake --build out/build/unix-clang-debug-core \
 ```
 
 Use `devenv shell` or `nix develop` for the pinned development environment.
-macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses the default
+macOS uses Clang 23 with libc++ and LLVM OpenMP; Linux uses the default
 GCC/libstdc++ environment. CMake only discovers installed packages and never
 downloads dependencies. HPC operators may supply packages and compiler
 wrappers through `CC`, `CXX`, `CMAKE_PREFIX_PATH`, and package-specific roots.
@@ -64,7 +64,8 @@ QuEST variant. Keep both Nix lockfiles consistent; do not update dependencies
 as a side effect of entering a shell. autodiff 1.1.2 and h5pp 1.11.3 are
 external packages. Installed QuEST-QSVT consumers must discover autodiff
 separately; the installation does not provide a standalone autodiff package.
-HPX 1.11 is a required public dependency, including backend-neutral builds.
+HPX 2.0 is a required public dependency, including backend-neutral builds.
+The Nix environment supplies HPX's pinned external stdexec headers and jemalloc.
 QSP uses explicit sequenced or HPX execution; OpenMP remains independently
 optional for QuEST and Pauli decomposition.
 
