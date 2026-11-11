@@ -49,9 +49,10 @@ TEST_CASE("classic explicit phases retain odd solve and even embedded routes",
 			auto const embedded_output = sandbox.file("embedded", ".h5");
 			Eigen::Matrix2d const matrix =
 					(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished();
-			Eigen::Vector2cd const rhs{
-					std::complex<double>{0.63, 0.12},
-					std::complex<double>{-0.21, 0.74}};
+			Eigen::Vector2cd const rhs =
+					Eigen::Vector2cd{std::complex<double>{0.63, 0.12},
+					                std::complex<double>{-0.21, 0.74}}
+							.normalized();
 			write_dense_matrix_h5(matrix_file, matrix);
 			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
 			test::support::ClassicPhaseJson payload{
