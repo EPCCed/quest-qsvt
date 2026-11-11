@@ -61,9 +61,11 @@ a nested FFT thread team. With FFTW, process-global plan lifecycle operations
 are serialized and restore the submitter floating-point environment, while
 prepared exclusive NLFT lanes execute without holding that lifecycle lock.
 
-HPX 1.11 or newer is required for every configuration because its executor,
+HPX 2.0 or newer is required for every configuration because its executor,
 future, and dataflow types are part of the installed QSP contract. The package
-configuration calls `find_dependency(HPX 1.11 CONFIG)`. QSP APIs accept the
+configuration calls `find_dependency(HPX 2.0 CONFIG)`. HPX discovers its
+required stdexec dependency; the pinned Nix package supplies it separately
+and links jemalloc. QSP APIs accept the
 supported concrete sequenced or scheduled executor; they do not probe OpenMP
 or choose a hidden task runtime.
 

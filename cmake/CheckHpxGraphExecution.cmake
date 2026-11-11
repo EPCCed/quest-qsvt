@@ -26,7 +26,7 @@ function(quest_qsvt_check_hpx_graph_execution)
 
 	message(CHECK_FAIL "unavailable")
 	message(FATAL_ERROR
-		"The configured stock HPX 1.11 installation does not provide the public "
+		"The configured stock HPX 2.0 installation does not provide the public "
 		"future/executor APIs required by the QSP graph implementation. The probe "
 		"compile-links sequenced and scheduler executors, async/dataflow/when_all, "
 		"caller-owned manage_runtime start/stop, run_as_hpx_thread, and resource "
