@@ -241,4 +241,10 @@ TEST_CASE("Positive Laurent delay obeys preallocation resource limits",
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
 	CHECK(result.error().location().stage == PipelineStage::preparation);
+	auto const* cause =
+			std::get_if<PipelineInfrastructureFailure>(&result.error().cause());
+	REQUIRE(cause != nullptr);
+	CHECK(cause->kind == PipelineInfrastructureFailureKind::coefficient_limit);
+	CHECK(cause->requested == 33U);
+	CHECK(cause->available == 32U);
 }
