@@ -42,7 +42,12 @@ def render(source: pathlib.Path, destination: pathlib.Path) -> None:
         ).stdout.strip()
         if version != MERMAID_VERSION:
             raise RuntimeError(f"Mermaid CLI {MERMAID_VERSION} is required for reproducible .mmd SVGs")
-        command = [executable, "--input", str(source), "--output", str(destination)]
+        command = [
+            executable,
+            "--configFile", str(ROOT / "mermaid.json"),
+            "--input", str(source),
+            "--output", str(destination),
+        ]
     elif source.suffix == ".dot":
         executable = shutil.which("dot")
         if executable is None:
