@@ -47,7 +47,8 @@ struct FixedDegreeOptions final {
 	std::size_t max_result_bytes{std::size_t{1} << 30U};
 };
 
-/** Validated physical mapping and explicit output scaling for a fixed degree. */
+/** Validated physical mapping and explicit output scaling for a fixed degree.
+ */
 template <critical_point::interval_real Real>
 class FixedDegreeRequest final {
  public:
@@ -75,15 +76,19 @@ class FixedDegreeRequest final {
 
 	[[nodiscard]] auto degree() const noexcept -> int { return options_.degree; }
 	[[nodiscard]] auto domain_map() const noexcept
-			-> remez::RemezDomainMap<Real> const& { return map_; }
+			-> remez::RemezDomainMap<Real> const& {
+		return map_;
+	}
 	[[nodiscard]] auto output_scale() const noexcept -> Real { return scale_; }
-	[[nodiscard]] auto options() const noexcept -> FixedDegreeOptions<Real> const& {
+	[[nodiscard]] auto options() const noexcept
+			-> FixedDegreeOptions<Real> const& {
 		return options_;
 	}
 
  private:
 	FixedDegreeRequest(FixedDegreeOptions<Real> options,
-	                   remez::RemezDomainMap<Real> map, Real scale)
+	                   remez::RemezDomainMap<Real> map,
+	                   Real scale)
 			: options_{std::move(options)}, map_{std::move(map)}, scale_{scale} {}
 	FixedDegreeOptions<Real> options_;
 	remez::RemezDomainMap<Real> map_;
@@ -92,15 +97,22 @@ class FixedDegreeRequest final {
 
 /** An observation on a finite set, never a uniform bound. */
 template <critical_point::interval_real Real>
-struct SampledMaximum final { Real value{}; std::size_t samples{}; };
+struct SampledMaximum final {
+	Real value{};
+	std::size_t samples{};
+};
 
 /** An established supremum fitting-error bound on the recorded fitting set. */
 template <critical_point::interval_real Real>
-struct UniformUpperBound final { Real value{}; };
+struct UniformUpperBound final {
+	Real value{};
+};
 
 /** Distance from optimality in the chosen approximation space, not accuracy. */
 template <critical_point::interval_real Real>
-struct MinimaxGap final { Real upper_bound{}; };
+struct MinimaxGap final {
+	Real upper_bound{};
+};
 
 /** Errors compare the stored polynomial with output_scale * function. */
 template <critical_point::interval_real Real>
@@ -110,9 +122,13 @@ struct FittingError final {
 	std::optional<MinimaxGap<Real>> minimax_gap;
 };
 
-/** Optimizer stopping tolerances, independent of fitting accuracy and margin. */
+/** Optimizer stopping tolerances, independent of fitting accuracy and margin.
+ */
 template <critical_point::interval_real Real>
-struct OptimizerStopping final { Real absolute{}; Real relative{}; };
+struct OptimizerStopping final {
+	Real absolute{};
+	Real relative{};
+};
 
 /** @cond INTERNAL */
 namespace detail {
@@ -143,21 +159,26 @@ struct ResultAccess;
 }  // namespace detail
 /** @endcond */
 
-/** Immutable real Chebyshev output with separately scoped approximation evidence. */
+/** Immutable real Chebyshev output with separately scoped approximation
+ * evidence. */
 template <critical_point::interval_real Real>
 class ChebyshevApproximation final {
  public:
-	[[nodiscard]] auto coefficients() const noexcept -> Eigen::VectorX<Real> const& {
+	[[nodiscard]] auto coefficients() const noexcept
+			-> Eigen::VectorX<Real> const& {
 		return storage_->polynomial->coefficients();
 	}
 	[[nodiscard]] auto evaluate(Real physical_argument) const -> Real {
 		return storage_->polynomial->evaluate(physical_argument);
 	}
-	[[nodiscard]] auto request() const noexcept -> FixedDegreeRequest<Real> const& {
+	[[nodiscard]] auto request() const noexcept
+			-> FixedDegreeRequest<Real> const& {
 		return storage_->request;
 	}
 	[[nodiscard]] auto domain_map() const noexcept
-			-> remez::RemezDomainMap<Real> const& { return request().domain_map(); }
+			-> remez::RemezDomainMap<Real> const& {
+		return request().domain_map();
+	}
 	[[nodiscard]] auto fitting_set() const noexcept
 			-> std::span<critical_point::interval_t<Real> const> {
 		return {&domain_map().domain(), std::size_t{1}};
@@ -181,7 +202,9 @@ class ChebyshevApproximation final {
 		return storage_->error;
 	}
 	[[nodiscard]] auto optimizer_stopping() const noexcept
-			-> std::optional<OptimizerStopping<Real>> const& { return storage_->stopping; }
+			-> std::optional<OptimizerStopping<Real>> const& {
+		return storage_->stopping;
+	}
 	/** Deterministic retained payload/owner accounting, not measured RSS. */
 	[[nodiscard]] auto modeled_storage_bytes() const noexcept -> std::size_t {
 		return storage_->bytes;
@@ -189,7 +212,8 @@ class ChebyshevApproximation final {
 
  private:
 	friend struct detail::ResultAccess;
-	explicit ChebyshevApproximation(std::shared_ptr<detail::Storage<Real> const> storage)
+	explicit ChebyshevApproximation(
+			std::shared_ptr<detail::Storage<Real> const> storage)
 			: storage_{std::move(storage)} {}
 	std::shared_ptr<detail::Storage<Real> const> storage_;
 };
@@ -215,13 +239,15 @@ struct CertifiedRemez final {
 	template <typename Executor, typename Function>
 		requires hpx::traits::is_two_way_executor_v<Executor> &&
 		         remez::CertifyingRemezFunction<Function, Real>
-	[[nodiscard]] auto operator()(Executor const& executor, Function const& function,
+	[[nodiscard]] auto operator()(Executor const& executor,
+	                              Function const& function,
 	                              FixedDegreeRequest<Real> const& request) const
 			-> std::expected<remez::RemezReport<Real>, Failure> {
-		auto report = hpx::dataflow(executor, [&] {
-			return remez::remez_approximation<Real>(
-					function, request.degree(), request.domain_map(), config);
-		}).get();
+		auto report =
+				hpx::dataflow(executor, [&] {
+					return remez::remez_approximation<Real>(function, request.degree(),
+					                                        request.domain_map(), config);
+				}).get();
 		if (!report) {
 			return std::unexpected(Failure{.code = FailureCode::construction_failure,
 			                               .remez_cause = report.error()});
@@ -237,15 +263,16 @@ struct CertifiedRemez final {
 /** Compact result storage bound, established before invoking a constructor. */
 template <critical_point::interval_real Real>
 [[nodiscard]] auto result_storage_bytes(FixedDegreeRequest<Real> const& request,
-                                         std::string_view method)
+                                        std::string_view method)
 		-> std::expected<std::size_t, Failure> {
 	auto const coefficient_bytes = remez::detail::checked_size_product(
 			static_cast<std::size_t>(request.degree()) + 1U, sizeof(Real));
-	auto const fixed_bytes = remez::detail::checked_size_sum(sizeof(detail::Storage<Real>),
-	                                                        method.size());
-	auto const bytes = coefficient_bytes && fixed_bytes
-			? remez::detail::checked_size_sum(*coefficient_bytes, *fixed_bytes)
-			: std::nullopt;
+	auto const fixed_bytes = remez::detail::checked_size_sum(
+			sizeof(detail::Storage<Real>), method.size());
+	auto const bytes =
+			coefficient_bytes && fixed_bytes
+	        ? remez::detail::checked_size_sum(*coefficient_bytes, *fixed_bytes)
+	        : std::nullopt;
 	if (!bytes) {
 		return std::unexpected(Failure{.code = FailureCode::resource_overflow});
 	}
@@ -253,31 +280,42 @@ template <critical_point::interval_real Real>
 }
 
 /** Construct at the requested degree without promising application accuracy. */
-template <typename Executor, critical_point::interval_real Real, typename Function>
-	 requires remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
-[[nodiscard]] auto approximate(Executor executor, CertifiedRemez<Real> const& algorithm,
-                                Function&& function,
-                                FixedDegreeRequest<Real> const& request)
+template <typename Executor,
+          critical_point::interval_real Real,
+          typename Function>
+	requires remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
+[[nodiscard]] auto approximate(Executor executor,
+                               CertifiedRemez<Real> const& algorithm,
+                               Function&& function,
+                               FixedDegreeRequest<Real> const& request)
 		-> std::expected<ChebyshevApproximation<Real>, Failure> {
 	auto bytes = result_storage_bytes(request, algorithm.name);
-	if (!bytes) { return std::unexpected(bytes.error()); }
+	if (!bytes) {
+		return std::unexpected(bytes.error());
+	}
 	if (*bytes > request.options().max_result_bytes) {
-		return std::unexpected(Failure{.code = FailureCode::resource_limit,
-		                               .requested_bytes = *bytes,
-		                               .available_bytes = request.options().max_result_bytes});
+		return std::unexpected(
+				Failure{.code = FailureCode::resource_limit,
+				        .requested_bytes = *bytes,
+				        .available_bytes = request.options().max_result_bytes});
 	}
 	try {
 		auto storage = std::make_shared<detail::Storage<Real>>(
-				detail::Storage<Real>{.request = request, .method = std::string{algorithm.name},
+				detail::Storage<Real>{.request = request,
+				                      .method = std::string{algorithm.name},
 				                      .bytes = *bytes});
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};
 		auto report = algorithm(executor, target, request);
-		if (!report) { return std::unexpected(std::move(report.error())); }
-		storage->error.uniform_upper_bound = UniformUpperBound<Real>{report->upper_bound()};
+		if (!report) {
+			return std::unexpected(std::move(report.error()));
+		}
+		storage->error.uniform_upper_bound =
+				UniformUpperBound<Real>{report->upper_bound()};
 		storage->error.minimax_gap = MinimaxGap<Real>{report->gap()};
-		storage->stopping = OptimizerStopping<Real>{report->config().absolute_tolerance(),
-		                                           report->config().relative_tolerance()};
+		storage->stopping =
+				OptimizerStopping<Real>{report->config().absolute_tolerance(),
+				                        report->config().relative_tolerance()};
 		storage->polynomial.emplace(std::move(*report).into_polynomial());
 		return detail::ResultAccess::seal(std::move(storage));
 	} catch (std::bad_alloc const&) {

@@ -46,6 +46,50 @@ details are covered in
 [polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
+## Standalone fixed-degree approximation
+
+Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
+target to construct and inspect an approximation independently. In namespace
+`qsp_tools::approximation`, `FixedDegreeRequest<Real>::create()` validates
+the physical interval, degree, normalization, slack, and requested later
+contractivity margin. `approximate(executor, CertifiedRemez<Real>{}, function,
+request)` explicitly selects the existing certified Remez constructor. A fixed
+degree selects an approximation space; it does not promise application accuracy.
+
+`ChebyshevApproximation` keeps stable Chebyshev coefficients and evaluates them
+using the recorded physical-to-standard affine map. Its fitting set is in
+physical coordinates; its global real admissibility domain is the entire
+standard interval `[-1, 1]`. Those are separate meanings even when the fitting
+interval covers the physical domain. This result represents a real Chebyshev
+transformation, not the analytic unit-circle polynomial obtained by interpreting
+the same coefficients as monomials.
+
+The stored `output_scale()` is the actual floating-point multiplier computed
+from `(1 - strict_slack) / normalization`. Construction approximates that
+multiplier times the original function. The coefficient values, fitting errors,
+and desired application amplitude therefore describe the scaled output;
+dividing the represented output by the multiplier restores the original target
+units and divides its fitting-error bound by the same positive multiplier.
+There is no rescaling after certification. Scaling alone does not establish
+contractivity, and `required_contractivity_margin` records a later synthesis
+requirement rather than an established gap.
+
+`error().uniform_upper_bound` bounds worst-case absolute fitting error for the
+scaled target. `error().minimax_gap` instead bounds distance from the best error
+in the chosen approximation space. `optimizer_stopping()` records the
+optimizer's absolute and relative stopping tolerances. These values are distinct
+from one another and from synthesis response certificates. A finite sampled
+maximum, when supplied by a numerical constructor, has its own optional field
+and is never promoted to a uniform bound.
+
+The compact result reserves its owner before construction, moves the completed
+coefficient storage, and retains scalar evidence rather than nested Remez root
+histories. `max_result_bytes` limits the modeled result payload and owner;
+constructor workspace is separately controlled by the selected algorithm.
+`modeled_storage_bytes()` is deterministic accounting, not measured peak memory.
+The existing `remez_approximation()` API remains available when a full Remez
+report is needed.
+
 ## Caller-owned HPX execution
 
 One request is assembled as one future/dataflow DAG on the executor supplied by
