@@ -35,7 +35,7 @@
       });
       packages = eachSystem (system:
         let e = mkEnvironment { inherit system; }; in {
-          inherit (e.dependencies) quest h5pp pocketfft autodiff python mermaid graphviz hpx fftw fftwFloat fftwLongDouble caliper;
+          inherit (e.dependencies) quest h5pp pocketfft autodiff python mermaid graphviz hpx stdexec jemalloc fftw fftwFloat fftwLongDouble caliper;
           default = e.dependencies.quest;
         } // nixpkgs.lib.optionalAttrs (isLinux system) {
           quest-gpu = (mkEnvironment { inherit system; questOptions = gpuOptions; }).dependencies.quest;
