@@ -475,6 +475,35 @@ TEST_CASE(
 	      std::unexpected(GuaranteeError::ArithmeticOverflow));
 }
 
+TEST_CASE("product guarantees require a representable positive normalization",
+          "[error-analysis][propagation][range]") {
+	SECTION("a positive product that rounds to zero is rejected") {
+		for (auto const factors :
+		     {std::array{1e-200, 1e-200},
+		      std::array{std::numeric_limits<double>::denorm_min(), 0.5}}) {
+			CAPTURE(factors[0], factors[1]);
+			auto const result = qsvt_tools::analysis::product(
+					BlockEncodingGuarantee{.alpha = factors[0]},
+					BlockEncodingGuarantee{.alpha = factors[1]});
+			CHECK(result == std::unexpected(GuaranteeError::ArithmeticOverflow));
+		}
+	}
+
+	SECTION("representable boundaries preserve exact zero errors") {
+		for (auto const alpha : {std::numeric_limits<double>::denorm_min(),
+		                         std::numeric_limits<double>::min(),
+		                         std::numeric_limits<double>::max()}) {
+			CAPTURE(alpha);
+			auto const result = qsvt_tools::analysis::product(
+					BlockEncodingGuarantee{.alpha = alpha}, BlockEncodingGuarantee{});
+			REQUIRE(result.has_value());
+			CHECK(result->alpha == alpha);
+			CHECK(result->block_error == 0.0);
+			CHECK(qsvt_tools::analysis::validate(*result).has_value());
+		}
+	}
+}
+
 TEST_CASE(
 		"hermitianization preserves every source field except derivation "
 		"provenance",
@@ -570,6 +599,77 @@ TEST_CASE(
 	CHECK(report->budget.encoding == 199.0 / 256.0);
 	CHECK(report->budget.total() == 13.0 / 16.0);
 	CHECK(report->missing_premises.empty());
+}
+
+TEST_CASE("standard robustness retains representable extreme-scale bounds",
+          "[error-analysis][standard][range]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.full_oracle_error = 0.0;
+
+	SECTION("a tiny ratio still has a representable square-root bound") {
+		guarantee.alpha = 1e300;
+		guarantee.block_error = 1e-100;
+		auto const report = qsvt_tools::analysis::estimate_standard(
+				standard_transform(guarantee));
+		REQUIRE(report.has_value());
+		REQUIRE(report->qsvt_robustness_bound.has_value());
+		// Degree three gives 12 * 10^-200 without forming 10^-400.
+		CHECK(std::abs(*report->qsvt_robustness_bound / 1.2e-199 - 1.0) < 1e-14);
+		CHECK(report->budget.encoding == *report->qsvt_robustness_bound);
+	}
+
+	SECTION("exact binary-scale references cover both ends of the range") {
+		struct Fixture final {
+			double alpha;
+			double block_error;
+			double expected;
+		};
+		// sqrt(2^-2080) * 12 = 1.5 * 2^-1037 (subnormal), while
+		// sqrt(2^2040) * 12 = 1.5 * 2^1023 (near the finite upper limit).
+		for (auto const fixture :
+		     {Fixture{0x1p+1020, 0x1p-1060, 0x1.8p-1037},
+		      Fixture{0x1p-1020, 0x1p+1020, 0x1.8p+1023}}) {
+			CAPTURE(fixture.alpha, fixture.block_error, fixture.expected);
+			guarantee.alpha = fixture.alpha;
+			guarantee.block_error = fixture.block_error;
+			auto const report = qsvt_tools::analysis::estimate_standard(
+					standard_transform(guarantee));
+			REQUIRE(report.has_value());
+			CHECK(report->qsvt_robustness_bound == fixture.expected);
+			CHECK(report->budget.encoding == fixture.expected);
+		}
+	}
+
+	SECTION("an unrepresentable final bound still fails") {
+		guarantee.alpha = 0x1p-1020;
+		guarantee.block_error = 0x1p+1022;
+		CHECK(qsvt_tools::analysis::estimate_standard(standard_transform(guarantee)) ==
+		      std::unexpected(GuaranteeError::ArithmeticOverflow));
+	}
+
+	SECTION("zero degree remains exact even when the ratio would overflow") {
+		guarantee.alpha = std::numeric_limits<double>::denorm_min();
+		guarantee.block_error = std::numeric_limits<double>::max();
+		auto const report = qsvt_tools::analysis::estimate_standard(
+				standard_transform(guarantee, 0U));
+		REQUIRE(report.has_value());
+		CHECK(report->qsvt_robustness_bound == 0.0);
+		CHECK(report->budget.encoding == 0.0);
+	}
+
+	SECTION("exact zero error stays zero at either normalization boundary") {
+		guarantee.block_error = 0.0;
+		for (auto const alpha : {std::numeric_limits<double>::denorm_min(),
+		                         std::numeric_limits<double>::max()}) {
+			CAPTURE(alpha);
+			guarantee.alpha = alpha;
+			auto const report = qsvt_tools::analysis::estimate_standard(
+					standard_transform(guarantee));
+			REQUIRE(report.has_value());
+			CHECK(report->qsvt_robustness_bound == 0.0);
+			CHECK(report->budget.encoding == 0.0);
+		}
+	}
 }
 
 TEST_CASE("standard estimates enumerate every missing theorem premise",
