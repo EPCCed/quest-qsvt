@@ -662,13 +662,29 @@ template <graph::GraphExecutor Executor,
 	return {attachment, std::move(attached)};
 }
 
+struct PipelineInverseSubmission final {
+	template <typename Context, typename Scalar>
+	[[nodiscard]] auto operator()(
+			Context const& context,
+			nlft::details::NlftPlan plan,
+			polynomial::Laurent<Scalar> factor,
+			polynomial::Laurent<Scalar> target,
+			nlft_graph::PlanNodePlacement placement) const {
+		return nlft_graph::submit_inverse_graph(
+				context, std::move(plan), std::move(factor), std::move(target), true,
+				std::move(placement));
+	}
+};
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real>
+          PipelineReal Real,
+          typename Submission = PipelineInverseSubmission>
 [[nodiscard]] auto submit_gamma_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<ReflectionInput<Real>> input,
-		std::size_t placement_base = 1)
+		std::size_t placement_base = 1,
+		Submission submission = {})
 		-> graph::IndexedNodeTask<ReflectionReady<Real>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -701,10 +717,10 @@ template <graph::GraphExecutor Executor,
 	}
 	auto const attachment =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
-	auto submitted = nlft_graph::submit_inverse_graph(
+	auto submitted = submission(
 			context, std::move(*plan),
 			polynomial::Laurent<Complex>{input->completion->factor()},
-			polynomial::Laurent<Complex>{input->prepared.target}, true,
+			polynomial::Laurent<Complex>{input->prepared.target},
 			std::move(*placement));
 	if (!submitted) {
 		return body_failure_task<ReflectionReady<Real>>(
