@@ -6,9 +6,11 @@ and caller-owned runtime are retained. Scheduling consolidation and feature
 experiments belong to later release work; this audit makes no performance
 claim.
 
-The implementation checkpoint has package-build and source-review evidence.
-Project compilation, runtime tests, and installed-consumer validation have not
-yet run on HPX 2.0; this checkpoint is not release qualification.
+Linux backend-neutral compilation, runtime tests, and installed consumers
+passed at `0fb99dba01e997f7d5a226b5c4125a9953c369bf`, which includes release
+integration `b82b38415245d9c4111d0682c3dbeb83546ded2c`. Matching QuEST and
+documentation validation is still pending. This is migration evidence, not
+final release qualification.
 
 ## Dependency identity
 
@@ -43,13 +45,109 @@ installation. The C++23 configure probe is compile/link evidence only;
 explicit runtime evidence is required separately because its startup block
 is guarded by `argc == 0`.
 
+## Project and runtime evidence
+
+The first HPX 2 project configure exposed one source incompatibility in the
+capability probe: its global `experimental` namespace alias collided with the
+global namespace declared by stdexec. Renaming that local alias to
+`hpx_experimental` made the existing C++23 compile/link probe pass. No public
+executor type, runtime ownership rule, numerical graph, or error mapping
+changed for this fix.
+
+The following checks passed with the default pocketfft backend:
+
+| Boundary | Evidence |
+| --- | --- |
+| Backend-neutral discovery | `system-debug-hpx2-core` configured with QuEST and MPI discovery disabled. No `QuEST_DIR` was present. HPX 2.0.0 and external stdexec were found. |
+| Installed public headers | `public_header_checks` compiled all 89 generated translation units from the target `FILE_SET`s. |
+| Numerical and graph contracts | All 208 selected CTest cases passed: `unit_tests_qsp_graph_execution`, `unit_tests_qsp_graph_execution_runtime`, `unit_tests_nlft_executor_roots`, `unit_tests_qsp_pipeline`, `unit_tests_qsp_solvers`, interval tests and the rationals header consumer, plus `documentation.contract`. |
+| Scheduled runtime | The graph runtime test exercised caller-owned startup and the selected pool. NLFT tests passed with two and four workers, including deterministic results and floating-point environment restoration. Existing lifecycle, failure-selection, resource-limit and directed-rounding fixtures passed. |
+| Core installed consumers | `install_tree.consumer_and_data_contract` passed: the core and aggregate consumers, two documentation examples, QSP graph consumer and FFT consumer all built and ran as standalone installed-package consumers. |
+| Explicit shutdown | The installed graph consumer verified sequenced synthesis without a runtime, caller startup, scheduled public synthesis, successful shutdown and a cleared runtime pointer afterward. |
+
+The installed consumer caches all resolved HPX and stdexec to the recorded
+package outputs. The graph consumer's compile command contains
+`STDEXEC_NO_CUDA_STD_ATOMIC`. Its dynamic dependencies resolve to the recorded
+HPX 2.0.0, jemalloc 5.4.0 and GCC 16.2.0 libstdc++ outputs without missing
+libraries. This is a consumer resolution check, not a malloc-interposition
+measurement.
+
+The first broad build was intentionally interrupted after 199 of 217 actions
+to let two short independent regression probes run. Its exit status was 130;
+no acceptance or performance result is attributed to that interrupted run.
+The same immutable checkpoint then resumed with completed objects retained.
+The resumed build, all 208 tests and installed-consumer contract exited zero.
+The session evidence is archived in
+`/tmp/quest-hpx2-core-validation-0fb99db.log`; the interrupted log is separate.
+
+The first QuEST build did not complete. The kernel reported a **global OOM**
+(`CONSTRAINT_NONE`), with two compiler processes using approximately 14.8 GiB
+and 9.1 GiB of resident memory. The memory scope was active; this was not a
+cgroup-limit OOM or evidence of memory isolation from other host applications.
+The scope stopped and the outer process exited 143. The remaining heavy
+driver objects were `controls.cpp` and `hadamard_driver.cpp`; the expired
+process command lines prevent an exact PID-to-translation-unit attribution.
+The retry used one compiler at a time, with unchanged debug/optimization
+settings and unchanged memory limits. No result is attributed to the failed
+attempt. Its kernel, scope and build records are archived under
+`/tmp/quest-hpx2-quest-validation-oom-0fb99db.*`.
+
+Serial compilation alone was insufficient for this host. The coordinator
+stopped the retry before another OOM when host `MemAvailable` fell below
+1 GiB. The single active compiler was compiling `controls.cpp`; the scope
+reported a 20.7 GiB memory peak and 2 GiB swap peak. The process and its
+hardened status receipt both exited 130. This proactive interruption is
+separate from the earlier OOM, and its records are archived under
+`/tmp/quest-hpx2-quest-validation-headroom-stop-0fb99db.*`. Further compiler
+memory reduction is required before QuEST acceptance can continue safely.
+
+An isolated compile of the exact `controls.cpp` command then passed with GCC
+garbage-collection parameters `ggc-min-expand=5` and `ggc-min-heapsize=32768`.
+The compiler's original optimization, `-g`, C++23, and rounding options were
+retained. The 321 MiB object and its dependency file were written under
+`out/compiler-memory-experiments/controls-ggc-5-32768` in the validation
+checkout; they were not substituted into the Ninja build. That directory also
+contains the exact argument vector, compiler diagnostics, sampled memory
+records, and the result receipt.
+
+The diagnostic run exited zero. Its sampled compiler RSS peak was
+14,672,960 KiB; the cgroup peak was 16,348,860,416 bytes, with 1 GiB peak swap.
+The minimum observed host `MemAvailable` was 4,616,777,728 bytes, above the
+3 GiB stop threshold. Cgroup maximum-limit and OOM event counters remained
+zero. The initial `MemoryHigh=14G` caused sustained reclaim throttling while
+GCC emitted DWARF strings to a temporary assembly file. At
+`2026-11-11T21:19:28.287271Z`, the coordinator raised this experiment's
+`MemoryHigh` to 16 GiB while retaining its 16 GiB maximum, 1 GiB swap maximum,
+and host-memory guard. Its 1,022.5-second elapsed time is an execution record,
+not a timing comparison: the pressure setting changed during the run.
+
+Although the scratch outputs were on project disk, GCC inherited a temporary
+directory under `/tmp/nix-shell.NUB6Wz`. Its assembly intermediate accounted
+for over 1.3 GiB of cgroup shared memory. Subsequent pinned commands set
+`TMPDIR=/var/home/erich/Projects/quest-qsvt/out/compiler-tmp` after loading the
+shell environment, so their compiler intermediates also use project disk.
+They retain the lower 14/16/1 GiB scope settings.
+
+The opt-in CMake setting `quest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON` now applies
+those two GCC parameters only to `controls.cpp` and `hadamard_driver.cpp`.
+It defaults to `OFF` and rejects non-GCC compilers. The actual QuEST build and
+installed-consumer checks with this setting are still pending; the isolated
+compile is diagnostic evidence only.
+
 ## Reproduction environment
 
 All compilation, including configure probes and installed consumers, uses a
-single shared `flock /tmp/quest-qsvt-release-build.lock`, followed by
+single shared `flock /tmp/quest-qsvt-release-build.lock`. The completed core
+checks and the first two QuEST attempts used
 `systemd-run --user --scope -p MemoryHigh=24G -p MemoryMax=28G
--p MemorySwapMax=2G`. Builds use two jobs; nested consumer builds inherit
-`CMAKE_BUILD_PARALLEL_LEVEL=2`. No competing heavy build is allowed.
+-p MemorySwapMax=2G`. Core builds use two jobs, including nested consumers.
+After the observed memory failures, the coordinator lowered these ceilings to
+`MemoryHigh=14G`, `MemoryMax=16G`, and `MemorySwapMax=1G`, with one compiler
+and `CMAKE_BUILD_PARALLEL_LEVEL=1` for nested consumers. The subsequent
+compiler-memory experiment also stops the compiler process group when host
+`MemAvailable` falls below 3 GiB. No competing heavy build is allowed. These
+host-protection changes do not alter optimization, debugging, or directed
+rounding flags.
 
 This host realized the pinned shell in a repository-local Nix store so Nix
 dependency compilation also remained inside the memory scope. The session
@@ -63,6 +161,38 @@ Portable CPU configurations explicitly set
 Core configuration additionally sets `quest_qsvt_ENABLE_QUEST=OFF` and
 `CMAKE_DISABLE_FIND_PACKAGE_QuEST=ON`. Compiler and QuEST variants use distinct,
 fresh build directories under `out/build/`.
+
+Project validation used the clean detached checkout
+`.worktrees/release-validation`. The coordinator's
+`/tmp/quest-qsvt-validate FULL_COMMIT bash VALIDATION_SCRIPT` helper holds the
+shared lock across checkout selection, configure, build and test. It rejects
+dirty checkouts and candidates that do not include the current integration
+tip. The core command group was:
+
+```bash
+cmake --preset system-debug -B out/build/system-debug-hpx2-core \
+  -U CMAKE_PROJECT_quest_qsvt_INCLUDE \
+  -Dquest_qsvt_ENABLE_QUEST=OFF \
+  -DCMAKE_DISABLE_FIND_PACKAGE_QuEST=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON \
+  -Dquest_qsvt_ENABLE_INSTALL=ON
+cmake --build out/build/system-debug-hpx2-core --parallel 2 --target \
+  unit_tests_qsp_graph_execution unit_tests_qsp_graph_execution_runtime \
+  unit_tests_nlft_executor_roots unit_tests_qsp_pipeline unit_tests_qsp_solvers \
+  unit_tests_intervals intervals_rationals_header_consumer \
+  public_header_checks qsvt_analysis
+ctest --test-dir out/build/system-debug-hpx2-core -j2 \
+  --output-on-failure --no-tests=error --timeout 300 \
+  -R '^(unittests\.(qsp_graph_execution(_runtime)?|nlft_executor_roots|qsp_pipeline|qsp_solvers|intervals)\.|intervals\.rationals_header_consumer$|documentation\.contract$)'
+ctest --test-dir out/build/system-debug-hpx2-core -j2 \
+  --output-on-failure --no-tests=error --timeout 1800 \
+  -R '^install_tree\.consumer_and_data_contract$'
+```
+
+The group sets `CMAKE_BUILD_PARALLEL_LEVEL=2` and `OMP_NUM_THREADS=2` in the
+pinned environment. Removing `CMAKE_PROJECT_quest_qsvt_INCLUDE` clears any
+temporary target injection left by an earlier focused probe; it changes no
+production source.
 
 ## Coverage limits
 
