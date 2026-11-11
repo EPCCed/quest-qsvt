@@ -199,20 +199,27 @@ auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
  * @brief Compute the "matrix square root" of a Hermitian (or real symmetric)
  *        positive-semidefinite matrix.  If the matrix has eigenvalues
  *        < -tol, we return nullopt.  Otherwise, negative eigenvalues
- *        above -tol are clamped to zero, and the rest are sqrt'ed.
+ *        at or above -tol are clamped to zero; positive eigenvalues are
+ *        preserved when taking their square roots.
  *
  * @tparam Derived     An Eigen matrix type (e.g. MatrixXd or MatrixXcd).
  * @param mat          The input matrix (must be square and
  * Hermitian/symmetric).
- * @param tol          Numerical tolerance for deciding "too negative".
+ * @param tol          Finite nonnegative tolerance for deciding "too negative".
  * @return std::optional<MatrixType>
  *         - Has a value if the operation succeeds,
- *         - nullopt if the matrix is not decomposable or is not approx PSD.
+ *         - nullopt for an invalid tolerance, decomposition failure, or a
+ *           matrix that is not approximately PSD.
  */
 template <typename Derived>
 auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 		-> std::optional<typename Derived::PlainObject> {
 	using MatrixType = typename Derived::PlainObject;
+	using RealScalar = typename MatrixType::RealScalar;
+
+	if (!std::isfinite(tol) || tol < 0.0) {
+		return std::nullopt;
+	}
 
 	// Must be hermitian
 	if (!utils::matrix::is_hermitian(mat)) {
@@ -232,15 +239,12 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 		return std::nullopt;
 	}
 
-	// Additionally, if |z| < tol, clamp to 0 to avoid sqrt of negative round-off.
-
-	auto sqrtVal =
-			es.eigenvalues()
-					.unaryExpr([tol](auto x) { return (std::abs(x) < tol) ? 0 : x; })
-					.cwiseSqrt();
+	// Clip only admitted negative roundoff, including the -tol endpoint.
+	auto const sqrt_values =
+			es.eigenvalues().cwiseMax(RealScalar{0}).cwiseSqrt().eval();
 
 	// 3) Reconstruct sqrt(M) = V * diag(sqrt(evals)) * V^dagger
-	return (es.eigenvectors() * sqrtVal.asDiagonal() *
+	return (es.eigenvectors() * sqrt_values.asDiagonal() *
 	        es.eigenvectors().adjoint())
 	    .eval();
 }
