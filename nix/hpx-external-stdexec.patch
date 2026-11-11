@@ -1,0 +1,11 @@
+Match the fetched stdexec host atomic policy for the external dependency.
+HPX installs this module, so the definition also reaches installed consumers.
+
+--- a/cmake/HPX_SetupStdexec.cmake
++++ b/cmake/HPX_SetupStdexec.cmake
+@@ -150,0 +151,5 @@
++  if(NOT HPX_WITH_CUDA OR HPX_WITH_SYCL)
++    target_compile_definitions(
++      STDEXEC::stdexec INTERFACE STDEXEC_NO_CUDA_STD_ATOMIC
++    )
++  endif()
