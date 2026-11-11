@@ -78,4 +78,42 @@ TEST_CASE("Inverse placement rejection preserves completion and admitted plan",
 	      retained->completion->admission().gap_lower_bound());
 }
 
+TEST_CASE("Exceptional inverse root retains committed evidence after drainage",
+          "[unit][qsp][pipeline][evidence][inverse-late][infrastructure]") {
+	using Report = PipelineReport<Real>;
+	using Failure = detail::PipelineStageFailure<Real>;
+	auto input = completed_input();
+	auto retained = input->prepared.retention.evidence;
+	auto evidence = std::make_shared<detail::PipelineEvidenceState<Real>>();
+	evidence->latest = retained;
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7e2U}});
+	REQUIRE(context);
+	auto const root = graph::NodeId{
+			.stage = graph::StageId::inverse_nlft, .index = 7};
+	auto seal = detail::make_pipeline_root_seal<Real>(*context, root, evidence);
+	auto held = context->begin_activity();
+	auto source = hpx::promise<graph::NodeResult<Report, Failure>>{};
+	detail::bind_pipeline_root<Real>({root, source.get_future()}, seal.state,
+	                                 seal.construction);
+	source.set_exception(std::make_exception_ptr(std::bad_alloc{}));
+	CHECK_FALSE(seal.public_result.is_ready());
+	input.reset();
+	held.complete();
+	auto result = seal.public_result.get();
+	REQUIRE_FALSE(result);
+	CHECK(result.error().location() == PipelineFailureLocation{
+			.stage = PipelineStage::inverse_nlft, .index = 7});
+	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
+	CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause()).kind ==
+	      PipelineInfrastructureFailureKind::allocation_failure);
+	REQUIRE(result.error().available_evidence());
+	CHECK(result.error().available_evidence() == retained);
+	CHECK(result.error().available_evidence()->source == retained->source);
+	CHECK(result.error().available_evidence()->normalized_target ==
+	      retained->normalized_target);
+	CHECK(result.error().available_evidence()->completion == retained->completion);
+}
+
 }  // namespace

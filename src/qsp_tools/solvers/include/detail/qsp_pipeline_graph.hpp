@@ -171,6 +171,7 @@ struct PipelineRootState final {
 	graph::GraphEventOutcome root_outcome{
 			graph::GraphEventOutcome::infrastructure_failure};
 	std::optional<Result> value;
+	std::shared_ptr<PipelineEvidenceState<Real>> evidence;
 	hpx::promise<Result> promise;
 };
 
@@ -221,10 +222,13 @@ template <PipelineReal Real,
           graph::GraphObserver Observer>
 [[nodiscard]] auto make_pipeline_root_seal(
 		graph::GraphContext<Executor, Observer> const& context,
-		graph::NodeId fallback)
+		graph::NodeId fallback,
+		std::shared_ptr<PipelineEvidenceState<Real>> evidence = {})
 		-> PendingPipelineRootSeal<Real, Executor, Observer> {
 	using Result = PipelineResult<Real>;
 	auto state = std::make_shared<PipelineRootState<Real>>();
+	state->evidence = evidence ? std::move(evidence)
+	                           : std::make_shared<PipelineEvidenceState<Real>>();
 	auto public_result = state->promise.get_future();
 	auto construction =
 			std::make_shared<PipelineConstructionGuard>(context.begin_activity());

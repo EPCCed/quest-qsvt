@@ -111,6 +111,11 @@ template <PipelineReal Real>
 }
 
 template <PipelineReal Real>
+struct PipelineEvidenceState final {
+	std::shared_ptr<PipelinePartialEvidence<Real>> latest;
+};
+
+template <PipelineReal Real>
 struct PipelineRetentionState final {
 	PipelineRetentionOptions policy;
 	std::shared_ptr<PipelinePartialEvidence<Real>> evidence;
