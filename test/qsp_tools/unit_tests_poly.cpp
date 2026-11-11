@@ -12,8 +12,10 @@
 
 #include <fmt/format.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
+#include <array>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <random>
@@ -635,6 +637,71 @@ TEST_CASE("Folding case L > n (degree much larger than grid)",
 			REQUIRE_THAT(fast[k].real(), WithinAbs(slow[k].real(), 1e-10));
 			REQUIRE_THAT(fast[k].imag(), WithinAbs(slow[k].imag(), 1e-10));
 		}
+	}
+}
+
+TEST_CASE("Laurent minimum exponent is constant on a dividing roots grid",
+          "[polynomial][roots_of_unity][fft-offset]") {
+	using Scalar = std::complex<double>;
+	constexpr std::size_t grid = 32768;
+	polynomial::Laurent<Scalar> const p({Scalar{1, 0}},
+	                                    std::numeric_limits<int>::min());
+	auto const values = p.evaluate_at_roots_of_unity(grid);
+	REQUIRE(values.size() == grid);
+	// INT_MIN is divisible by this grid, so every exact sample equals one.
+	double maximum_error{};
+	for (auto const& value : values) {
+		REQUIRE(std::isfinite(std::abs(value)));
+		maximum_error = std::max(maximum_error, std::abs(value - Scalar{1, 0}));
+	}
+	CHECK(maximum_error <= 1e-12);
+}
+
+TEST_CASE("Laurent roots wrap signed offsets without accumulated phase error",
+          "[polynomial][roots_of_unity][fft-offset]") {
+	using Scalar = std::complex<double>;
+	using Reference = std::complex<long double>;
+	constexpr int grid = 32768;
+	struct ShiftCase {
+		int offset;
+		int reference_first_power;
+	};
+	std::array const cases{ShiftCase{0, 0},
+	                       ShiftCase{grid - 1, -1},
+	                       ShiftCase{-grid - 1, -1},
+	                       ShiftCase{2 * grid + 1, 1},
+	                       ShiftCase{-2 * grid + 1, 1},
+	                       ShiftCase{std::numeric_limits<int>::min() + 1, 1},
+	                       ShiftCase{std::numeric_limits<int>::max() - 2, -3}};
+	std::array const coefficients{Scalar{0.4, 0.7}, Scalar{-0.2, 0.1},
+	                              Scalar{1, 0}};
+	for (auto const& example : cases) {
+		CAPTURE(example.offset);
+		polynomial::Laurent<Scalar> const p(
+				{coefficients[0], coefficients[1], coefficients[2]}, example.offset);
+		auto const values = p.try_evaluate_at_roots_of_unity(grid);
+		REQUIRE(values.has_value());
+		REQUIRE(values->size() == static_cast<std::size_t>(grid));
+		long double maximum_error{};
+		for (std::size_t index = 0; index < values->size(); ++index) {
+			// Equivalent small powers keep this direct reference's angles bounded.
+			auto const angle = 2 * std::numbers::pi_v<long double> *
+			                   static_cast<long double>(index) / grid;
+			Reference expected{};
+			for (std::size_t term = 0; term < coefficients.size(); ++term) {
+				auto const power =
+						example.reference_first_power + static_cast<int>(term);
+				expected +=
+						Reference{coefficients[term].real(), coefficients[term].imag()} *
+						std::polar(1.L, angle * power);
+			}
+			auto const error =
+					std::abs(Reference{(*values)[index].real(), (*values)[index].imag()} -
+					         expected);
+			REQUIRE(std::isfinite(error));
+			maximum_error = std::max(maximum_error, error);
+		}
+		CHECK(maximum_error <= 1e-12L);
 	}
 }
 
