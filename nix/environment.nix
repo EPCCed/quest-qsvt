@@ -4,10 +4,10 @@
 let
   inherit (pkgs) lib;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
-  stdenv = if darwin then pkgs.llvmPackages_22.libcxxStdenv else pkgs.stdenv;
+  stdenv = if darwin then pkgs.llvmPackages_23.libcxxStdenv else pkgs.stdenv;
   sameCompiler = package: if darwin then package.override { inherit stdenv; } else package;
   base = final: {
-    cudaPackages = pkgs.cudaPackages_13_2;
+    cudaPackages = pkgs.cudaPackages;
     eigen = pkgs.eigen_5;
     catch2 = sameCompiler pkgs.catch2_3;
     boost = sameCompiler pkgs.boost190;
@@ -32,7 +32,7 @@ let
     });
     fftw = pkgs.fftw.override {
       inherit stdenv;
-      llvmPackages = if darwin then pkgs.llvmPackages_22 else pkgs.llvmPackages;
+      llvmPackages = if darwin then pkgs.llvmPackages_23 else pkgs.llvmPackages;
     };
     fftwFloat = final.fftw.override { precision = "single"; };
     fftwLongDouble = final.fftw.override { precision = "long-double"; };
@@ -79,7 +79,7 @@ let
     range-v3 = pkgs.range-v3;
     cli11 = pkgs.cli11;
     glaze = pkgs.glaze;
-    openmp = if darwin then pkgs.llvmPackages_22.openmp else pkgs.llvmPackages.openmp;
+    openmp = if darwin then pkgs.llvmPackages_23.openmp else pkgs.llvmPackages.openmp;
     mpi = (pkgs.mpich.override { inherit stdenv; }).overrideAttrs (old:
       lib.optionalAttrs darwin {
         # Native Darwin's sockets provider hangs in OFI finalization; the TCP
@@ -188,7 +188,7 @@ let
     ++ (with dependencies; [ python graphviz mermaid browser ])
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
-    ++ lib.optionals darwin [ pkgs.llvmPackages_22.clang-tools ];
+    ++ lib.optionals darwin [ pkgs.llvmPackages_23.clang-tools ];
   env = {
     CMAKE_PREFIX_PATH = lib.makeSearchPath "" (map lib.getDev cmakeDependencies);
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
