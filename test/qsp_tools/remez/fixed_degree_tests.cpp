@@ -80,12 +80,14 @@ TEST_CASE(
 	auto request = approximation::FixedDegreeRequest<double>::create(
 			{.degree = 1,
 			 .fitting_set = {{-1.0, -0.5}, {0.5, 1.0}},
-			 .normalization = 2.0});
+			 .normalization = 2.0,
+			 .parity = approximation::ParityRequirement::even});
 	REQUIRE(request);
 	auto result = approximation::approximate(hpx::execution::sequenced_executor{},
 	                                         EndpointLine{}, function, *request);
 	REQUIRE(result);
 	CHECK(result->method() == "test_endpoint_line");
+	CHECK(result->parity_requirement() == approximation::ParityRequirement::even);
 	CHECK(result->requested_degree() == 1);
 	CHECK_THAT(result->evaluate(0.0), Catch::Matchers::WithinAbs(0.125, 1e-14));
 	REQUIRE(result->error().sampled_maximum);
@@ -99,4 +101,52 @@ TEST_CASE(
 	CHECK(result->domain_map().domain().contains(0.0));
 	CHECK_FALSE(result->fitting_set().front().contains(0.0));
 	CHECK_FALSE(result->fitting_set().back().contains(0.0));
+
+	SECTION("a contradictory parity requirement does not silently project") {
+		auto options = request->options();
+		options.parity = approximation::ParityRequirement::odd;
+		auto odd_request =
+				approximation::FixedDegreeRequest<double>::create(options);
+		REQUIRE(odd_request);
+		auto rejected =
+				approximation::approximate(hpx::execution::sequenced_executor{},
+				                           EndpointLine{}, function, *odd_request);
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error().code == approximation::FailureCode::invalid_output);
+	}
+	SECTION("result storage is admitted before the callable is evaluated") {
+		auto options = request->options();
+		options.max_result_bytes = 1;
+		auto capped = approximation::FixedDegreeRequest<double>::create(options);
+		REQUIRE(capped);
+		auto evaluations = std::size_t{};
+		auto counted = [&evaluations](double x) {
+			++evaluations;
+			return 0.25 * x * x;
+		};
+		auto rejected = approximation::approximate(
+				hpx::execution::sequenced_executor{}, EndpointLine{}, counted, *capped);
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error().code == approximation::FailureCode::resource_limit);
+		CHECK(rejected.error().available_bytes == 1);
+		CHECK(evaluations == 0);
+	}
+}
+
+TEST_CASE("Consuming a mapped polynomial returns owned coefficient values",
+          "[unit][remez][approximation]") {
+	auto coefficients = [] {
+		auto polynomial = remez::RemezPolynomial<double>::create(
+				Eigen::Vector3d{0.25, 0.0, 0.125}, {-1.0, 1.0});
+		REQUIRE(polynomial);
+		static_assert(
+				std::same_as<decltype(std::move(*polynomial).into_coefficients()),
+				             Eigen::VectorXd>);
+		return std::move(*polynomial).into_coefficients();
+	}();
+	CHECK(coefficients.size() == 3);
+	CHECK_THAT(chebyshev::evaluate_chebyshev(coefficients, 0.0),
+	           Catch::Matchers::WithinAbs(0.125, 1e-14));
+	CHECK_THAT(chebyshev::evaluate_chebyshev(coefficients, 1.0),
+	           Catch::Matchers::WithinAbs(0.375, 1e-14));
 }
