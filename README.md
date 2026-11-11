@@ -22,11 +22,13 @@ The interval target is a required public dependency. Configuring
 but are not supported by the current strict directed-rounding target.
 Development dependencies are pinned by Nix and shared between `devenv shell`
 and `nix develop`. The default QuEST package is portable CPU/OpenMP; Linux
-users can opt into CUDA 13.2, cuQuantum, MPI, and subcommunicators with
+users can opt into the pinned CUDA packages, cuQuantum, MPI, and subcommunicators with
 `nix develop .#gpu` or build that QuEST package with `nix build .#quest-gpu`.
-macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses the normal
+macOS uses Clang 23 with libc++ and LLVM OpenMP; Linux uses the normal
 GCC/libstdc++ environment. All CMake presets discover already installed
-packages, so HPC builds can use operator-provided dependencies.
+packages, so HPC builds can use operator-provided dependencies. HPX 2.0 is
+required; the Nix environment supplies its external stdexec headers and
+selects jemalloc.
 
 ## Quick start: backend-neutral core
 

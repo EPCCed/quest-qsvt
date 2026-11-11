@@ -20,7 +20,7 @@ devenv shell
 ```
 
 The shell supplies CMake, Ninja, native libraries, QuEST, Python oracle tools,
-and documentation tools. macOS uses Clang 22 with libc++22 and LLVM OpenMP;
+and documentation tools. macOS uses Clang 23 with libc++23 and LLVM OpenMP;
 Linux uses the pinned Nixpkgs default GCC and libstdc++. Network access is
 needed to realize missing Nix inputs, but normal configure, build, test, and
 documentation commands use the resulting environment without downloading
@@ -41,7 +41,7 @@ at pinned commit `503552065045eaf89baba85e6cd6aad728525554`. The default
 is double-precision CPU execution with OpenMP, without MPI or BMI2; NUMA is
 enabled on Linux. OpenMP, MPI, NUMA, and BMI2 can be selected in the Nix
 configuration. CUDA and cuQuantum are Linux-only opt-ins. The environment
-uses Nixpkgs `cudaPackages_13_2` for these builds. A different QuEST build
+uses the locked Nixpkgs `cudaPackages` set for these builds. A different QuEST build
 must use a fresh CMake build directory.
 
 For example, an ignored `devenv.local.nix` can select the MPI variant:
@@ -146,13 +146,22 @@ dependency-manager toolchain, network access, or writes to installed packages.
 Missing packages fail during configuration.
 
 The native package requirements are fmt 12+, spdlog 1.16+, Eigen 5.0.1+,
-Boost 1.90+, HPX 1.11+, range-v3 0.12+, autodiff 1.1.2, h5pp 1.11.3, HDF5 with its C
+Boost 1.90+, HPX 2.0+, range-v3 0.12+, autodiff 1.1.2, h5pp 1.11.3, HDF5 with its C
 and high-level libraries, glaze, and the pocketfft header. QuEST-enabled
 drivers also use CLI11 2.6.2+; tests use Catch2 3.8+ and Python 3.12+.
 The Nix environment pins HDF5 1.14.6 and supplies HPX, FFTW 3.3.11 in all
 three precisions for the optional FFT backend, and Caliper for optional
 profiling. HPX is required even for backend-neutral builds because its
-executor types are public. Documentation requires Doxygen and
+executor types are public. The Nix package uses HPX 2.0.0 with jemalloc and
+external stdexec headers pinned to revision
+`04de75de5807e73a229acf047c6976575e313359`. Its host atomic compatibility patch
+and compile definition apply to HPX and installed consumers, including when
+QuEST uses CUDA. HPX itself remains a host runtime with C++ modules disabled.
+Site-provided HPX packages must supply their corresponding stdexec dependency
+and allocator libraries. Rebuild HPX and consumers together when migrating
+from HPX 1.11; use a fresh build directory and matching compiler/runtime.
+The application still owns HPX startup, thread pools, and shutdown.
+Documentation requires Doxygen and
 installed Doxygen Awesome CSS. Figure regeneration additionally requires the
 pinned renderers described in [documentation development](../development/documentation.md).
 

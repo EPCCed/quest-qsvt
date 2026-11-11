@@ -275,7 +275,7 @@ macro(quest_qsvt_find_dependencies)
     find_package(Boost 1.90 CONFIG REQUIRED COMPONENTS headers)
 
     # HPX types are part of the installed executor-aware API contract.
-    find_package(HPX 1.11 CONFIG REQUIRED)
+    find_package(HPX 2.0 CONFIG REQUIRED)
     quest_qsvt_check_hpx_graph_execution()
 
     # Profiling is optional and remains a concrete observer at the driver edge;
