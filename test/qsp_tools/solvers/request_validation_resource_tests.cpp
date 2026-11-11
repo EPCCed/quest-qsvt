@@ -293,7 +293,8 @@ TEST_CASE("Materialized support admits exact independent preparation caps",
 							return run_qsp(executor, std::move(*request));
 						}
 						auto request = make_polynomial_control_request(
-								Laurent{{Scalar{0.25, 0.0}}, 32}, options);
+								Laurent{Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0}),
+								        32}, options);
 						REQUIRE(request.has_value());
 						return run_qsp(executor, std::move(*request));
 					}();
