@@ -198,6 +198,13 @@ template <typename Function, critical_point::interval_real Real>
 struct ScaledTarget final {
 	Function const& function;
 	Real scale;
+	[[nodiscard]] auto operator()(Real value) const -> Real
+		requires requires(Function const& f, Real point) {
+			{ std::invoke(f, point) } -> std::convertible_to<Real>;
+		}
+	{
+		return static_cast<Real>(std::invoke(function, value)) * scale;
+	}
 	template <typename Scalar>
 		requires requires(Function const& f, Scalar const& value) {
 			Scalar{std::invoke(f, value)};
