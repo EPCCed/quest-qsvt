@@ -13,7 +13,7 @@ import run_nlft_openmp_campaign as runner
 import campaign_sidecars as sidecars
 import frozen_adapter_contract as frozen
 from campaign_test_fixtures import make_fixture, write_campaign
-from test_campaign_runner import _bind_fixture_builds, _input_contract
+from test_campaign_runner import _bind_fixture_builds, _input_contract, _mutate_campaign_identity
 
 
 def _rss_manifest(root: Path, *, pair_count: int = 2) -> tuple[dict, Path]:
@@ -606,6 +606,45 @@ class RssRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(calls, [])
             self.assertEqual(list(output.iterdir()), [])
+
+    def test_rss_resume_rejects_identity_drift_without_touching_prior_sidecars(self) -> None:
+        for pending in (False, True):
+            for source in ("build", "dependency", "generator", "input"):
+                with self.subTest(pending=pending, source=source), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    manifest, path, harnesses, stamps, describe, inputs = _rss_execution_fixture(root, pair_count=1)
+                    output = root / "rss"
+                    output.mkdir()
+                    inventory = root / "inputs" / manifest["corpus"]["sha256"] / "bundle.json"
+                    roles = []
+                    successful = _successful_child(manifest, hashlib.sha256(inventory.read_bytes()).hexdigest(), roles)
+
+                    def execute(*args, **kwargs):
+                        if pending and roles:
+                            raise runner.CampaignRunError("interrupted")
+                        return successful(*args, **kwargs)
+
+                    common = {
+                        "inherited_environment": {}, "attestor": lambda *_: None,
+                        "description_runner": describe, "measurement_tool_attestor": lambda tool: tool,
+                        "affinity_reader": lambda: {0}, "input_leaf_loader": lambda *_: "c" * 64,
+                        "timestamp": lambda: "2026-08-24T12:00:00Z", **inputs,
+                    }
+                    if pending:
+                        with self.assertRaisesRegex(runner.CampaignRunError, "interrupted"):
+                            runner.run_rss_campaign(path, harnesses, stamps, output, child_runner=execute, **common)
+                    else:
+                        self.assertEqual(runner.run_rss_campaign(path, harnesses, stamps, output, child_runner=execute, **common), 0)
+                    original = {item.name: item.read_bytes() for item in output.iterdir()}
+                    self.assertEqual(len(original), 1 if pending else 2)
+                    _mutate_campaign_identity(source, root, manifest, harnesses, inputs)
+                    with self.assertRaises(runner.CampaignRunError):
+                        runner.run_rss_campaign(
+                            path, harnesses, stamps, output,
+                            child_runner=lambda *args, **kwargs: self.fail("drift must stop before measurement"),
+                            **common,
+                        )
+                    self.assertEqual({item.name: item.read_bytes() for item in output.iterdir()}, original)
 
     def test_report_capture_failure_after_child_publishes_typed_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
