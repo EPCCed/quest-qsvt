@@ -1390,6 +1390,8 @@ def attest_build_contract(
     verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
     try:
         native_contract = native.validate_native_contract(stamp["build_contract"], build=build, binary=binary, expected_implementation_commit=implementation["git_commit"])
+        if stamp["measurement_contract"]["allocator"] != native.allocator_descriptor(native_contract["build"], build):
+            raise CampaignRunError("native allocator descriptor disagrees with build evidence")
         source = Path(native_contract["source_dir"])
         return native.ordered_harness_contract(
             native_contract["build"], translation_unit=source / "test/qsp_tools/nlft_bench_harness.cpp",
@@ -1885,6 +1887,87 @@ def _publish_delta(
             Path(stage_name).unlink(missing_ok=True)
 
 
+@dataclass(frozen=True)
+class _CampaignBuildCheckpoint:
+    """One build identity decision, shared by launch, resume, and postflight."""
+
+    manifest: dict[str, Any]
+    implementations: dict[str, Any]
+    harnesses: dict[str, Path]
+    stamps: dict[str, Path]
+    attestor: Callable[[dict[str, Any], Path, Path], None]
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]]
+
+    def attest(self, build: dict[str, Any], environment: dict[str, str]) -> dict[str, Any]:
+        binary = self.harnesses[build["id"]]
+        stamp = self.stamps[build["id"]]
+        self.attestor(build, binary, stamp)
+        return attest_build_contract(
+            self.manifest, self.implementations[build["implementation_id"]],
+            build, binary, stamp, environment,
+            description_runner=self.description_runner,
+        )
+
+
+@dataclass(frozen=True)
+class _CampaignInputCheckpoint:
+    root: Path
+    generator: dict[str, str]
+    inventory_sha256: str
+    reattest: Callable[[], None]
+
+
+def _generator_environment(manifest: dict[str, Any], inherited: dict[str, str]) -> dict[str, str]:
+    # Input construction is setup evidence, independent of measured executors.
+    return campaign_environment(
+        inherited,
+        {"kind": "sequenced", "requested_workers": None, "effective_workers": 1,
+         "scheduler": None, "pool": None},
+        toolchain_environment=_recorded_toolchain_environment(manifest),
+    )
+
+
+def _prepare_campaign_inputs(
+    path: Path,
+    manifest: dict[str, Any],
+    input_generator: Path,
+    input_generator_stamp: Path,
+    environment: dict[str, str],
+    *,
+    pending: bool,
+    input_preparer: Callable[
+        [Path, dict[str, Any], Path, Path, dict[str, str]], tuple[Path, dict[str, str]]
+    ],
+    input_generator_attestor: Callable[
+        [dict[str, Any], Path, Path, dict[str, str]], dict[str, str]
+    ],
+    input_bundle_attestor: Callable[[dict[str, Any], Path, dict[str, str]], None],
+) -> _CampaignInputCheckpoint:
+    if pending:
+        root, generator = input_preparer(
+            path, manifest, input_generator, input_generator_stamp, environment,
+        )
+    else:
+        root = (path.parent / "inputs").resolve()
+        generator = input_generator_attestor(
+            manifest, input_generator, input_generator_stamp, environment,
+        )
+        input_bundle_attestor(manifest, root, generator)
+    inventory = root / manifest["corpus"]["sha256"] / "bundle.json"
+    inventory_sha256 = _sha256_file(inventory, "input inventory")
+
+    def reattest() -> None:
+        if input_generator_attestor(
+            manifest, input_generator, input_generator_stamp, environment,
+        ) != generator:
+            raise CampaignRunError("input generator identity changed")
+        input_bundle_attestor(manifest, root, generator)
+        if _sha256_file(inventory, "input inventory") != inventory_sha256:
+            raise CampaignRunError("input inventory changed after attestation")
+
+    return _CampaignInputCheckpoint(root, generator, inventory_sha256, reattest)
+
+
 def run_campaign(
     manifest_path: str | Path,
     harnesses: dict[str, Path],
@@ -1948,26 +2031,14 @@ def run_campaign(
     inherited = (
         dict(os.environ) if inherited_environment is None else inherited_environment
     )
-    generator_environment = campaign_environment(
-        inherited,
-        {
-            "kind": "sequenced",
-            "requested_workers": None,
-            "effective_workers": 1,
-            "scheduler": None,
-            "pool": None,
-        },
-        toolchain_environment=_recorded_toolchain_environment(manifest),
+    generator_environment = _generator_environment(manifest, inherited)
+    build_checkpoint = _CampaignBuildCheckpoint(
+        manifest, implementations, harnesses, build_stamps, attestor, description_runner,
     )
     effective_contracts = {}
     for build_id in sorted(build_stamps):
         build = builds[build_id]
-        attestor(build, harnesses[build_id], build_stamps[build_id])
-        effective_contracts[build_id] = attest_build_contract(
-            manifest, implementations[build["implementation_id"]], build,
-            harnesses[build_id], build_stamps[build_id], generator_environment,
-            description_runner=description_runner,
-        )
+        effective_contracts[build_id] = build_checkpoint.attest(build, generator_environment)
     attest_comparison_contracts(manifest, effective_contracts)
     # Input construction is setup evidence. Pin it to one worker independently
     # of every measured executor and keep it outside all timed subprocesses.
@@ -1981,40 +2052,16 @@ def run_campaign(
         )
         not in observed
     ]
-    if pending:
-        input_root, input_generator_identity = input_preparer(
-            path,
-            manifest,
-            input_generator,
-            input_generator_stamp,
-            generator_environment,
-        )
-    else:
-        input_root = (path.parent / "inputs").resolve()
-        input_generator_identity = input_generator_attestor(
-            manifest,
-            input_generator,
-            input_generator_stamp,
-            generator_environment,
-        )
-        input_bundle_attestor(manifest, input_root, input_generator_identity)
-    inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
-    inventory_sha256 = _sha256_file(inventory_path, "input inventory")
-
-    def reattest_inputs() -> None:
-        if (
-            input_generator_attestor(
-                manifest,
-                input_generator,
-                input_generator_stamp,
-                generator_environment,
-            )
-            != input_generator_identity
-        ):
-            raise CampaignRunError("input generator identity changed")
-        input_bundle_attestor(manifest, input_root, input_generator_identity)
-        if _sha256_file(inventory_path, "input inventory") != inventory_sha256:
-            raise CampaignRunError("input inventory changed after attestation")
+    inputs = _prepare_campaign_inputs(
+        path, manifest, input_generator, input_generator_stamp, generator_environment,
+        pending=bool(pending), input_preparer=input_preparer,
+        input_generator_attestor=input_generator_attestor,
+        input_bundle_attestor=input_bundle_attestor,
+    )
+    input_root = inputs.root
+    input_generator_identity = inputs.generator
+    inventory_sha256 = inputs.inventory_sha256
+    reattest_inputs = inputs.reattest
 
     def environment_for(run: dict[str, Any]) -> dict[str, str]:
         return campaign_environment(
@@ -2025,19 +2072,7 @@ def run_campaign(
         )
 
     def reattest(build: dict[str, Any], run: dict[str, Any]) -> None:
-        binary = harnesses[build["id"]]
-        stamp = build_stamps[build["id"]]
-        environment = environment_for(run)
-        attestor(build, binary, stamp)
-        attest_build_contract(
-            manifest,
-            implementations[build["implementation_id"]],
-            build,
-            binary,
-            stamp,
-            environment,
-            description_runner=description_runner,
-        )
+        build_checkpoint.attest(build, environment_for(run))
 
     if existing_campaign is not None:
         reattest_inputs()
@@ -2257,6 +2292,9 @@ def run_rss_campaign(
     inherited = dict(os.environ) if inherited_environment is None else inherited_environment
     environments: dict[str, dict[str, str]] = {}
     affinities: dict[str, set[int]] = {}
+    build_checkpoint = _CampaignBuildCheckpoint(
+        manifest, implementations, harnesses, build_stamps, attestor, description_runner,
+    )
     effective_contracts = {}
     for plan in selected:
         run = runs[plan["run_id"]]
@@ -2269,81 +2307,30 @@ def run_rss_campaign(
             run["affinity"], affinity_reader=affinity_reader
         )
         build = builds[run["build_id"]]
-        binary = harnesses[build["id"]]
-        stamp = build_stamps[build["id"]]
-        attestor(build, binary, stamp)
-        effective_contracts[build["id"]] = attest_build_contract(
-            manifest,
-            implementations[build["implementation_id"]],
-            build,
-            binary,
-            stamp,
-            environment,
-            description_runner=description_runner,
-        )
+        effective_contracts[build["id"]] = build_checkpoint.attest(build, environment)
         tool = tools[plan["measurement_tool_id"]]
         if measurement_tool_attestor(tool) != tool:
             raise CampaignRunError("measurement tool attestor changed its identity")
     attest_comparison_contracts(manifest, effective_contracts)
 
-    generator_environment = campaign_environment(
-        inherited,
-        {
-            "kind": "sequenced",
-            "requested_workers": None,
-            "effective_workers": 1,
-            "scheduler": None,
-            "pool": None,
-        },
-        toolchain_environment=_recorded_toolchain_environment(manifest),
-    )
+    generator_environment = _generator_environment(manifest, inherited)
     pending = any(
         len(existing_by_plan[plan["id"]]) < plan["pair_count"] * 2
         for plan in selected
     )
-    if pending:
-        input_root, input_generator_identity = input_preparer(
-            path,
-            manifest,
-            input_generator,
-            input_generator_stamp,
-            generator_environment,
-        )
-    else:
-        input_root = (path.parent / "inputs").resolve()
-        input_generator_identity = input_generator_attestor(
-            manifest,
-            input_generator,
-            input_generator_stamp,
-            generator_environment,
-        )
-        input_bundle_attestor(manifest, input_root, input_generator_identity)
-    inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
-    inventory_sha256 = _sha256_file(inventory_path, "input inventory")
-
-    def reattest_inputs() -> None:
-        if input_generator_attestor(
-            manifest,
-            input_generator,
-            input_generator_stamp,
-            generator_environment,
-        ) != input_generator_identity:
-            raise CampaignRunError("input generator identity changed")
-        input_bundle_attestor(manifest, input_root, input_generator_identity)
-        if _sha256_file(inventory_path, "input inventory") != inventory_sha256:
-            raise CampaignRunError("input inventory changed after attestation")
+    inputs = _prepare_campaign_inputs(
+        path, manifest, input_generator, input_generator_stamp, generator_environment,
+        pending=bool(pending), input_preparer=input_preparer,
+        input_generator_attestor=input_generator_attestor,
+        input_bundle_attestor=input_bundle_attestor,
+    )
+    input_root = inputs.root
+    input_generator_identity = inputs.generator
+    inventory_sha256 = inputs.inventory_sha256
+    reattest_inputs = inputs.reattest
 
     def reattest_build(run: dict[str, Any], build: dict[str, Any]) -> None:
-        attestor(build, harnesses[build["id"]], build_stamps[build["id"]])
-        attest_build_contract(
-            manifest,
-            implementations[build["implementation_id"]],
-            build,
-            harnesses[build["id"]],
-            build_stamps[build["id"]],
-            environments[run["id"]],
-            description_runner=description_runner,
-        )
+        build_checkpoint.attest(build, environments[run["id"]])
 
     def reattest_tool(tool: dict[str, Any]) -> None:
         if measurement_tool_attestor(tool) != tool:

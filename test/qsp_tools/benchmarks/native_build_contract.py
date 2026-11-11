@@ -10,6 +10,54 @@ import frozen_adapter_contract as frozen
 import input_generator_contract as generator
 
 
+def allocator_descriptor(evidence: dict[str, Any], build: dict[str, Any]) -> dict[str, Any]:
+    """Describe allocator configuration and link inputs, not process malloc binding."""
+    selected = set()
+    for record in evidence["dependency_usage"]:
+        path = Path(record["path"])
+        if path.as_posix().endswith("/hpx/config/defines.hpp"):
+            selected.update(re.findall(r'^\s*#\s*define\s+HPX_HAVE_MALLOC\s+"([^"\n]+)"', path.read_text(), re.MULTILINE))
+    if len(selected) > 1:
+        raise dependencies.CampaignRunError("conflicting HPX allocator configuration")
+    configured = next(iter(selected), None)
+    libraries = {}
+    for record in evidence["rules"]["linked_files"]:
+        path = Path(record["resolved_path"]).resolve(strict=True)
+        match = re.match(r"lib(jemalloc|tcmalloc(?:_minimal)?|mimalloc)(?:\.|-)", path.name)
+        if match:
+            libraries[path] = match[1].removesuffix("_minimal")
+    if len(libraries) > 1:
+        raise dependencies.CampaignRunError("multiple allocator libraries are linked")
+    library, kind = next(iter(libraries.items()), (None, "system"))
+    if configured is not None and configured != kind:
+        raise dependencies.CampaignRunError("HPX allocator configuration disagrees with linked allocator")
+    if kind == "system":
+        return frozen.system_allocator_descriptor()
+    if kind != "jemalloc":
+        raise dependencies.CampaignRunError(f"native allocator evidence is unsupported: {kind}")
+    provenance = build["provenance"]["build"]["dependency_provenance"]
+    roots = {item["id"]: Path(item["absolute_path"]) for item in provenance["roots"]}
+    versions = set()
+    for record in provenance["identity_files"]:
+        if record["path"].endswith("/jemalloc/jemalloc.h"):
+            header = roots[record["root_id"]] / record["path"]
+            if dependencies._sha256_file(header) != record["sha256"]:
+                raise dependencies.CampaignRunError("allocator version header changed")
+            versions.update(re.findall(r'^\s*#\s*define\s+JEMALLOC_VERSION\s+"([^"\n]+)"', header.read_text(), re.MULTILINE))
+    if len(versions) != 1:
+        raise dependencies.CampaignRunError("jemalloc version evidence is absent or ambiguous")
+    return {
+        "schema_version": "nlft-allocator-1",
+        "kind": kind, "provider": kind, "version": next(iter(versions)),
+        "library": {"absolute_path": str(library), "sha256": dependencies._sha256_file(library)},
+        "configuration": {
+            "hpx_malloc": configured or "unavailable",
+            "evidence_scope": "build-configuration-and-link-inputs",
+            "process_malloc_binding": "unobserved",
+        },
+    }
+
+
 def capture_native_contract(
     *, source: Path, build_directory: Path, binary: Path,
     build: dict[str, Any], configure_command: list[str],
