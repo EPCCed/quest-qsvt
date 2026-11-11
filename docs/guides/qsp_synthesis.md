@@ -271,15 +271,61 @@ only for a phase result. Control action remains numerical test evidence because
 the retained reflection certificate ends before control lowering.
 
 A failed graph returns `PipelineFailure<Real>` with a stable stage/index
-location, a broad code, a typed cause, and any upstream evidence that had been
-sealed before the failure. Infrastructure acquisition remains a distinct outer
-driver error, so an HPX life-cycle failure is not converted into a numerical
-failure or an inverse-catalog retry.
+location, a broad code, and a typed cause even when extensive retention is
+disabled. For polynomial requests, select `options.retention.source`,
+`normalized_target`, and `completion` independently to retain those upstream
+artifacts on failure. All three default to `false`; retention does not enable
+response analysis or fast diagnostics. `retention.max_bytes` bounds their
+cumulative admitted storage, independently of the numerical stage budgets.
+
+Each requested artifact receives an ownership slot and a conservative byte
+admission before its producer runs. The charge includes the payload bound,
+ownership slot, and evidence envelope; allocator bookkeeping and process RSS
+are outside this model. A retention cap or ownership-allocation rejection
+reports `retention_limit` or `retention_allocation_failure`, with the attempted
+cumulative byte charge and cap. Earlier committed artifacts remain available.
+Completed payloads move into immutable shared ownership, so publication of an
+inverse-plan failure shares existing polynomials and reports without copying
+them or allocating another payload. The failure can outlive the request and
+all stage-local objects.
+
+In particular, a positive `nlft.max_resident_bytes` of one byte rejects inverse
+planning after Weiss completion for the small nonzero targets covered by
+`test/qsp_tools/pipeline/numerical_evidence_tests.cpp`.
+The failure retains the requested source, exact normalized target, explicit
+`admitted_gap_lower_bound`, and completed Weiss report, while preserving the
+original NLFT resource cause and stage/index. A prepared target alone does not
+assert admission; a completed Weiss factor does not certify lowered phases or
+control matrices. No admitted NLFT plan is attached when planning fails.
+
+`PipelineNlftEvidence::final_telemetry` is optional. It is populated only after
+the workspace measurements are captured; an absent measurement differs from
+a measured value of zero. The other NLFT fields describe an admitted plan,
+including its estimated resource requirements, rather than measured execution.
+
+Function requests currently keep their existing Remez-report retention
+behavior. They reject explicit bounded-retention selections at request
+validation: nested approximation histories do not yet have this pre-producer
+storage bound. Their source report is shared after materialization, avoiding
+failure-time report reconstruction. This transitional function behavior is
+outside the polynomial retention-budget guarantee.
+
+Infrastructure acquisition remains a distinct outer driver error, so an HPX
+life-cycle failure is not converted into a numerical failure or an
+inverse-catalog retry.
 
 ### Migrating to 0.4
 
 Version 0.4 replaces the stateful solver facade with owned requests and one
 executor-aware graph result. There are no deprecated aliases.
+
+For bounded polynomial failure evidence, explicitly select the desired
+`retention` fields. `PipelinePartialEvidence::source`, `normalized_target`, and
+`completion` now hold `shared_ptr<const T>` rather than optional value copies:
+test their pointer truth value and use `*` or `->` to inspect the immutable
+artifact. Replace the four flattened `nlft.final_*` counters with a presence
+check on `nlft.final_telemetry` followed by its corresponding counter. These
+changes make ownership and unavailable measurements explicit.
 
 | Earlier boundary | 0.4 boundary |
 |---|---|

@@ -108,6 +108,8 @@ enum class PipelineInfrastructureFailureKind : std::uint8_t {
 	floating_environment_restore,
 	allocation_failure,
 	length_error,
+	retention_limit,
+	retention_allocation_failure,
 	unexpected_exception,
 };
 
@@ -173,6 +175,15 @@ struct PipelineLoweringOptions final {
 	std::size_t max_work{std::size_t{1} << 33U};
 };
 
+/** Opt-in bounded upstream failure evidence for polynomial requests. */
+struct PipelineRetentionOptions final {
+	bool source{false};
+	bool normalized_target{false};
+	bool completion{false};
+	/** Cumulative admitted payload/owner bytes, excluding allocator metadata. */
+	std::size_t max_bytes{std::size_t{1} << 30U};
+};
+
 /** Complete per-stage policy for one unified QSP graph. */
 template <PipelineReal Real>
 struct PipelineOptions final {
@@ -193,6 +204,7 @@ struct PipelineOptions final {
 	nlft::Options nlft{};
 	direct_certificate::Options direct_certificate{};
 	PipelineLoweringOptions lowering{};
+	PipelineRetentionOptions retention{};
 	std::size_t max_graph_transient_workspace_bytes{
 			std::numeric_limits<std::size_t>::max()};
 	std::optional<Real> max_outward_response_error;
@@ -226,6 +238,14 @@ using PipelineSourceEvidence =
 /** Public summary of the admitted gamma-only NLFT plan and workspace. */
 enum class PipelineNlftOperation : std::uint8_t { gamma };
 
+/** Measurements captured after inverse execution releases its workspace. */
+struct PipelineNlftTelemetry final {
+	std::size_t resident_coefficients_bytes{};
+	std::size_t leased_physical_bytes{};
+	std::size_t active_coefficient_leases{};
+	std::size_t active_leases{};
+};
+
 struct PipelineNlftEvidence final {
 	PipelineNlftOperation operation{PipelineNlftOperation::gamma};
 	std::size_t coefficient_count{};
@@ -240,10 +260,7 @@ struct PipelineNlftEvidence final {
 	std::size_t work_score_evaluations{};
 	std::size_t forward_transforms{};
 	std::size_t inverse_transforms{};
-	std::size_t final_resident_coefficients_bytes{};
-	std::size_t final_leased_physical_bytes{};
-	std::size_t final_active_coefficient_leases{};
-	std::size_t final_active_leases{};
+	std::optional<PipelineNlftTelemetry> final_telemetry;
 };
 
 /** Available non-authoritative fast-transform diagnostic bounds. */
@@ -362,11 +379,13 @@ class PipelineReport final {
 /** Evidence retained when a downstream stage fails after upstream success. */
 template <PipelineReal Real>
 struct PipelinePartialEvidence final {
-	std::optional<PipelineSourceEvidence<Real>> source;
-	std::optional<polynomial::Laurent<std::complex<Real>>> normalized_target;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source;
+	std::shared_ptr<polynomial::Laurent<std::complex<Real>> const>
+			normalized_target;
 	std::optional<int> original_support_shift;
 	std::optional<Real> projection_upper_bound;
-	std::optional<weiss::CompletionReport<std::complex<Real>>> completion;
+	std::optional<Real> admitted_gap_lower_bound;
+	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const> completion;
 	std::optional<PipelineNlftEvidence> nlft;
 	std::shared_ptr<std::vector<std::complex<Real>> const>
 			reflection_coefficients;
@@ -704,7 +723,8 @@ template <PipelineReal Real, typename Function>
 		return std::unexpected(
 				detail::request_failure<Real>(PipelineRequestFailure::invalid_degree));
 	}
-	if (!detail::valid_phase_options(options)) {
+	if (!detail::valid_phase_options(options) || options.retention.source ||
+	    options.retention.normalized_target || options.retention.completion) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));
@@ -757,8 +777,7 @@ template <typename Polynomial>
 					                  : PipelineRequestFailure::non_finite_polynomial));
 		}
 		if (!detail::valid_phase_options(options) ||
-		    (options.max_outward_response_error &&
-		     !has_certified_total_scope)) {
+		    (options.max_outward_response_error && !has_certified_total_scope)) {
 			return std::unexpected(detail::request_failure<Real>(
 					PipelineRequestFailure::invalid_stage_policy,
 					PipelineFailureCode::invalid_configuration));

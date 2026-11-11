@@ -23,7 +23,9 @@ class DependencyProvenanceTests(unittest.TestCase):
             library.parent.mkdir(parents=True)
             library.write_bytes(b"runtime")
 
-            observed = runner.inspect_openmp_runtime_identity(library)
+            observed = runner.inspect_openmp_runtime_identity(
+                library, platform_name="darwin"
+            )
 
             self.assertEqual(observed["name"], "libomp")
             self.assertEqual(observed["version"], "22.1.0")
@@ -34,7 +36,9 @@ class DependencyProvenanceTests(unittest.TestCase):
             unknown = root / "libomp.dylib"
             unknown.write_bytes(b"runtime")
             with self.assertRaisesRegex(CampaignRunError, "version"):
-                runner.inspect_openmp_runtime_identity(unknown)
+                runner.inspect_openmp_runtime_identity(
+                    unknown, platform_name="darwin"
+                )
 
 
     def test_linux_openmp_runtime_identity_supports_libgomp_and_libomp(self) -> None:

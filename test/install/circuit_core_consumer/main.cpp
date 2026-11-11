@@ -1,12 +1,49 @@
 #include <quest_qsvt/qsvt_tools/circuit.hpp>
 #include <quest_qsvt/qsvt_tools/gates.hpp>
 
+#include <Eigen/Core>
 #include <memory>
 #include <type_traits>
 #include <utility>
 
+namespace {
+
+template <class Payload>
+constexpr bool immutable_descriptor =
+		std::is_nothrow_copy_constructible_v<Payload> &&
+		std::is_nothrow_move_constructible_v<Payload> &&
+		!std::is_copy_assignable_v<Payload> && !std::is_move_assignable_v<Payload>;
+
+}  // namespace
+
 int main() {
 	using namespace qsvt_tools;
+	static_assert(immutable_descriptor<circuit::UnitaryPayload>);
+	static_assert(immutable_descriptor<circuit::IsometryPayload>);
+	static_assert(immutable_descriptor<circuit::DiagonalPayload>);
+	static_assert(immutable_descriptor<circuit::PauliPayload>);
+	static_assert(immutable_descriptor<circuit::DenseProjectorPayload>);
+	auto const identity = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	if (!identity) {
+		return 7;
+	}
+	auto owner = std::make_shared<circuit::UnitaryPayload>(**identity);
+	auto copied = *owner;
+	auto const from_rvalue =
+			std::make_shared<circuit::UnitaryPayload>(std::move(*owner));
+	if (!owner->value().isIdentity() || !copied.value().isIdentity() ||
+	    !from_rvalue->value().isIdentity()) {
+		return 8;
+	}
+	auto dense_circuit = circuit::freeze(
+			circuit::gate(gates::DenseUnitary{{circuit::Qubit{0U}}, owner}),
+			circuit::RegisterShape{1U});
+	owner.reset();
+	if (!dense_circuit ||
+	    circuit::storage_stats(*dense_circuit).unique_unitary_payload_count !=
+	        1U) {
+		return 9;
+	}
 	static_assert(std::is_final_v<circuit::ProjectorHandle>);
 	static_assert(sizeof(circuit::ProjectorHandle) ==
 	              sizeof(std::shared_ptr<circuit::Projector const>));

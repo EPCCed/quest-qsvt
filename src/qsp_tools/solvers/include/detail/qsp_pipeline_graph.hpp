@@ -447,7 +447,7 @@ template <PipelineReal Real>
 template <PipelineReal Real>
 struct ReflectionInput final {
 	PreparedPipelineTarget<Real> prepared;
-	weiss::CompletionReport<std::complex<Real>> completion;
+	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const> completion;
 };
 
 template <PipelineReal Real>
@@ -504,13 +504,7 @@ template <PipelineReal Real>
 [[nodiscard]] auto prepared_partial(
 		PreparedPipelineTarget<Real> const& prepared)
 		-> std::shared_ptr<PipelinePartialEvidence<Real> const> {
-	auto evidence = PipelinePartialEvidence<Real>{};
-	evidence.source = prepared.source;
-	evidence.normalized_target = prepared.target;
-	evidence.original_support_shift = prepared.original_support_shift;
-	evidence.projection_upper_bound = prepared.projection_upper_bound;
-	return std::make_shared<PipelinePartialEvidence<Real> const>(
-			std::move(evidence));
+	return prepared.retention.evidence;
 }
 
 template <PipelineReal Real>
@@ -520,19 +514,18 @@ template <PipelineReal Real>
 		FastReconstructionDiagnostic<Real> fast = std::nullopt,
 		std::optional<WxSymmetricPhases<Real>> phases = std::nullopt)
 		-> std::shared_ptr<PipelinePartialEvidence<Real> const> {
-	auto const& input = *data.input;
+	auto const& retained = data.input->prepared.retention.evidence;
+	if (!retained) {
+		return {};
+	}
+	auto evidence = *retained;
+	evidence.nlft = data.nlft;
+	evidence.reflection_coefficients = data.reflection_coefficients;
+	evidence.direct_certificate = std::move(direct);
+	evidence.fast_diagnostic = std::move(fast);
+	evidence.lowered_phases = std::move(phases);
 	return std::make_shared<PipelinePartialEvidence<Real> const>(
-			PipelinePartialEvidence<Real>{
-					.source = input.prepared.source,
-					.normalized_target = input.prepared.target,
-					.original_support_shift = input.prepared.original_support_shift,
-					.projection_upper_bound = input.prepared.projection_upper_bound,
-					.completion = input.completion,
-					.nlft = data.nlft,
-					.reflection_coefficients = data.reflection_coefficients,
-					.direct_certificate = std::move(direct),
-					.fast_diagnostic = std::move(fast),
-					.lowered_phases = std::move(phases)});
+			std::move(evidence));
 }
 
 [[nodiscard]] inline auto nlft_evidence(nlft::details::NlftPlan const& plan)
@@ -553,10 +546,7 @@ template <PipelineReal Real>
 	        .work_score_evaluations = plan.work_score_evaluations(),
 	        .forward_transforms = transforms.forward,
 	        .inverse_transforms = transforms.inverse,
-	        .final_resident_coefficients_bytes = 0,
-	        .final_leased_physical_bytes = 0,
-	        .final_active_coefficient_leases = 0,
-	        .final_active_leases = 0};
+	        .final_telemetry = std::nullopt};
 }
 
 template <PipelineReal Real>
@@ -596,6 +586,21 @@ template <graph::GraphExecutor Executor,
 	using Complex = std::complex<Real>;
 	auto const completion_root =
 			graph::NodeId{.stage = graph::StageId::completion, .index = 1};
+	using Completion = weiss::CompletionReport<Complex>;
+	auto const factor_bytes = checked_multiply(
+			static_cast<std::size_t>(prepared.target.size()), sizeof(Complex));
+	auto const report_bytes =
+			factor_bytes
+	        ? checked_add(*factor_bytes,
+	                      sizeof(polynomial::detail::SupNormEnclosureState<Real>))
+	        : std::nullopt;
+	auto reserved = reserve_pipeline_artifact<Completion>(
+			prepared.retention, prepared.retention.policy.completion, report_bytes);
+	if (!reserved) {
+		return body_failure_task<std::shared_ptr<ReflectionInput<Real>>>(
+				completion_root, std::move(reserved.error()));
+	}
+	prepared.retention = reserved->state;
 	auto state =
 			std::make_shared<PreparedPipelineTarget<Real>>(std::move(prepared));
 	auto const norm_policy = weiss::details::NormOptions{
@@ -615,12 +620,24 @@ template <graph::GraphExecutor Executor,
 	auto attached = graph::dataflow_leaf(
 			context, attachment, graph::SemanticNode::nlft_inverse_upper, 0,
 			std::move(mapped),
-			[state](weiss::CompletionReport<Complex>&& completion)
+			[state, reservation = std::move(*reserved)](
+					weiss::CompletionReport<Complex>&& completion)
 					-> std::expected<std::shared_ptr<ReflectionInput<Real>>,
 					                 PipelineStageFailure<Real>> {
-				return std::make_shared<ReflectionInput<Real>>(
-						ReflectionInput<Real>{.prepared = std::move(*state),
-						                      .completion = std::move(completion)});
+				auto owned = reservation.commit(std::move(completion));
+				if (state->retention.policy.completion) {
+					state->retention.evidence->completion = owned;
+					state->retention.evidence->admitted_gap_lower_bound =
+							owned->admission().gap_lower_bound();
+				}
+				try {
+					return std::make_shared<ReflectionInput<Real>>(ReflectionInput<Real>{
+							.prepared = std::move(*state), .completion = std::move(owned)});
+				} catch (std::bad_alloc const&) {
+					return std::unexpected(resource_failure<Real>(
+							PipelineInfrastructureFailureKind::allocation_failure, 0, 0,
+							reservation.state.evidence));
+				}
 			});
 	return {attachment, std::move(attached)};
 }
@@ -638,14 +655,16 @@ template <graph::GraphExecutor Executor,
 			graph::NodeId{.stage = graph::StageId::inverse_nlft, .index = 0};
 	auto const count = static_cast<std::size_t>(input->prepared.target.size());
 	auto plan = nlft::details::make_gamma_plan(
-			count, input->completion.factor().offset(),
+			count, input->completion->factor().offset(),
 			input->prepared.target.offset(), sizeof(Complex),
 			{.max_work = input->prepared.options.nlft.max_work,
 			 .max_resident_bytes = input->prepared.options.nlft.max_resident_bytes});
 	if (!plan) {
-		return body_failure_task<ReflectionReady<Real>>(
-				planner,
-				map_nlft_failure<Real>(nlft_graph::map_plan_failure(plan.error())));
+		auto failure =
+				map_nlft_failure<Real>(nlft_graph::map_plan_failure(plan.error()));
+		failure.evidence = prepared_partial(input->prepared);
+		return body_failure_task<ReflectionReady<Real>>(planner,
+		                                                std::move(failure));
 	}
 	auto placement = nlft_graph::PlanNodePlacement::create(
 			*plan, graph::StageId::inverse_nlft, 1);
@@ -658,7 +677,7 @@ template <graph::GraphExecutor Executor,
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
 	auto submitted = nlft_graph::submit_inverse_graph(
 			context, std::move(*plan),
-			polynomial::Laurent<Complex>{input->completion.factor()},
+			polynomial::Laurent<Complex>{input->completion->factor()},
 			polynomial::Laurent<Complex>{input->prepared.target}, true,
 			std::move(*placement));
 	if (!submitted) {
@@ -709,13 +728,13 @@ template <graph::GraphExecutor Executor,
 			[](ReflectionReleaseState<Real>&& state)
 					-> std::expected<ReflectionReady<Real>, PipelineStageFailure<Real>> {
 				auto const final_telemetry = state.workspace->telemetry();
-				state.data->nlft.final_resident_coefficients_bytes =
-						final_telemetry.resident_coefficients_bytes;
-				state.data->nlft.final_leased_physical_bytes =
-						final_telemetry.leased_physical_bytes;
-				state.data->nlft.final_active_coefficient_leases =
-						final_telemetry.active_coefficient_leases;
-				state.data->nlft.final_active_leases = final_telemetry.active_leases;
+				state.data->nlft.final_telemetry = PipelineNlftTelemetry{
+						.resident_coefficients_bytes =
+								final_telemetry.resident_coefficients_bytes,
+						.leased_physical_bytes = final_telemetry.leased_physical_bytes,
+						.active_coefficient_leases =
+								final_telemetry.active_coefficient_leases,
+						.active_leases = final_telemetry.active_leases};
 				state.workspace.reset();
 				return ReflectionReady<Real>{.data = std::move(state.data)};
 			});
@@ -743,14 +762,17 @@ struct FunctionApproximationState final {
 template <typename Request>
 struct PolynomialMaterializationState final {
 	Request request;
-	PolynomialSourceSnapshot<typename Request::real_type> source;
+	std::shared_ptr<PipelineSourceEvidence<typename Request::real_type> const>
+			source;
+	PipelineRetentionState<typename Request::real_type> retention;
 };
 
 template <PipelineReal Real>
 struct FunctionMaterializationState final {
 	polynomial::Chebyshev<Real> polynomial;
-	FunctionSourceEvidence<Real> source;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source;
 	PipelineOptions<Real> options;
+	PipelineRetentionState<Real> retention;
 };
 
 template <PipelineReal Real>
@@ -760,7 +782,7 @@ template <PipelineReal Real>
 	auto const& input = *data.input;
 	auto certificate = direct_certificate::certify_gamma<Real>(
 			std::span<std::complex<Real> const>{*data.reflection_coefficients},
-			input.completion.factor(), input.prepared.target,
+			input.completion->factor(), input.prepared.target,
 			input.prepared.options.direct_certificate);
 	if (!certificate) {
 		auto failure = map_direct_failure<Real>(certificate.error());
@@ -804,7 +826,7 @@ template <PipelineReal Real>
 	auto const& data = *certified.data;
 	auto const& input = *data.input;
 	return PipelineReflectionEvidence<Real>{
-			.completion = input.completion,
+			.completion = *input.completion,
 			.normalized_target = input.prepared.target,
 			.reflection_coefficients = data.reflection_coefficients,
 			.direct_certificate = certified.direct,
@@ -1042,7 +1064,7 @@ template <graph::GraphExecutor Executor,
 								}
 								auto resident = std::move(*attempt);
 								auto bounds = fast_reconstruction_bounds<Real>(
-										data->input->completion.factor(),
+										data->input->completion->factor(),
 										data->input->prepared.target, resident.value);
 								// HPX may retain an invoked continuation. Release
 								// graph-accounted storage explicitly before publishing the
@@ -1122,8 +1144,25 @@ template <graph::GraphExecutor Executor,
 			graph::NodeId{.stage = graph::StageId::normalization, .index = 0};
 	auto normalized = graph::dataflow_leaf(
 			context, normalization_node, graph::SemanticNode::support_normalize, 0,
-			std::move(prepared), [](PreparedPipelineTarget<Real>&& target) {
-				return normalize_target(std::move(target));
+			std::move(prepared),
+			[](PreparedPipelineTarget<Real>&& target)
+					-> std::expected<PreparedPipelineTarget<Real>,
+					                 PipelineStageFailure<Real>> {
+				auto retained = target.retention.evidence;
+				try {
+					auto normalized = normalize_target(std::move(target));
+					if (!normalized) {
+						normalized.error().evidence = retained;
+					}
+					return normalized;
+				} catch (std::bad_alloc const&) {
+					return std::unexpected(resource_failure<Real>(
+							PipelineInfrastructureFailureKind::allocation_failure, 0, 0,
+							retained));
+				} catch (std::length_error const&) {
+					return std::unexpected(resource_failure<Real>(
+							PipelineInfrastructureFailureKind::length_error, 0, 0, retained));
+				}
 			});
 	auto completion = graph::dataflow_subgraph(
 			context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
@@ -1255,7 +1294,7 @@ template <graph::GraphExecutor Executor,
 					auto total = std::optional<Real>{};
 					if (input.prepared.outward_total_available) {
 						auto first =
-								add_outward<Real>(source_upper_bound(input.prepared.source),
+								add_outward<Real>(source_upper_bound(*input.prepared.source),
 								                  input.prepared.projection_upper_bound);
 						if (!first) {
 							return std::unexpected(std::move(first.error()));
@@ -1292,7 +1331,7 @@ template <graph::GraphExecutor Executor,
 											std::move(state.phase_certificate),
 									.outward_total_upper_bound = total}};
 					return PipelineReportFactory::create<Real>(
-							input.prepared.source, std::move(reflection),
+							*input.prepared.source, std::move(reflection),
 							PipelineOutcome<Real>{std::move(outcome)},
 							input.prepared.options);
 				});
@@ -1344,7 +1383,7 @@ template <graph::GraphExecutor Executor,
 					auto const& input = *state.reflection.data->input;
 					auto reflection = make_reflection_evidence(state.reflection);
 					return PipelineReportFactory::create<Real>(
-							input.prepared.source, std::move(reflection),
+							*input.prepared.source, std::move(reflection),
 							PipelineOutcome<Real>{ControlPipelineOutcome<Real>{
 									.controls = std::move(state.controls)}},
 							input.prepared.options);
@@ -1440,14 +1479,32 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 								PipelineInfrastructureFailureKind::coefficient_limit, count,
 								state.request.options().preparation.max_coefficients));
 					}
+					// Transitional function-report ownership: the function factory
+					// rejects explicit bounded retention until approximation histories
+					// have a pre-producer storage bound.
+					auto legacy = PipelineRetentionState<Real>{
+							.policy = {.source = true,
+							           .normalized_target = true,
+							           .completion = true,
+							           .max_bytes = std::numeric_limits<std::size_t>::max()}};
+					auto reserved =
+							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
+									std::move(legacy), true, std::size_t{});
+					if (!reserved) {
+						return std::unexpected(std::move(reserved.error()));
+					}
 					auto coefficients = state.report.polynomial().coefficients().eval();
 					auto polynomial =
 							polynomial::Chebyshev<Real>{std::move(coefficients), 0};
+					auto source = reserved->commit(
+							PipelineSourceEvidence<Real>{FunctionSourceEvidence<Real>{
+									.approximation = std::move(state.report)}});
+					reserved->state.evidence->source = source;
 					return FunctionMaterializationState<Real>{
 							.polynomial = std::move(polynomial),
-							.source = FunctionSourceEvidence<Real>{.approximation = std::move(
-																												 state.report)},
-							.options = state.request.options()};
+							.source = std::move(source),
+							.options = state.request.options(),
+							.retention = std::move(reserved->state)};
 				});
 		auto const preparation_node =
 				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
@@ -1457,13 +1514,9 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				                       PipelineStageFailure<Real>>{
 						materialization_node, std::move(materialization)},
 				[](FunctionMaterializationState<Real>&& state) {
-					auto source = PipelineSourceEvidence<Real>{std::move(state.source)};
-					auto prepared = prepare_phase_target<Real>(
-							state.polynomial, source, std::move(state.options), true);
-					if (!prepared && !prepared.error().evidence) {
-						prepared.error().evidence = make_partial_source<Real>(source);
-					}
-					return prepared;
+					return prepare_retained_target<PipelineRoute::phases, Real>(
+							state.polynomial, std::move(state.source),
+							std::move(state.options), std::move(state.retention), true);
 				});
 		return submit_prepared_tail<Executor, Observer, Real,
 		                            PipelineRoute::phases>(
@@ -1515,9 +1568,27 @@ struct PolynomialPipelineBuilder {
 					if (!admitted) {
 						return std::unexpected(std::move(admitted.error()));
 					}
-					auto source = snapshot_polynomial(owned.polynomial());
+					auto const bytes = checked_multiply(
+							static_cast<std::size_t>(owned.polynomial().size()),
+							sizeof(std::complex<Real>));
+					auto retention =
+							PipelineRetentionState<Real>{.policy = owned.options().retention};
+					auto reserved =
+							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
+									std::move(retention), owned.options().retention.source,
+									bytes);
+					if (!reserved) {
+						return std::unexpected(std::move(reserved.error()));
+					}
+					auto source = reserved->commit(PipelineSourceEvidence<Real>{
+							snapshot_polynomial(owned.polynomial())});
+					if (owned.options().retention.source) {
+						reserved->state.evidence->source = source;
+					}
 					return PolynomialMaterializationState<Request>{
-							.request = std::move(owned), .source = std::move(source)};
+							.request = std::move(owned),
+							.source = std::move(source),
+							.retention = std::move(reserved->state)};
 				});
 		auto const preparation_node =
 				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
@@ -1527,23 +1598,11 @@ struct PolynomialPipelineBuilder {
 				                       PipelineStageFailure<Real>>{
 						materialization_node, std::move(materialization)},
 				[](PolynomialMaterializationState<Request>&& state) {
-					auto source = PipelineSourceEvidence<Real>{std::move(state.source)};
-					auto const options = state.request.options();
-					auto prepared = [&]() {
-						if constexpr (Route == PipelineRoute::phases) {
-							constexpr auto exact_scope = Request::polynomial_type::basis_v ==
-							                             polynomial::Basis::Chebyshev;
-							return prepare_phase_target<Real>(state.request.polynomial(),
-							                                  source, options, exact_scope);
-						} else {
-							return prepare_control_target<Real>(state.request.polynomial(),
-							                                    source, options);
-						}
-					}();
-					if (!prepared && !prepared.error().evidence) {
-						prepared.error().evidence = make_partial_source<Real>(source);
-					}
-					return prepared;
+					constexpr auto exact_scope =
+							Request::polynomial_type::basis_v == polynomial::Basis::Chebyshev;
+					return prepare_retained_target<Route, Real>(
+							state.request.polynomial(), std::move(state.source),
+							state.request.options(), std::move(state.retention), exact_scope);
 				});
 		return submit_prepared_tail<Executor, Observer, Real, Route>(
 				context, {preparation_node, std::move(preparation)},

@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
 #include <utility>
 #include <variant>
 
@@ -29,18 +30,19 @@ TEST_CASE(
 	coefficients << Scalar{0.3, 0.0}, Scalar{0.4, 0.0};
 	auto const source_coefficients = coefficients;
 	auto prepared = qsp_tools::solvers::detail::PreparedPipelineTarget<Real>{
-			.source =
+			.source = std::make_shared<PipelineSourceEvidence<Real> const>(
 					PolynomialSourceSnapshot<Real>{.basis = polynomial::Basis::Laurent,
 					                               .coefficients = source_coefficients,
 					                               .offset = -1,
-					                               .parameters = {}},
+					                               .parameters = {}}),
 			.target = Laurent{std::move(coefficients), -1},
 			.projection_upper_bound = 0.0,
 			.outward_total_available = false,
 			.original_support_shift = 0,
 			.options = {}};
 
-	auto normalized = qsp_tools::solvers::detail::normalize_target(std::move(prepared));
+	auto normalized =
+			qsp_tools::solvers::detail::normalize_target(std::move(prepared));
 
 	REQUIRE(normalized.has_value());
 	CHECK(normalized->original_support_shift == -1);
@@ -49,7 +51,7 @@ TEST_CASE(
 	CHECK(normalized->target.at(0) == source_coefficients(0));
 	CHECK(normalized->target.at(1) == source_coefficients(1));
 	auto const* source =
-			std::get_if<PolynomialSourceSnapshot<Real>>(&normalized->source);
+			std::get_if<PolynomialSourceSnapshot<Real>>(&*normalized->source);
 	REQUIRE(source != nullptr);
 	CHECK(source->basis == polynomial::Basis::Laurent);
 	CHECK(source->offset == -1);

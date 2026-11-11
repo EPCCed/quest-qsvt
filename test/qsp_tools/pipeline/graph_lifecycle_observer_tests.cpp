@@ -100,6 +100,102 @@ TEST_CASE("Unified QSP graph runs on a caller-owned HPX executor",
 	          .size() == 2U);
 }
 
+TEST_CASE(
+		"Scheduled inverse planning preserves the same scoped upstream evidence",
+		"[unit][qsp][pipeline][scheduled][evidence][inverse-plan]") {
+	using namespace qsp_tools::solvers;
+	auto runtime = RuntimeOwner{};
+	REQUIRE(runtime.started());
+	auto executor = hpx::run_as_hpx_thread([] {
+		return qsp_tools::execution::make_scheduled_executor(
+				hpx::resource::get_thread_pool("default"));
+	});
+	auto options = Options{};
+	options.nlft.max_resident_bytes = 1U;
+	options.collect_fast_diagnostic = false;
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
+	auto phase = make_polynomial_phase_request(
+			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+	auto control = make_polynomial_control_request(
+			Polynomial{{Scalar{0.125, 0.0}, Scalar{0.0625, 0.0}}, 0}, options);
+	REQUIRE(phase.has_value());
+	REQUIRE(control.has_value());
+	auto phase_result = run_qsp(executor, std::move(*phase));
+	auto control_result = run_qsp(executor, std::move(*control));
+	auto check = [](Result const& result, Scalar first, Scalar second,
+	                bool classic) {
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().location() ==
+		      PipelineFailureLocation{.stage = PipelineStage::inverse_nlft,
+		                              .index = 0});
+		CHECK(result.error().code() == PipelineFailureCode::resource_limit);
+		REQUIRE(
+				std::holds_alternative<qsp_tools::nlft::Error>(result.error().cause()));
+		CHECK(std::get<qsp_tools::nlft::Error>(result.error().cause()) ==
+		      qsp_tools::nlft::Error::ResourceLimit);
+		auto const& evidence = result.error().available_evidence();
+		REQUIRE(evidence);
+		REQUIRE(evidence->source);
+		REQUIRE(evidence->normalized_target);
+		REQUIRE(evidence->completion);
+		auto const& source =
+				std::get<PolynomialSourceSnapshot<Real>>(*evidence->source);
+		CHECK(source.basis == qsp_tools::polynomial::Basis::Chebyshev);
+		REQUIRE(source.coefficients.size() == 2);
+		CHECK(source.coefficients(0) == first);
+		CHECK(source.coefficients(1) == second);
+		REQUIRE(evidence->normalized_target->size() == 2);
+		CHECK(evidence->normalized_target->offset() == 0);
+		CHECK(evidence->normalized_target->at(0) ==
+		      (classic ? Scalar{0.125, 0.0} : first));
+		CHECK(evidence->normalized_target->at(1) ==
+		      (classic ? Scalar{0.125, 0.0} : second));
+		CHECK(evidence->admitted_gap_lower_bound ==
+		      evidence->completion->admission().gap_lower_bound());
+		REQUIRE(evidence->admitted_gap_lower_bound);
+		CHECK(*evidence->admitted_gap_lower_bound > 0.7);
+		CHECK(evidence->completion->residual().upper_bound() <= 2e-12);
+		CHECK_FALSE(evidence->nlft);
+		CHECK_FALSE(evidence->reflection_coefficients);
+		CHECK_FALSE(evidence->direct_certificate);
+		CHECK_FALSE(evidence->fast_diagnostic);
+	};
+	check(phase_result, Scalar{}, Scalar{0.25, 0.0}, true);
+	check(control_result, Scalar{0.125, 0.0}, Scalar{0.0625, 0.0}, false);
+}
+
+TEST_CASE(
+		"Completion retention admission rejects before the producing subgraph "
+		"starts",
+		"[unit][qsp][pipeline][graph][observer][retention]") {
+	using namespace qsp_tools::solvers;
+	auto options = Options{};
+	options.retention.completion = true;
+	options.retention.max_bytes = 1U;
+	auto request = make_polynomial_phase_request(
+			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
+	REQUIRE(request.has_value());
+	auto events = std::make_shared<EventState>();
+	auto result =
+			detail::submit_qsp_observed(
+					hpx::execution::sequenced_executor{}, std::move(*request),
+					graph::RootDescriptor{.domain = std::uint64_t{0x515350524554ULL}}, 1,
+					1, RecordingObserver{events})
+					.get();
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().location().stage == PipelineStage::completion);
+	CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause()).kind ==
+	      PipelineInfrastructureFailureKind::retention_limit);
+	auto lock = std::scoped_lock{events->mutex};
+	CHECK(std::ranges::none_of(events->events, [](auto const& event) {
+		return event.kind == graph::GraphEventKind::task_start &&
+		       (event.subject.stage == graph::StageId::norm ||
+		        (event.subject.stage == graph::StageId::completion &&
+		         event.subject.index != 0));
+	}));
+}
+
 TEST_CASE("Unified QSP graph uses distinct cross-stage dependency identities",
           "[unit][qsp][pipeline][graph][topology]") {
 	auto request = qsp_tools::solvers::make_polynomial_phase_request(
