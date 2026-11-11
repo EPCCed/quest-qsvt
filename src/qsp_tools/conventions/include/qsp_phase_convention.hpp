@@ -188,6 +188,16 @@ class CanonicalWxImagU00Phases {
 namespace detail {
 
 template <std::floating_point Real>
+[[nodiscard]] auto gauge_argument(Real phase) -> Real {
+	if (std::abs(phase) <= Real{2} * std::numbers::pi_v<Real>) {
+		return phase;
+	}
+	// Let the trigonometric functions reduce large arguments before adding a
+	// small gauge correction; remainder against rounded 2pi loses the action.
+	return std::atan2(std::sin(phase), std::cos(phase));
+}
+
+template <std::floating_point Real>
 [[nodiscard]] auto validate_phase_values(std::span<Real const> values)
 		-> std::expected<void, QSPPhaseError> {
 	if (values.empty()) {
@@ -263,6 +273,7 @@ template <std::floating_point Real>
 		CanonicalWxImagU00Phases<Real> const& phases) -> std::vector<Real> {
 	auto const source = phases.values();
 	std::vector<Real> shifted{source.begin(), source.end()};
+	std::ranges::transform(shifted, shifted.begin(), detail::gauge_argument<Real>);
 	shifted.front() -= std::numbers::pi_v<Real> / Real{4};
 	if (shifted.size() == 1U) {
 		shifted.front() -= std::numbers::pi_v<Real> / Real{4};
