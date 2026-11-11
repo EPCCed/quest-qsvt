@@ -129,12 +129,20 @@ def materialize(
         project_roots=(source, build_directory), build=build,
         expected_build_identity=expected["build_identity_sha256"],
     )
-    measurement = measurement_contract or {
+    if measurement_contract is not None:
+        runner.attest_measurement_contract(measurement_contract, build)
+    allocator = native.allocator_descriptor(
+        evidence["build"], build,
+        declared=measurement_contract["allocator"] if measurement_contract is not None else None,
+    )
+    measurement = measurement_contract if measurement_contract is not None else {
         "instrumentation_kind": build["instrumentation_kind"],
-        "allocator": frozen.system_allocator_descriptor(),
-        "allocator_identity_sha256": contract.canonical_sha256(frozen.system_allocator_descriptor()),
+        "allocator": allocator,
+        "allocator_identity_sha256": contract.canonical_sha256(allocator),
     }
     runner.attest_measurement_contract(measurement, build)
+    if measurement["allocator"] != allocator:
+        raise runner.CampaignRunError("native allocator descriptor disagrees with build evidence")
     stamp = {
         "schema_version": manifest["schema_version"],
         "build_id": build_id,
@@ -175,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--configure-command", type=Path, required=True,
                         help="JSON array containing the exact configure command")
     parser.add_argument("--measurement-contract", type=Path,
-                        help="JSON measurement descriptor; defaults to the system allocator")
+                        help="JSON measurement descriptor; defaults to attested allocator configuration and link inputs")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--jobs", type=int, default=2, help="maximum parallel rebuild jobs (default: 2)")

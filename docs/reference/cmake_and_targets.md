@@ -14,6 +14,7 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_QUEST` | `ON` | Build QuEST execution, diagnostics, Hadamard workflows, and drivers. |
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
+| `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
@@ -38,6 +39,15 @@ All options use the `quest_qsvt_` prefix.
 Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
+
+`quest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON` adds
+`--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768` only to the two large
+driver translation units. These GCC garbage-collection settings leave the
+optimization, debug-information, and floating-point flags unchanged; they do
+not propagate to installed consumers. They are not a memory limit. On hosts
+with limited memory, also build serially and set `TMPDIR` to a directory on
+disk so compiler assembly intermediates do not consume a RAM-backed temporary
+filesystem.
 
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
