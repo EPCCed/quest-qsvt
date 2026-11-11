@@ -2,15 +2,15 @@ digraph CircuitSegmentedDag {
     graph [
         rankdir=LR,
         bgcolor="transparent",
-        fontname="Helvetica",
+        fontname="DejaVu Sans",
         fontsize=12,
         label="Segmented frozen DAG and arena banks",
         labelloc=t,
         nodesep=0.42,
         ranksep=0.72
     ];
-    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, color="#1f5f99", fillcolor="#e8f1fb"];
-    edge [fontname="Helvetica", fontsize=9, color="#40566b"];
+    node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10, color="#1f5f99", fillcolor="#e8f1fb"];
+    edge [fontname="DejaVu Sans", fontsize=9, color="#40566b"];
 
     graph_root [label="FrozenGraph\nshape=4, root=NodeId 3", fillcolor="#eaf6ec", color="#377a42"];
 
