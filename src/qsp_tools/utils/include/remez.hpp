@@ -733,6 +733,10 @@ class RemezReport final {
 			-> RemezPolynomial<Real> const& {
 		return polynomial_;
 	}
+	/** Consume the polynomial without copying its coefficient storage. */
+	[[nodiscard]] auto into_polynomial() && noexcept -> RemezPolynomial<Real> {
+		return std::move(polynomial_);
+	}
 	[[nodiscard]] auto alternation() const noexcept
 			-> std::vector<AlternationWitness<Real>> const& {
 		return alternation_;
