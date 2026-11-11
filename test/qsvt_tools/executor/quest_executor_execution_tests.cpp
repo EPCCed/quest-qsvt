@@ -27,6 +27,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -150,6 +151,56 @@ void check_scalar_preflight(PreparedCircuit& prepared,
 	CHECK(result.error().code == ExecutionErrorCode::invalid_qureg);
 	CHECK(result.error().qureg_invariant == test.invariant);
 	CHECK(std::invoke(snapshot, live_register) == sentinel);
+}
+
+TEST_CASE("Frozen dense circuit action survives caller descriptor operations",
+          "[quest_executor][quest_executor_execution][payload-immutability]") {
+	auto const identity = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	auto const pauli_x = circuit::make_unitary(
+			(Eigen::Matrix2cd{} << 0.0, 1.0, 1.0, 0.0).finished());
+	REQUIRE(identity);
+	REQUIRE(pauli_x);
+	// Caller-side descriptor operations must preserve the action of a frozen
+	// circuit. The payload type-contract tests reject descriptor assignment.
+	auto const check_operations = [&](circuit::UnitaryHandle const& initial,
+	                                  circuit::UnitaryHandle const& replacement,
+	                                  bool expected_one) {
+		auto owner = std::make_shared<circuit::UnitaryPayload>(*initial);
+		auto const source =
+				frozen(circuit::gate(gates::DenseUnitary{{Qubit{0U}}, owner}), 1U);
+		auto const check_action = [&](circuit::UnitaryCircuit const& candidate) {
+			ScopedQureg state{1};
+			initZeroState(state.get());
+			// Each check owns a new preparation, so a native cache cannot mask
+			// changes to the descriptor retained by the frozen circuit.
+			auto prepared = QuESTExecutor{}.prepare(candidate);
+			REQUIRE(prepared);
+			REQUIRE(prepared->execute(state.get()));
+			check_complex(getQuregAmp(state.get(), 0),
+			              qcomp{expected_one ? 0.0 : 1.0, 0.0});
+			check_complex(getQuregAmp(state.get(), 1),
+			              qcomp{expected_one ? 1.0 : 0.0, 0.0});
+		};
+		check_action(source);
+		auto copied = *owner;
+		auto const copied_owner =
+				std::make_shared<circuit::UnitaryPayload>(std::move(copied));
+		auto const rvalue_owner =
+				std::make_shared<circuit::UnitaryPayload>(std::move(*owner));
+		check_action(source);
+		check_action(frozen(
+				circuit::gate(gates::DenseUnitary{{Qubit{0U}}, copied_owner}), 1U));
+		check_action(frozen(
+				circuit::gate(gates::DenseUnitary{{Qubit{0U}}, rvalue_owner}), 1U));
+		owner = std::make_shared<circuit::UnitaryPayload>(*replacement);
+		check_action(source);
+	};
+	SECTION("identity") {
+		check_operations(*identity, *pauli_x, false);
+	}
+	SECTION("Pauli X") {
+		check_operations(*pauli_x, *identity, true);
+	}
 }
 
 TEST_CASE("Cold and prepared execution agree on state and density registers",
