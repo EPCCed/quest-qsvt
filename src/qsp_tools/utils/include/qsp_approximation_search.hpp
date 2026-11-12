@@ -3,7 +3,9 @@
 #include "detail/remez_resources.hpp"
 #include "qsp_approximation.hpp"
 
+#include <type_traits>
 #include <variant>
+#include <vector>
 
 namespace qsp_tools::approximation {
 
@@ -47,6 +49,21 @@ enum class CandidateRetention : std::uint8_t {
 	last_and_best
 };
 
+/** Classification of a completed criterion observation, not optimizer status.
+ */
+enum class AttemptStatus : std::uint8_t { criterion_not_met, accepted };
+
+/** Compact completed observation; owns no polynomial or constructor report. */
+template <critical_point::interval_real Real>
+struct AttemptRecord final {
+	int degree{};
+	std::string_view method;
+	int precision_digits{};
+	std::optional<remez::RemezTermination> optimizer_termination;
+	std::optional<CriterionObservation<Real>> error;
+	AttemptStatus status{AttemptStatus::criterion_not_met};
+};
+
 /** Deterministic progression from construction.degree in degree_step steps. */
 template <critical_point::interval_real Real>
 struct ToleranceOptions final {
@@ -55,6 +72,8 @@ struct ToleranceOptions final {
 	SearchLimits limits;
 	int degree_step{1};
 	CandidateRetention retention{CandidateRetention::none};
+	/** Reserve compact observations for the finite degree schedule. */
+	bool retain_history{};
 };
 
 /** Validated fitting problem and an independent accuracy stopping criterion. */
@@ -84,8 +103,8 @@ class ToleranceRequest final {
 			return std::unexpected(fixed.error());
 		}
 		return ToleranceRequest{std::move(*fixed), options.criterion,
-		                        options.limits, options.degree_step,
-		                        options.retention};
+		                        options.limits,    options.degree_step,
+		                        options.retention, options.retain_history};
 	}
 	[[nodiscard]] auto construction() const noexcept
 			-> FixedDegreeRequest<Real> const& {
@@ -104,23 +123,29 @@ class ToleranceRequest final {
 	[[nodiscard]] auto retention() const noexcept -> CandidateRetention {
 		return retention_;
 	}
+	[[nodiscard]] auto retain_history() const noexcept -> bool {
+		return retain_history_;
+	}
 
  private:
 	ToleranceRequest(FixedDegreeRequest<Real> construction,
 	                 AcceptanceCriterion<Real> criterion,
 	                 SearchLimits limits,
 	                 int degree_step,
-	                 CandidateRetention retention)
+	                 CandidateRetention retention,
+	                 bool retain_history)
 			: construction_{std::move(construction)},
 				criterion_{criterion},
 				limits_{limits},
 				degree_step_{degree_step},
-				retention_{retention} {}
+				retention_{retention},
+				retain_history_{retain_history} {}
 	FixedDegreeRequest<Real> construction_;
 	AcceptanceCriterion<Real> criterion_;
 	SearchLimits limits_;
 	int degree_step_{};
 	CandidateRetention retention_{};
+	bool retain_history_{};
 };
 
 /** A search succeeds only when result is present and failure is absent. */
@@ -138,6 +163,10 @@ struct ToleranceResult final {
 	std::optional<ChebyshevApproximation<Real>> best;
 	/** Observation belonging to best, under the same recorded criterion. */
 	std::optional<CriterionObservation<Real>> best_error;
+	/** Optional completed observations in degree order under criterion. A failed
+	 * producer or incomplete observation adds no record; failure retains the
+	 * preceding records. The default has no allocated history capacity. */
+	std::vector<AttemptRecord<Real>> history;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
@@ -228,6 +257,9 @@ template <critical_point::interval_real Real, typename Function>
  * last/best retention includes overlap with the next producer/output, counting
  * an identical owner once. Later failures share these owners without copying
  * their polynomials; an unobserved candidate cannot replace the best candidate.
+ * Optional history reserves the entire finite degree schedule before its first
+ * producer. Its record buffer/descriptor and fixed-arity recording work share
+ * the same payload and work caps; publishing failure moves the existing buffer.
  *
  * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
  * and collection visits, with dimension-cubed QR, dimension-squared backsolve
@@ -263,6 +295,17 @@ template <typename Executor,
 	if (method.config.verbose() || !method.supports(original)) {
 		return fail(Failure{.code = FailureCode::unsupported_request});
 	}
+	using Size = remez::detail::ResourceSize;
+	// The validated step is positive. Guard subtraction for an empty schedule,
+	// then check its count and byte products before reserving any storage.
+	auto const history_capacity = request.retain_history() && degree <= maximum
+	                                  ? Size{(maximum - degree) / step} + 1U
+	                                  : Size{0};
+	auto const history_bytes =
+			request.retain_history()
+	        ? history_capacity * sizeof(AttemptRecord<Real>) +
+	              sizeof(outcome.history)
+	        : Size{0};
 	for (;;) {
 		if (degree > maximum) {
 			return fail(
@@ -292,7 +335,6 @@ template <typename Executor,
 					                    : FailureCode::construction_failure,
 					        .remez_cause = plan.error()});
 		}
-		using Size = remez::detail::ResourceSize;
 		auto const sampled =
 				request.criterion().evidence == AcceptanceEvidence::equispaced_samples;
 		auto const sample_count = sampled
@@ -327,13 +369,14 @@ template <typename Executor,
 		                          std::addressof(outcome.last->polynomial()))) {
 			retained = retained + outcome.best->modeled_storage_bytes();
 		}
-		auto const peak = retained + plan->producer_peak_payload_bytes +
-		                  result_bytes + fitting +
-		                  sizeof(FixedDegreeRequest<Real>) + sample_bytes;
-		// Validation and the fixed-arity best comparison/handle commit are prepaid.
+		auto const peak =
+				retained + plan->producer_peak_payload_bytes + result_bytes + fitting +
+				sizeof(FixedDegreeRequest<Real>) + sample_bytes + history_bytes;
+		// Validation, best selection and fixed-arity history recording are prepaid.
 		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
 		                  Size{2} * (Size{degree} + 1U) + 1U + sample_work +
-		                  (retain_best ? 1U : 0U);
+		                  (retain_best ? 1U : 0U) +
+		                  (request.retain_history() ? 1U : 0U);
 		if (!result_bytes.value || !peak.value || !work.value) {
 			return fail(Failure{.code = FailureCode::resource_overflow});
 		}
@@ -355,6 +398,9 @@ template <typename Executor,
 		outcome.planned_peak_bytes =
 				std::max(outcome.planned_peak_bytes, *peak.value);
 		try {
+			if (request.retain_history() && outcome.attempts == 0) {
+				outcome.history.reserve(*history_capacity.value);
+			}
 			auto options = original.options();
 			options.degree = static_cast<int>(degree);
 			auto fixed = FixedDegreeRequest<Real>::create(std::move(options));
@@ -388,7 +434,24 @@ template <typename Executor,
 				outcome.best = *candidate;
 				outcome.best_error = *observation;
 			}
-			if (error <= request.criterion().tolerance) {
+			auto const accepted = error <= request.criterion().tolerance;
+			if (request.retain_history()) {
+				// Capacity for every possible degree was admitted and reserved before
+				// production. Record directly into that buffer without another owner.
+				static_assert(
+						std::is_nothrow_default_constructible_v<AttemptRecord<Real>>);
+				static_assert(
+						std::is_nothrow_copy_assignable_v<CriterionObservation<Real>>);
+				auto& record = outcome.history.emplace_back();
+				record.degree = static_cast<int>(degree);
+				record.method = candidate->method();
+				record.precision_digits = candidate->precision_digits();
+				record.optimizer_termination = candidate->optimizer_termination();
+				record.error = *observation;
+				record.status = accepted ? AttemptStatus::accepted
+				                         : AttemptStatus::criterion_not_met;
+			}
+			if (accepted) {
 				outcome.result = std::move(*candidate);
 				outcome.accepted_error = std::move(*observation);
 				return outcome;
