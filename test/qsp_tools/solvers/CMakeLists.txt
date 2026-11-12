@@ -28,6 +28,7 @@ target_sources(
 		reflection_completion_evidence_tests.cpp
 		remez_request_evidence_tests.cpp
 		request_validation_resource_tests.cpp
+		retained_search_submission_tests.cpp
 		solver_test_support.cpp
 		solver_test_support.hpp
 )

@@ -5,6 +5,7 @@ target_sources(
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
 			search_history_tests.cpp
+			search_resource_tests.cpp
 			tolerance_search_tests.cpp
 			invariant_callable_tests.cpp
 			mapping_certification_tests.cpp
