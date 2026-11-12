@@ -348,6 +348,24 @@ TEST_CASE(
 	}
 }
 
+TEST_CASE("large symmetric Wx phases retain their executed response",
+          "[qsvt_transforms][standard][quest][large_angle]") {
+	std::array const raw{1e20};
+	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(raw);
+	REQUIRE(phases.has_value());
+	auto encoding = qsvt_tools::encoding::from_block_encoding(scalar_encoding(0.3));
+	REQUIRE(encoding.has_value());
+	auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
+	REQUIRE(transform.has_value());
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(4);
+	input(0) = 1.0;
+	auto const output = execute_state(transform->circuit(), input);
+	auto const expected = reference::raw_response(raw, true, 0.3);
+	CHECK(output(0).real() == Catch::Approx(expected).margin(2e-12));
+	CHECK(output(0).imag() == Catch::Approx(0.0).margin(2e-12));
+	CHECK(std::ranges::equal(phases->values(), raw));
+}
+
 TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
           "[qsvt_transforms][standard][quest][svd][rectangular]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
