@@ -608,19 +608,40 @@ def _input_contract(
     if not inventory.exists():
         inventory.write_bytes(b"fixture inventory\n")
 
+    def attest_generator(*args: object) -> dict[str, str]:
+        if executable.read_bytes() != b"fixture input generator" or stamp.read_bytes() != b"fixture input generator stamp":
+            raise runner.CampaignRunError("fixture generator drift")
+        return dict(identity)
+
+    def attest_bundle(*args: object) -> None:
+        if inventory.read_bytes() != b"fixture inventory\n":
+            raise runner.CampaignRunError("fixture input drift")
+
     def prepare(*args: object) -> tuple[Path, dict[str, str]]:
         del args
-        return input_root, dict(identity)
+        generator = attest_generator()
+        attest_bundle()
+        return input_root, generator
 
     return {
         "input_generator": executable,
         "input_generator_stamp": stamp,
         "input_preparer": prepare,
-        "input_generator_attestor": lambda manifest, executable, stamp, environment: dict(
-            identity
-        ),
-        "input_bundle_attestor": lambda manifest, root, generator: None,
+        "input_generator_attestor": attest_generator,
+        "input_bundle_attestor": attest_bundle,
     }
+
+
+def _mutate_campaign_identity(source, root, manifest, harnesses, inputs):
+    if source == "build":
+        next(iter(harnesses.values())).write_bytes(b"changed harness")
+    elif source == "dependency":
+        prefix = Path(manifest["builds"][0]["provenance"]["build"]["dependency_prefixes"][0])
+        (prefix / "include/dependency.hpp").write_bytes(b"changed dependency")
+    elif source == "generator":
+        inputs["input_generator"].write_bytes(b"changed generator")
+    else:
+        (root / "inputs" / manifest["corpus"]["sha256"] / "bundle.json").write_bytes(b"changed inputs")
 
 
 class CampaignRunnerTests(unittest.TestCase):
@@ -1629,6 +1650,31 @@ class CampaignRunnerTests(unittest.TestCase):
                     ),
                     **_input_contract(root, manifest),
                 )
+
+    def test_resume_rejects_identity_drift_without_touching_prior_timing_rows(self) -> None:
+        for pending in (False, True):
+            for source in ("build", "dependency", "generator", "input"):
+                with self.subTest(pending=pending, source=source), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    manifest, _ = make_fixture(root, case_count=1)
+                    harnesses = {build["id"]: root / (build["id"] + ".harness") for build in manifest["builds"]}
+                    stamps = {build["id"]: root / (build["id"] + ".stamp") for build in manifest["builds"]}
+                    describe = _bind_fixture_builds(manifest, harnesses, stamps)
+                    row = make_row(manifest, manifest["runs"][1], manifest["cases"][0], "inverse_only")
+                    path, output = write_campaign(root, manifest, [row])
+                    original = output.read_bytes()
+                    inputs = _input_contract(root, manifest)
+                    _mutate_campaign_identity(source, root, manifest, harnesses, inputs)
+                    with self.assertRaises(runner.CampaignRunError):
+                        runner.run_campaign(
+                            path, harnesses, stamps, output, run_id="candidate-1",
+                            case_id="case_000", scope="forward_only" if pending else "inverse_only",
+                            inherited_environment={}, attestor=lambda *_: None,
+                            description_runner=describe,
+                            subprocess_runner=lambda *args, **kwargs: self.fail("drift must stop before measurement"),
+                            **inputs,
+                        )
+                    self.assertEqual(output.read_bytes(), original)
 
     def test_subprocess_failure_or_mismatched_delta_cannot_mutate_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
