@@ -16,6 +16,19 @@ TEST_CASE("Reuse prospectively admits its actual dense execution copy",
 	REQUIRE(request);
 	auto admitted =
 			admit_qsp(execution::SequencedExecutor{}, std::move(*request));
+	INFO("admission stage=" << (admitted
+																	? -1
+																	: static_cast<int>(
+																				admitted.error().location().stage)));
+	INFO("admission code=" << (admitted
+																 ? -1
+																 : static_cast<int>(admitted.error().code())));
+	INFO("admission cause index="
+	     << (admitted ? -1 : static_cast<int>(admitted.error().cause().index())));
+	auto const* weiss_error =
+			admitted ? nullptr : std::get_if<weiss::Error>(&admitted.error().cause());
+	INFO("admission Weiss cause=" << (weiss_error ? static_cast<int>(*weiss_error)
+	                                              : -1));
 	REQUIRE(admitted);
 	REQUIRE(admitted->polynomial().size() == 33);
 	struct Limit {
@@ -66,4 +79,31 @@ TEST_CASE("Reuse prospectively admits its actual dense execution copy",
 			      weiss::Error::GridLimit);
 		}
 	}
+}
+
+TEST_CASE("Offset monomial admission uses the exact dense target",
+          "[unit][qsp][pipeline][reuse-preparation]") {
+	// Isolate the unexpected admission rejection before the copy-limit checks.
+	// Both representations denote exactly z^32 / 4 on the closed unit disc.
+	auto dense = Eigen::VectorX<Scalar>::Zero(33).eval();
+	dense(32) = Scalar{0.25, 0.0};
+	auto target_polynomial = polynomial::Laurent<Scalar>{std::move(dense), 0};
+	SECTION("compact source") {
+		target_polynomial =
+				qsp_tools::polynomial::Laurent<Scalar>{{Scalar{0.25, 0.0}}, 32};
+	}
+	SECTION("dense prepared source") {}
+	auto input =
+			polynomial::make_certified_disc_norm_input(target_polynomial, Scalar{}, 1.0);
+	REQUIRE(input);
+	auto options = polynomial::SupNormOptions<double>{};
+	options.maximum_adaptive_work = 0;
+	auto config = polynomial::SupNormConfig<double>::create(options);
+	REQUIRE(config);
+	auto norm = polynomial::certify_sup_norm_on_disc(*input, *config);
+	INFO("standalone norm failure=" << (norm ? -1
+	                                         : static_cast<int>(norm.error())));
+	REQUIRE(norm);
+	CHECK(norm->lower_bound() == 0.25);
+	CHECK(norm->upper_bound() == 0.25);
 }
