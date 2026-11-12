@@ -2,6 +2,7 @@ add_executable(unit_tests_qsp_pipeline)
 target_sources(
 	unit_tests_qsp_pipeline
 	PRIVATE admission_policy_tests.cpp
+			admission_retention_tests.cpp
 			admitted_target_tests.cpp
 			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
