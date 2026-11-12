@@ -1,0 +1,209 @@
+#include "trial.hpp"
+#include "weiss.hpp"
+
+#include <hpx/algorithm.hpp>
+#include <hpx/execution.hpp>
+#include <hpx/execution/algorithms/bulk.hpp>
+#include <hpx/execution/algorithms/make_future.hpp>
+#include <hpx/execution/executors/task_size_chunk_size.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <numeric>
+#include <utility>
+#include <variant>
+
+namespace hpx_feature_trial {
+namespace {
+namespace ex = hpx::execution::experimental;
+using Context = graph::GraphContext<graph::ScheduledExecutor>;
+using BlockResult = std::expected<std::monostate, Failure>;
+using IndexedResult = graph::NodeResult<std::monostate, Failure>;
+constexpr auto stage = graph::StageId::completion;
+constexpr auto join_node = graph::NodeId{stage, 1081};
+
+struct State final {
+	Context context;
+	Values input;
+	Values output;
+	std::vector<graph::BlockSpec> blocks;
+	std::vector<std::expected<void, Failure>> statuses;
+	std::vector<IndexedResult> outcomes;
+};
+
+// Same arithmetic and finite checks as Weiss completion exponentials. This
+// experiment retains the shipping partition function and indexed scan; it
+// does not evaluate completion, FFTs or a complete QSP request.
+auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
+	for (auto index = block.begin; index < block.end; ++index) {
+		auto const value = std::exp(state.input[index]);
+		if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) {
+			state.statuses[index] = std::unexpected(
+					Failure{FailureKind::nonfinite, index});
+			continue;
+		}
+		state.output[index] = value;
+		state.statuses[index] = {};
+	}
+	return std::monostate{};
+}
+
+auto scoped_evaluate(State& state, std::size_t index) -> IndexedResult {
+	auto const node = graph::NodeId{stage, 825 + index};
+	auto environment = graph::implementation::FloatingEnvironmentScope{
+			state.context.environment()};
+	if (!environment.ready()) {
+		return std::unexpected(graph::IndexedFailure<Failure>{
+				node, *environment.failure()});
+	}
+	try {
+		auto body = evaluate(state, state.blocks[index]);
+		auto const restored = environment.restore();
+		if (!body) {
+			return std::unexpected(
+					graph::IndexedFailure<Failure>{node, body.error()});
+		}
+		if (!restored) {
+			return std::unexpected(graph::IndexedFailure<Failure>{
+					node, graph::implementation::restore_failure(environment)});
+		}
+		return std::monostate{};
+	} catch (...) {
+		auto failure = graph::implementation::classify_current_exception();
+		if (!environment.restore()) {
+			failure = graph::implementation::restore_failure(environment);
+		}
+		return std::unexpected(graph::IndexedFailure<Failure>{node, failure});
+	}
+}
+
+auto fold(State& state) -> Result {
+	for (auto const& outcome : state.outcomes) {
+		if (!outcome) {
+			if (auto const* body = outcome.error().body_error()) {
+				return std::unexpected(*body);
+			}
+			return std::unexpected(Failure{
+					FailureKind::infrastructure, outcome.error().node.index});
+		}
+	}
+	for (auto const& status : state.statuses) {
+		if (!status) {
+			return std::unexpected(status.error());
+		}
+	}
+	return std::move(state.output);
+}
+
+// Neither error nor stopped can reach HPX make_future. In particular, the
+// pinned make_future receiver terminates on set_stopped. Stopped is a private
+// experiment outcome, not a new public QSP cancellation contract.
+template <typename Sender>
+auto normalized_future(Sender&& sender) -> hpx::future<Result> {
+	auto normalized = ex::upon_stopped(
+			ex::upon_error(std::forward<Sender>(sender), [](auto&&) noexcept -> Result {
+				return std::unexpected(Failure{FailureKind::infrastructure, 0});
+			}),
+			[]() noexcept -> Result {
+				return std::unexpected(Failure{FailureKind::stopped, 0});
+			});
+	return ex::make_future(std::move(normalized));
+}
+
+template <Mode mode>
+auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result {
+	auto context = graph::make_graph_context(executor, graph::GraphDescriptor{});
+	if (!context) {
+		return std::unexpected(Failure{FailureKind::infrastructure, 0});
+	}
+	auto const count = input.size();
+	auto state = std::make_shared<State>(State{
+			.context = *context,
+			.input = std::move(input),
+			.output = Values(count),
+			.blocks = qsp_tools::weiss::details::pointwise_blocks(count),
+			.statuses = std::vector<std::expected<void, Failure>>(count),
+			.outcomes = {}});
+	state->outcomes.resize(state->blocks.size());
+	auto result = [&]() -> Result {
+		if constexpr (mode == Mode::individual) {
+			auto future = graph::submit_block_specs(
+					*context, stage, 825, graph::SemanticNode::weiss_pointwise,
+					join_node, graph::SemanticNode::weiss_pointwise_join,
+					graph::BlockSpec{0, count}, state->blocks,
+					[](graph::BlockSpec) { return std::size_t{}; },
+					[state](graph::BlockSpec block) { return evaluate(*state, block); });
+			auto joined = future.get();
+			if (!joined) {
+				return std::unexpected(Failure{
+						FailureKind::infrastructure, joined.error().node.index});
+			}
+			return fold(*state);
+		} else {
+			auto activity = context->begin_activity();
+			auto indices = std::vector<std::size_t>(state->blocks.size());
+			std::iota(indices.begin(), indices.end(), std::size_t{});
+			auto body = [state](std::size_t index) {
+				state->outcomes[index] = scoped_evaluate(*state, index);
+			};
+			if constexpr (mode == Mode::bulk) {
+				// Value-returning bulk retains the existing indexed join. The void
+				// aggregate fast path is a different experiment and is not measured.
+				auto futures = executor.bulk_async_execute(
+						[state](std::size_t index) {
+							return scoped_evaluate(*state, index);
+						}, indices);
+				auto tasks = std::vector<graph::IndexedNodeTask<std::monostate, Failure>>{};
+				tasks.reserve(futures.size());
+				for (auto index = std::size_t{}; index < futures.size(); ++index) {
+					tasks.emplace_back(graph::NodeId{stage, 825 + index},
+					                   std::move(futures[index]));
+				}
+				auto joined = graph::join_indexed(*context, join_node,
+						graph::SemanticNode::weiss_pointwise_join, std::move(tasks)).get();
+				if (!joined) {
+					return std::unexpected(Failure{
+							FailureKind::infrastructure, joined.error().node.index});
+				}
+			} else if constexpr (mode == Mode::chunk_default) {
+				hpx::for_each(hpx::execution::par(hpx::execution::task).on(executor),
+				              indices.begin(), indices.end(), body).get();
+			} else if constexpr (mode == Mode::chunk_sized) {
+				auto const parameter = ex::task_size_chunk_size{
+						hpx::chrono::steady_duration{std::chrono::nanoseconds{2500}}, 8};
+				hpx::for_each(hpx::execution::par(hpx::execution::task)
+				                  .on(executor).with(parameter),
+				              indices.begin(), indices.end(), hpx::medium_task(body)).get();
+			} else {
+				auto sender = ex::then(
+						ex::bulk(ex::schedule(executor.sched()), indices.size(), body),
+						[state] { return fold(*state); });
+				return normalized_future(std::move(sender)).get();
+			}
+			return fold(*state);
+		}
+	}();
+	// This synchronous supplementary boundary keeps owners until completion;
+	// it makes no claim that bulk launch failure is integrated with the public
+	// asynchronous root's publication protocol.
+	context->when_idle().get();
+	state.reset();
+	context->finish(join_node, result ? graph::GraphEventOutcome::success
+	                                : graph::GraphEventOutcome::body_failure);
+	return result;
+}
+}  // namespace
+
+auto run(Mode mode, graph::ScheduledExecutor const& executor, Values input)
+		-> Result {
+	switch (mode) {
+		case Mode::individual: return run_impl<Mode::individual>(executor, std::move(input));
+		case Mode::bulk: return run_impl<Mode::bulk>(executor, std::move(input));
+		case Mode::chunk_default: return run_impl<Mode::chunk_default>(executor, std::move(input));
+		case Mode::chunk_sized: return run_impl<Mode::chunk_sized>(executor, std::move(input));
+		case Mode::sender: return run_impl<Mode::sender>(executor, std::move(input));
+	}
+	return std::unexpected(Failure{FailureKind::infrastructure, 0});
+}
+}  // namespace hpx_feature_trial
