@@ -23,6 +23,7 @@
 #include "nlft.hpp"
 
 #include "detail/graph_execution.hpp"
+#include "detail/graph_publication.hpp"
 #include "detail/nlft_plan.hpp"
 #include "detail/nlft_structured_convolution.hpp"
 #include "detail/nlft_workspace.hpp"
@@ -2038,13 +2039,13 @@ template <typename Result>
 struct PendingRootSeal final {
 	hpx::future<Result> public_result;
 	std::shared_ptr<RootSealState<Result>> state;
-	graph::implementation::GraphActivityCounter::Lease construction;
+	std::shared_ptr<graph::publication::ConstructionGuard> construction;
 
 	auto record_failure(graph::NodeId root,
 	                    Error error,
 	                    graph::GraphEventOutcome outcome) -> void {
-		[[maybe_unused]] auto construction_completion = std::move(construction);
 		state->record(root, outcome, Result{std::unexpected(error)});
+		construction->complete();
 	}
 };
 
@@ -2056,7 +2057,8 @@ template <typename Result,
 		graph::NodeId fallback_root) -> PendingRootSeal<Result> {
 	static_assert(std::same_as<typename Result::error_type, Error>);
 	auto state = std::make_shared<RootSealState<Result>>();
-	auto construction = context.begin_activity();
+	auto construction = std::make_shared<graph::publication::ConstructionGuard>(
+			context.begin_activity());
 	auto idle = context.when_idle();
 	try {
 		auto public_result = hpx::dataflow(
@@ -2092,7 +2094,7 @@ template <typename Result,
 		                               .state = std::move(state),
 		                               .construction = std::move(construction)};
 	} catch (...) {
-		construction.complete();
+		construction->complete();
 		context.finish(fallback_root,
 		               graph::GraphEventOutcome::infrastructure_failure);
 		throw;
@@ -2117,16 +2119,15 @@ auto bind_graph_root(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::IndexedNodeTask<Value, Error> root,
 		std::shared_ptr<RootSealState<std::expected<Value, Error>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction,
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction,
 		Registration registration = {}) -> void {
 	using Result = std::expected<Value, Error>;
 	auto const root_node = root.node;
 	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
 	auto sink = registration(
 			context.executor(),
-			[weak_state, root_node, construction = std::move(construction)](
+			[weak_state, root_node, construction](
 					graph::NodeTask<Value, Error> completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
 				auto outcome = graph::GraphEventOutcome::success;
 				auto result = [&]() -> Result {
 					try {
@@ -2155,6 +2156,7 @@ auto bind_graph_root(
 				if (auto shared = weak_state.lock(); shared != nullptr) {
 					shared->record(root_node, outcome, std::move(result));
 				}
+				construction->complete();
 			},
 			std::move(root.task));
 	static_cast<void>(sink);
@@ -2168,16 +2170,15 @@ auto bind_graph_root(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::IndexedNodeTask<ResidentValue<Scalar, Value>, Error> root,
 		std::shared_ptr<RootSealState<std::expected<Value, Error>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction) -> void {
 	using Result = std::expected<Value, Error>;
 	auto const root_node = root.node;
 	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
 	auto sink = hpx::dataflow(
 			context.executor(),
-			[weak_state, root_node, construction = std::move(construction)](
+			[weak_state, root_node, construction](
 					graph::NodeTask<ResidentValue<Scalar, Value>, Error>
 							completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
 				auto outcome = graph::GraphEventOutcome::success;
 				auto result = [&]() -> Result {
 					try {
@@ -2202,6 +2203,7 @@ auto bind_graph_root(
 				if (auto shared = weak_state.lock(); shared != nullptr) {
 					shared->record(root_node, outcome, std::move(result));
 				}
+				construction->complete();
 			},
 			std::move(root.task));
 	static_cast<void>(sink);
@@ -2215,17 +2217,16 @@ auto bind_inverse_root(
 		graph::IndexedNodeTask<ResidentInverseAuxiliary<Scalar>, Error> root,
 		std::shared_ptr<std::vector<Scalar>> gamma,
 		std::shared_ptr<RootSealState<InverseResult<Scalar>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction) -> void {
 	using Result = InverseResult<Scalar>;
 	auto const root_node = root.node;
 	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
 	auto sink = hpx::dataflow(
 			context.executor(),
 			[weak_state, root_node, gamma = std::move(gamma),
-			 construction = std::move(construction)](
+			 construction](
 					graph::NodeTask<ResidentInverseAuxiliary<Scalar>, Error>
 							completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
 				auto outcome = graph::GraphEventOutcome::success;
 				auto result = [&]() -> Result {
 					try {
@@ -2261,6 +2262,7 @@ auto bind_inverse_root(
 				if (auto shared = weak_state.lock(); shared != nullptr) {
 					shared->record(root_node, outcome, std::move(result));
 				}
+				construction->complete();
 			},
 			std::move(root.task));
 	static_cast<void>(sink);
@@ -2283,7 +2285,7 @@ template <typename Value,
 		seal.state->record(root_node,
 		                   graph::GraphEventOutcome::infrastructure_failure,
 		                   Result{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.construction->complete();
 	}
 	return std::move(seal.public_result);
 }
@@ -2306,7 +2308,7 @@ template <NlftFftScalar Scalar,
 		seal.state->record(root_node,
 		                   graph::GraphEventOutcome::infrastructure_failure,
 		                   Result{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.construction->complete();
 	}
 	return std::move(seal.public_result);
 }
@@ -2328,7 +2330,7 @@ template <NlftFftScalar Scalar,
 		seal.state->record(
 				root_node, graph::GraphEventOutcome::infrastructure_failure,
 				InverseResult<Scalar>{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.construction->complete();
 	}
 	return std::move(seal.public_result);
 }

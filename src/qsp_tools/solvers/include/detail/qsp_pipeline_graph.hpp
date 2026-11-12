@@ -1,6 +1,7 @@
 #pragma once
 
 #include "qsp_pipeline_nodes.hpp"
+#include "detail/graph_publication.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
@@ -187,25 +188,7 @@ struct PipelineRootState final {
 	hpx::promise<Result> promise;
 };
 
-class PipelineConstructionGuard final {
- public:
-	explicit PipelineConstructionGuard(
-			graph::implementation::GraphActivityCounter::Lease lease) noexcept
-			: lease_{std::move(lease)} {}
-	PipelineConstructionGuard(PipelineConstructionGuard const&) = delete;
-	auto operator=(PipelineConstructionGuard const&)
-			-> PipelineConstructionGuard& = delete;
-
-	auto complete() noexcept -> void {
-		if (!completed_.exchange(true, std::memory_order_acq_rel)) {
-			lease_.complete();
-		}
-	}
-
- private:
-	graph::implementation::GraphActivityCounter::Lease lease_;
-	std::atomic_bool completed_{};
-};
+using PipelineConstructionGuard = graph::publication::ConstructionGuard;
 
 template <PipelineReal Real,
           graph::GraphExecutor Executor,
