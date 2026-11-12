@@ -2,6 +2,12 @@ add_executable(unit_tests_qsp_pipeline)
 target_sources(
 	unit_tests_qsp_pipeline
 	PRIVATE admission_policy_tests.cpp
+			admission_phase_qualification_tests.cpp
+			admission_phase_qualification_runtime_tests.cpp
+			admission_control_qualification_tests.cpp
+			admission_control_qualification_runtime_tests.cpp
+			admission_qualification_summary.hpp
+			admission_qualification_test_support.hpp
 			admission_retention_tests.cpp
 			admission_sharing_tests.cpp
 			admission_threshold_tests.cpp
@@ -18,6 +24,11 @@ target_sources(
 			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
+			reuse_phase_margin_tests.cpp
+			reuse_phase_margin_runtime_tests.cpp
+			reuse_control_margin_tests.cpp
+			reuse_control_margin_runtime_tests.cpp
+			reuse_margin_test_support.hpp
 			reuse_policy_tests.cpp
 			reuse_preparation_tests.cpp
 			reuse_retention_tests.cpp
