@@ -610,7 +610,12 @@ template <graph::GraphExecutor Executor,
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
-			norm_policy);
+			norm_policy,
+			[state](auto const&, Real gap) noexcept {
+				if (state->retention.evidence) {
+					state->retention.evidence->admitted_gap_lower_bound = gap;
+				}
+			});
 	auto mapped = graph::map_indexed_error(
 			context, std::move(submitted), [state](weiss::Error cause) {
 				auto failure = map_weiss_failure<Real>(cause);

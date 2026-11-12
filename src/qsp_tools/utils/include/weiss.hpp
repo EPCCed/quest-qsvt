@@ -1396,9 +1396,15 @@ template <graph::GraphExecutor Executor,
 	return {attach_node, std::move(attached)};
 }
 
-template <complex_number Scalar>
+struct IgnoreCompletionAdmission final {
+	template <typename Enclosure, typename Real>
+	constexpr auto operator()(Enclosure const&, Real) const noexcept -> void {}
+};
+
+template <complex_number Scalar, typename AdmissionSink = IgnoreCompletionAdmission>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto check_completion_gap(completion_state_pointer<Scalar> state)
+[[nodiscard]] auto check_completion_gap(completion_state_pointer<Scalar> state,
+                                       AdmissionSink const& admission_sink = {})
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	auto const& enclosure = *state->enclosure;
@@ -1422,6 +1428,8 @@ template <complex_number Scalar>
 		return std::unexpected(Error::InsufficientContractivityMargin);
 	}
 
+	// Admission is complete before any factorization resource is admitted.
+	std::invoke(admission_sink, enclosure, state->gap);
 	state->exact_constant =
 			!state->first_nonzero ||
 			(*state->first_nonzero == 0 && *state->last_nonzero == 0);
@@ -2140,7 +2148,8 @@ template <graph::GraphExecutor Executor,
 
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          complex_number Scalar>
+          complex_number Scalar,
+          typename AdmissionSink = IgnoreCompletionAdmission>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 [[nodiscard]] auto submit_complete(
 		graph::GraphContext<Executor, Observer> const& context,
@@ -2148,7 +2157,8 @@ template <graph::GraphExecutor Executor,
 		polynomial::Laurent<Scalar> poly_b,
 		real_t<Scalar> tol,
 		Options config,
-		NormOptions norm_policy)
+		NormOptions norm_policy,
+		AdmissionSink admission_sink = {})
 		-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error> {
 	if (root_node.index > std::numeric_limits<std::size_t>::max() -
 	                          completion_exact_constant_offset) {
@@ -2180,8 +2190,10 @@ template <graph::GraphExecutor Executor,
 	                                    .index = root_node.index + 3};
 	auto gap = graph::dataflow_leaf(
 			context, gap_node, graph::SemanticNode::weiss_certify, 0,
-			std::move(norm_task), [](completion_state_pointer<Scalar>&& ready) {
-				return check_completion_gap(std::move(ready));
+			std::move(norm_task),
+			[admission_sink = std::move(admission_sink)](
+					completion_state_pointer<Scalar>&& ready) {
+				return check_completion_gap(std::move(ready), admission_sink);
 			});
 	auto gap_task =
 			graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>{
