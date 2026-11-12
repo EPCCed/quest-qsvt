@@ -53,6 +53,7 @@ target_sources(
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
 				 include/detail/graph_execution.hpp
+				 include/detail/graph_publication.hpp
 				 include/detail/nlft_graph.hpp
 				 include/detail/nlft_plan.hpp
 				 include/detail/nlft_structured_convolution.hpp
