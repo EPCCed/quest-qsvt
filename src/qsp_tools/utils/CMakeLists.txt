@@ -44,6 +44,7 @@ target_sources(
 				 include/golden_search.hpp
 				 include/remez.hpp
 				 include/qsp_approximation.hpp
+				 include/qsp_approximation_search.hpp
 				 include/critical_points.hpp
 				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
@@ -53,6 +54,7 @@ target_sources(
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
 				 include/detail/graph_execution.hpp
+				 include/detail/remez_resources.hpp
 				 include/detail/nlft_graph.hpp
 				 include/detail/nlft_plan.hpp
 				 include/detail/nlft_structured_convolution.hpp

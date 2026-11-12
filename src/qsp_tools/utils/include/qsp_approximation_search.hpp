@@ -1,0 +1,232 @@
+#pragma once
+
+#include "detail/remez_resources.hpp"
+#include "qsp_approximation.hpp"
+
+namespace qsp_tools::approximation {
+
+/** Accuracy of the stored polynomial against output_scale * target. */
+enum class FittingNorm : std::uint8_t { scaled_absolute_maximum };
+
+/** Evidence required to accept a tolerance-driven approximation. */
+enum class AcceptanceEvidence : std::uint8_t { uniform_bound };
+
+/** Fitting set and normalization are those of the construction request. */
+template <critical_point::interval_real Real>
+struct AcceptanceCriterion final {
+	Real tolerance{Real{1e-10}};
+	AcceptanceEvidence evidence{AcceptanceEvidence::uniform_bound};
+	FittingNorm norm{FittingNorm::scaled_absolute_maximum};
+};
+
+/** Independent degree, prepaid logical-work and modeled live-payload caps. */
+struct SearchLimits final {
+	int max_degree{128};
+	std::size_t max_work{std::size_t{1} << 50U};
+	std::size_t max_resident_bytes{std::size_t{1} << 30U};
+};
+
+/** Deterministic progression from construction.degree in degree_step steps. */
+template <critical_point::interval_real Real>
+struct ToleranceOptions final {
+	FixedDegreeOptions<Real> construction;
+	AcceptanceCriterion<Real> criterion;
+	SearchLimits limits;
+	int degree_step{1};
+};
+
+/** Validated fitting problem and an independent accuracy stopping criterion. */
+template <critical_point::interval_real Real>
+class ToleranceRequest final {
+ public:
+	[[nodiscard]] static auto create(ToleranceOptions<Real> options)
+			-> std::expected<ToleranceRequest, Failure> {
+		if (!std::isfinite(options.criterion.tolerance) ||
+		    options.criterion.tolerance < Real{} || options.degree_step <= 0 ||
+		    options.limits.max_degree < 0 ||
+		    options.limits.max_degree == std::numeric_limits<int>::max() ||
+		    options.criterion.evidence != AcceptanceEvidence::uniform_bound ||
+		    options.criterion.norm != FittingNorm::scaled_absolute_maximum) {
+			return std::unexpected(Failure{.code = FailureCode::invalid_request});
+		}
+		auto fixed =
+				FixedDegreeRequest<Real>::create(std::move(options.construction));
+		if (!fixed) {
+			return std::unexpected(fixed.error());
+		}
+		return ToleranceRequest{std::move(*fixed), options.criterion,
+		                        options.limits, options.degree_step};
+	}
+	[[nodiscard]] auto construction() const noexcept
+			-> FixedDegreeRequest<Real> const& {
+		return construction_;
+	}
+	[[nodiscard]] auto criterion() const noexcept
+			-> AcceptanceCriterion<Real> const& {
+		return criterion_;
+	}
+	[[nodiscard]] auto limits() const noexcept -> SearchLimits const& {
+		return limits_;
+	}
+	[[nodiscard]] auto degree_step() const noexcept -> int {
+		return degree_step_;
+	}
+
+ private:
+	ToleranceRequest(FixedDegreeRequest<Real> construction,
+	                 AcceptanceCriterion<Real> criterion,
+	                 SearchLimits limits,
+	                 int degree_step)
+			: construction_{std::move(construction)},
+				criterion_{criterion},
+				limits_{limits},
+				degree_step_{degree_step} {}
+	FixedDegreeRequest<Real> construction_;
+	AcceptanceCriterion<Real> criterion_;
+	SearchLimits limits_;
+	int degree_step_{};
+};
+
+/** A search succeeds only when result is present and failure is absent. */
+template <critical_point::interval_real Real>
+struct ToleranceResult final {
+	std::optional<ChebyshevApproximation<Real>> result;
+	std::optional<Failure> failure;
+	AcceptanceCriterion<Real> criterion;
+	std::size_t attempts{};
+	/** Prepaid conservative work; not the incomplete RemezWork measurement. */
+	std::size_t charged_work{};
+	/** Maximum admitted live payload estimate, not measured bytes or RSS. */
+	std::size_t planned_peak_bytes{};
+};
+
+/** @cond INTERNAL */
+namespace detail {
+[[nodiscard]] inline auto search_resource_failure(Resource resource,
+                                                  std::size_t requested,
+                                                  std::size_t available)
+		-> Failure {
+	auto failure =
+			Failure{.code = FailureCode::resource_limit,
+			        .exhausted = ResourceExhaustion{resource, requested, available}};
+	if (resource == Resource::modeled_bytes) {
+		failure.requested_bytes = requested;
+		failure.available_bytes = available;
+	}
+	return failure;
+}
+}  // namespace detail
+/** @endcond */
+
+/**
+ * Return the first visited degree whose established fitting bound meets the
+ * criterion, without promising a smallest possible degree. Each attempt is
+ * admitted before allocating its request/output or invoking Remez.
+ *
+ * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
+ * and collection visits, with dimension-cubed QR, dimension-squared backsolve
+ * and size-squared ordering tariffs. Payload includes explicit numerical and
+ * record storage, owner descriptors and old/new element overlap during growth.
+ * Unused capacity, allocator/control-block bytes, runtime/callback internals
+ * and additional opaque backend scratch are excluded. Neither limit bounds RSS
+ * or elapsed time. The concrete audited adapter is required; arbitrary one-shot
+ * FixedDegreeConstructor implementations have no such resource contract.
+ */
+template <typename Executor,
+          critical_point::interval_real Real,
+          typename Function>
+	requires hpx::traits::is_two_way_executor_v<Executor> &&
+	         remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
+[[nodiscard]] auto approximate_tolerance(Executor executor,
+                                         CertifiedRemez<Real> const& method,
+                                         Function&& function,
+                                         ToleranceRequest<Real> const& request)
+		-> ToleranceResult<Real> {
+	auto outcome = ToleranceResult<Real>{.criterion = request.criterion()};
+	auto fail = [&](Failure failure) {
+		outcome.failure = std::move(failure);
+		return std::move(outcome);
+	};
+	auto const& original = request.construction();
+	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
+	auto const step = static_cast<std::size_t>(request.degree_step());
+	auto degree = static_cast<std::size_t>(original.degree());
+	if (method.config.verbose()) {
+		return fail(Failure{.code = FailureCode::unsupported_request});
+	}
+	for (;;) {
+		if (degree > maximum) {
+			return fail(
+					detail::search_resource_failure(Resource::degree, degree, maximum));
+		}
+		auto plan = remez::detail::plan_remez_resources<Real>(
+				static_cast<int>(degree), method.config);
+		if (!plan) {
+			return fail(
+					Failure{.code = plan.error() == remez::RemezFailure::ResourceOverflow
+					                    ? FailureCode::resource_overflow
+					                    : FailureCode::construction_failure,
+					        .remez_cause = plan.error()});
+		}
+		using Size = remez::detail::ResourceSize;
+		auto const fitting = Size{original.fitting_set().size()} *
+		                     sizeof(critical_point::interval_t<Real>);
+		auto const result_bytes = Size{sizeof(detail::Storage<Real>)} + fitting +
+		                          (Size{degree} + 1U) * sizeof(Real);
+		// The temporary degree-specific request and stored request coexist.
+		auto const peak = Size{plan->producer_peak_payload_bytes} + result_bytes +
+		                  fitting + sizeof(FixedDegreeRequest<Real>);
+		// Validation of the final coefficients and criterion is also prepaid.
+		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
+		                  Size{2} * (Size{degree} + 1U) + 1U;
+		if (!result_bytes.value || !peak.value || !work.value) {
+			return fail(Failure{.code = FailureCode::resource_overflow});
+		}
+		if (*result_bytes.value > original.options().max_result_bytes) {
+			return fail(detail::search_resource_failure(
+					Resource::modeled_bytes, *result_bytes.value,
+					original.options().max_result_bytes));
+		}
+		if (*work.value > request.limits().max_work) {
+			return fail(detail::search_resource_failure(
+					Resource::logical_work, *work.value, request.limits().max_work));
+		}
+		if (*peak.value > request.limits().max_resident_bytes) {
+			return fail(
+					detail::search_resource_failure(Resource::modeled_bytes, *peak.value,
+					                                request.limits().max_resident_bytes));
+		}
+		outcome.charged_work = *work.value;
+		outcome.planned_peak_bytes =
+				std::max(outcome.planned_peak_bytes, *peak.value);
+		try {
+			auto options = original.options();
+			options.degree = static_cast<int>(degree);
+			auto fixed = FixedDegreeRequest<Real>::create(std::move(options));
+			if (!fixed) {
+				return fail(fixed.error());
+			}
+			++outcome.attempts;
+			auto candidate = approximate(executor, method, function, *fixed);
+			if (!candidate) {
+				return fail(std::move(candidate.error()));
+			}
+			auto const& bound = candidate->error().uniform_upper_bound;
+			if (bound && bound->value <= request.criterion().tolerance) {
+				outcome.result = std::move(*candidate);
+				return outcome;
+			}
+		} catch (std::bad_alloc const&) {
+			return fail(Failure{.code = FailureCode::allocation_failure});
+		} catch (std::length_error const&) {
+			return fail(Failure{.code = FailureCode::allocation_failure});
+		}
+		auto next = remez::detail::checked_size_sum(degree, step);
+		if (!next) {
+			return fail(Failure{.code = FailureCode::resource_overflow});
+		}
+		degree = *next;
+	}
+}
+
+}  // namespace qsp_tools::approximation

@@ -22,6 +22,16 @@ enum class FailureCode : std::uint8_t {
 	invalid_output
 };
 
+/** Units of an exhausted approximation resource. */
+enum class Resource : std::uint8_t { degree, logical_work, modeled_bytes };
+
+/** Requested and available quantities have the units named by resource. */
+struct ResourceExhaustion final {
+	Resource resource{};
+	std::size_t requested{};
+	std::size_t available{};
+};
+
 /** Compact failure information; no unfinished iterate is a certificate. */
 struct Failure final {
 	FailureCode code{};
@@ -29,6 +39,7 @@ struct Failure final {
 	std::optional<remez::RemezTermination> termination;
 	std::optional<std::size_t> requested_bytes;
 	std::optional<std::size_t> available_bytes;
+	std::optional<ResourceExhaustion> exhausted;
 };
 
 /** Domain of the real Chebyshev transformation, in the standard variable. */

@@ -5,8 +5,9 @@
 
 using namespace qsp_tools;
 
-TEST_CASE("Tolerance search advances past a converged but inaccurate fixed degree",
-          "[unit][remez][tolerance_search]") {
+TEST_CASE(
+		"Tolerance search advances past a converged but inaccurate fixed degree",
+		"[unit][remez][tolerance_search]") {
 	auto function = []<typename Scalar>(Scalar const& x) -> Scalar {
 		return x / Scalar{4};
 	};
@@ -14,7 +15,8 @@ TEST_CASE("Tolerance search advances past a converged but inaccurate fixed degre
 	REQUIRE(fixed);
 	auto executor = hpx::execution::sequenced_executor{};
 	auto method = approximation::CertifiedRemez<double>{};
-	auto constant = approximation::approximate(executor, method, function, *fixed);
+	auto constant =
+			approximation::approximate(executor, method, function, *fixed);
 	REQUIRE(constant);
 	REQUIRE(constant->error().uniform_upper_bound);
 	CHECK(constant->error().uniform_upper_bound->value > 0.2);
@@ -22,7 +24,8 @@ TEST_CASE("Tolerance search advances past a converged but inaccurate fixed degre
 	auto request = approximation::ToleranceRequest<double>::create(
 			{.construction = fixed->options(),
 			 .criterion = {.tolerance = 1e-10,
-			               .evidence = approximation::AcceptanceEvidence::uniform_bound},
+			               .evidence =
+			                   approximation::AcceptanceEvidence::uniform_bound},
 			 .limits = {.max_degree = 2}});
 	REQUIRE(request);
 	auto result = approximation::approximate_tolerance(executor, method, function,
