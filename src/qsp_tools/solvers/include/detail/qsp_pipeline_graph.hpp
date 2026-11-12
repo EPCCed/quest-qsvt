@@ -1,7 +1,8 @@
 #pragma once
 
-#include "qsp_pipeline_nodes.hpp"
 #include "detail/graph_publication.hpp"
+#include "detail/remez_resources.hpp"
+#include "qsp_pipeline_nodes.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
@@ -665,7 +666,16 @@ struct PipelineReportFactory final {
 template <typename Request>
 struct FunctionApproximationState final {
 	Request request;
-	remez::RemezReport<typename Request::real_type> report;
+	std::shared_ptr<PipelineSourceEvidence<typename Request::real_type> const>
+			source;
+	PipelineRetentionState<typename Request::real_type> retention;
+
+	[[nodiscard]] auto report() const noexcept
+			-> remez::RemezReport<typename Request::real_type> const& {
+		return std::get<FunctionSourceEvidence<typename Request::real_type>>(
+							 *source)
+		    .approximation;
+	}
 };
 
 template <typename Request>
@@ -1342,7 +1352,7 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 					if (!result) {
 						return {};
 					}
-					auto const& work = result->report.work();
+					auto const& work = result->report().work();
 					auto total =
 							checked_add(work.linear_solves(), work.point_evaluations());
 					total = total ? checked_add(*total, work.interval_evaluations())
@@ -1351,26 +1361,63 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 					                                        .has_logical_work = true}
 					             : graph::GraphEventMetrics{};
 				},
-				[](Request&& owned)
+				[publication = std::move(publication)](Request&& owned)
 						-> std::expected<FunctionApproximationState<Request>,
 						                 PipelineStageFailure<Real>> {
+					// The legacy default retained every upstream artifact. Explicit
+					// source retention selects the caller's finite retention policy.
+					auto policy = owned.options().retention;
+					if (!policy.source) {
+						policy = {.source = true,
+						          .normalized_target = true,
+						          .completion = true,
+						          .max_bytes = std::numeric_limits<std::size_t>::max()};
+					}
+					// Includes coefficient, alternation, root-isolation and provenance
+					// payloads. The reservation adds its owner and evidence envelope;
+					// this retention charge is not a bound on producer scratch or RSS.
+					auto plan = remez::detail::plan_remez_resources<Real>(
+							owned.degree(), owned.remez_config());
+					if (!plan) {
+						return std::unexpected(stage_failure<Real>(
+								PipelineFailureCode::approximation_failure,
+								PipelineApproximationFailure<Real>{.cause = plan.error()}));
+					}
+					auto reserved =
+							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
+									PipelineRetentionState<Real>{.policy = policy,
+									                             .publication = publication},
+									true, plan->report_payload_bytes);
+					if (!reserved) {
+						return std::unexpected(std::move(reserved.error()));
+					}
 					auto report = remez::detail::run_remez(
 							owned.function(), owned.degree(), owned.domain_map(),
 							owned.remez_config());
 					if (!report) {
 						return std::unexpected(stage_failure<Real>(
 								PipelineFailureCode::approximation_failure,
-								PipelineApproximationFailure<Real>{.cause = report.error(),
-								                                   .report = std::nullopt}));
+								PipelineApproximationFailure<Real>{.cause = report.error()},
+								reserved->state.evidence));
 					}
-					if (report->termination() != remez::RemezTermination::Certified) {
+					auto source = reserved->commit(
+							PipelineSourceEvidence<Real>{FunctionSourceEvidence<Real>{
+									.approximation = std::move(*report)}});
+					reserved->state.evidence->source = source;
+					auto const& approximation =
+							std::get<FunctionSourceEvidence<Real>>(*source).approximation;
+					if (approximation.termination() !=
+					    remez::RemezTermination::Certified) {
 						return std::unexpected(stage_failure<Real>(
 								PipelineFailureCode::approximation_failure,
 								PipelineApproximationFailure<Real>{
-										.cause = std::nullopt, .report = std::move(*report)}));
+										.report = {source, std::addressof(approximation)}},
+								reserved->state.evidence));
 					}
 					return FunctionApproximationState<Request>{
-							.request = std::move(owned), .report = std::move(*report)};
+							.request = std::move(owned),
+							.source = std::move(source),
+							.retention = std::move(reserved->state)};
 				});
 		auto const materialization_node =
 				graph::NodeId{.stage = graph::StageId::materialization, .index = 0};
@@ -1380,44 +1427,25 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				graph::IndexedNodeTask<FunctionApproximationState<Request>,
 				                       PipelineStageFailure<Real>>{
 						approximation_node, std::move(approximation)},
-				[publication = std::move(publication)](
-						FunctionApproximationState<Request>&& state)
+				[](FunctionApproximationState<Request>&& state)
 						-> std::expected<FunctionMaterializationState<Real>,
 						                 PipelineStageFailure<Real>> {
 					auto const count = static_cast<std::size_t>(
-							state.report.polynomial().coefficients().size());
+							state.report().polynomial().coefficients().size());
 					if (count > state.request.options().preparation.max_coefficients) {
 						return std::unexpected(resource_failure<Real>(
 								PipelineInfrastructureFailureKind::coefficient_limit, count,
-								state.request.options().preparation.max_coefficients));
+								state.request.options().preparation.max_coefficients,
+								state.retention.evidence));
 					}
-					// Transitional function-report ownership: the function factory
-					// rejects explicit bounded retention until approximation histories
-					// have a pre-producer storage bound.
-					auto legacy = PipelineRetentionState<Real>{
-							.policy = {.source = true,
-							           .normalized_target = true,
-							           .completion = true,
-							           .max_bytes = std::numeric_limits<std::size_t>::max()},
-							.publication = publication};
-					auto reserved =
-							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
-									std::move(legacy), true, std::size_t{});
-					if (!reserved) {
-						return std::unexpected(std::move(reserved.error()));
-					}
-					auto coefficients = state.report.polynomial().coefficients().eval();
+					auto coefficients = state.report().polynomial().coefficients().eval();
 					auto polynomial =
 							polynomial::Chebyshev<Real>{std::move(coefficients), 0};
-					auto source = reserved->commit(
-							PipelineSourceEvidence<Real>{FunctionSourceEvidence<Real>{
-									.approximation = std::move(state.report)}});
-					reserved->state.evidence->source = source;
 					return FunctionMaterializationState<Real>{
 							.polynomial = std::move(polynomial),
-							.source = std::move(source),
+							.source = std::move(state.source),
 							.options = state.request.options(),
-							.retention = std::move(reserved->state)};
+							.retention = std::move(state.retention)};
 				});
 		auto const preparation_node =
 				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
