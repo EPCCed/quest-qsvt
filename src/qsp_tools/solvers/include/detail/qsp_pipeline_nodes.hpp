@@ -276,6 +276,33 @@ struct PipelineAdmittedTargetFactory final {
 					target.projection_upper_bound_;
 			retention.evidence->admitted_gap_lower_bound = target.gap_;
 		}
+		// Reuse performs only this dense execution copy: N stored coefficients,
+		// their complex payload bytes and N copy operations. Optional retained owners
+		// were admitted separately above; the ordinary conversion envelope does
+		// not apply because neither conversion nor normalization is repeated.
+		auto const count = static_cast<std::size_t>(target.polynomial().size());
+		auto const& limits = options.preparation;
+		if (count > limits.max_coefficients) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::coefficient_limit, count,
+					limits.max_coefficients, retention.evidence));
+		}
+		auto const bytes = checked_multiply(count, sizeof(std::complex<Real>));
+		if (!bytes) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::index_overflow, 0, 0,
+					retention.evidence));
+		}
+		if (*bytes > limits.max_workspace_bytes) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::workspace_limit, *bytes,
+					limits.max_workspace_bytes, retention.evidence));
+		}
+		if (count > limits.max_work) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::work_limit, count,
+					limits.max_work, retention.evidence));
+		}
 		return PreparedPipelineTarget<Real>{
 				.source = target.source_,
 				.target = *target.target_,

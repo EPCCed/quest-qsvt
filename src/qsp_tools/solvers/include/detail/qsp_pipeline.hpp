@@ -157,7 +157,11 @@ using PipelineFailureCause = std::variant<PipelineRequestFailure,
                                           QSPPhaseError,
                                           PipelineInfrastructureFailure>;
 
-/** Independent preprocessing resource policy. */
+/**
+ * Independent preprocessing resource policy. Reusing an admitted target charges
+ * its dense execution copy: N coefficients, their complex payload bytes and N
+ * copy operations. Failure-retention owners have a separate byte policy.
+ */
 struct PipelinePreparationOptions final {
 	std::size_t max_coefficients{std::size_t{1} << 20U};
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
