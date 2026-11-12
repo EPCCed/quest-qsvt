@@ -7,6 +7,7 @@
 
 #include <barrier>
 #include <cfenv>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <iterator>
@@ -184,6 +185,104 @@ class FenvRecordingObserver final {
 }
 
 }  // namespace
+
+TEST_CASE("Inverse and gamma-only NLFT roundtrip support under both executors",
+          "[unit][nlft][graph][scheduled][scheduled-parity][kernel-roundtrip]") {
+	REQUIRE(hpx::get_runtime_ptr() == nullptr);
+	auto const workers = scheduled_worker_count();
+	REQUIRE((workers == 1 || workers == 2 || workers == 4));
+	auto runtime = RuntimeOwner{workers};
+	REQUIRE(runtime.started());
+	auto scheduled = hpx::run_as_hpx_thread([] {
+		auto& pool = hpx::resource::get_thread_pool("default");
+		return graph::make_scheduled_executor(pool);
+	});
+
+	// Include singleton leaves, unequal splits, and both sides of the existing
+	// serial cutoff. The original reflection data is the roundtrip oracle.
+	for (auto const count : {1U, 2U, 3U, 4U, 5U, 8U, 17U, 2048U, 2049U, 2050U}) {
+		CAPTURE(count);
+		auto const expected = input(count);
+		constexpr auto delay = -7;
+		auto const forward = nlft::forward_transform(expected, delay);
+		REQUIRE(forward.has_value());
+		auto const full_plan = nlft_detail::make_inverse_plan(
+				count, forward->a.offset(), forward->b.offset(), sizeof(Scalar));
+		REQUIRE(full_plan.has_value());
+		auto const exact_options = nlft::Options{
+				.max_work = full_plan->work(),
+				.max_resident_bytes = full_plan->requested_workspace_bytes()};
+
+		auto const check_executor = [&](auto executor, std::size_t worker_count) {
+			CAPTURE(worker_count);
+			auto const full = nlft::submit_inverse_transform(
+						executor, forward->a, forward->b, exact_options)
+					.get();
+			REQUIRE(full.has_value());
+			REQUIRE(full->reflection_coefficients.size() == expected.size());
+			REQUIRE(full->xi.allocated_range() == std::pair{0, int(count) - 1});
+			REQUIRE(full->eta.allocated_range() == std::pair{0, int(count) - 1});
+			for (auto index = std::size_t{}; index < expected.size(); ++index) {
+				CHECK(std::abs(full->reflection_coefficients[index] - expected[index]) <
+				      1e-10);
+				CHECK(std::abs(full->xi.at(static_cast<int>(index)) -
+				               forward->b.at(static_cast<int>(index) + delay)) < 1e-10);
+				CHECK(std::abs(full->eta.at(static_cast<int>(index)) -
+				               std::conj(forward->a.at(-static_cast<int>(index)))) <
+				      1e-10);
+			}
+
+			// Gamma-only execution has no standalone public root. Exercise its
+			// existing graph seam, including drainage and released workspace.
+			auto plan = nlft_detail::make_gamma_plan(
+					count, forward->a.offset(), forward->b.offset(), sizeof(Scalar));
+			REQUIRE(plan.has_value());
+			auto context = graph::make_graph_context(
+					executor,
+					graph::RootDescriptor{.domain = 0x4b4552U, .instance = count},
+					worker_count, worker_count,
+					graph::GraphOptions{.transient_workspace_capacity = 0});
+			REQUIRE(context.has_value());
+			auto submitted = nlft_graph::submit_inverse_graph(
+					*context, std::move(*plan),
+					qsp_tools::polynomial::Laurent<Scalar>{forward->a},
+					qsp_tools::polynomial::Laurent<Scalar>{forward->b}, true);
+			REQUIRE(submitted.has_value());
+			auto const gamma_only = nlft_graph::project_inverse_root(
+						*context, std::move(submitted->root),
+						std::move(submitted->reflection_coefficients))
+					.get();
+			REQUIRE(gamma_only.has_value());
+			CHECK(gamma_only->reflection_coefficients == full->reflection_coefficients);
+			auto const telemetry = submitted->workspace->telemetry();
+			CHECK(telemetry.resident_coefficients_bytes == 0);
+			CHECK(telemetry.active_coefficient_leases == 0);
+			CHECK(telemetry.active_leases == 0);
+			CHECK(telemetry.pending_requests == 0);
+			CHECK(telemetry.known_high_water_bytes <=
+			      submitted->plan.requested_workspace_bytes());
+
+			if (count == 2049U) {
+				auto work_under = exact_options;
+				--work_under.max_work;
+				auto const rejected_work = nlft::submit_inverse_transform(
+							executor, forward->a, forward->b, work_under)
+						.get();
+				REQUIRE_FALSE(rejected_work.has_value());
+				CHECK(rejected_work.error() == nlft::Error::ResourceLimit);
+				auto resident_under = exact_options;
+				--resident_under.max_resident_bytes;
+				auto const rejected_residence = nlft::submit_inverse_transform(
+							executor, forward->a, forward->b, resident_under)
+						.get();
+				REQUIRE_FALSE(rejected_residence.has_value());
+				CHECK(rejected_residence.error() == nlft::Error::ResourceLimit);
+			}
+		};
+		check_executor(hpx::execution::sequenced_executor{}, 1U);
+		check_executor(scheduled, workers);
+	}
+}
 
 TEST_CASE("Caller-owned HPX execution is deterministic and restores full fenv",
           "[unit][nlft][graph][scheduled][scheduled-parity][deadlock][fenv]") {
