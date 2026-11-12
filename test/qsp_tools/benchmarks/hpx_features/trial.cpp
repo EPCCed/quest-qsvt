@@ -8,6 +8,10 @@
 #include <hpx/execution/executors/task_size_chunk_size.hpp>
 
 #include <chrono>
+#include <cfenv>
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
 #include <cmath>
 #include <memory>
 #include <numeric>
@@ -30,12 +34,43 @@ struct State final {
 	std::vector<graph::BlockSpec> blocks;
 	std::vector<std::expected<void, Failure>> statuses;
 	std::vector<IndexedResult> outcomes;
+	std::vector<BlockObservation> observations;
 };
 
 // Same arithmetic and finite checks as Weiss completion exponentials. This
 // experiment retains the shipping partition function and indexed scan; it
 // does not evaluate completion, FFTs or a complete QSP request.
+struct FloatingObservation final {
+	int rounding;
+	int flags;
+#if defined(__SSE__)
+	unsigned int mxcsr;
+#endif
+	auto operator==(FloatingObservation const&) const -> bool = default;
+};
+auto observe_environment() noexcept -> FloatingObservation {
+	return {std::fegetround(), std::fetestexcept(FE_ALL_EXCEPT),
+#if defined(__SSE__)
+	        _mm_getcsr(),
+#endif
+	};
+}
+auto timestamp() noexcept -> std::uint64_t {
+	return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+template <bool Observe>
 auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
+	auto observation = static_cast<BlockObservation*>(nullptr);
+	if constexpr (Observe) {
+		auto const found = std::ranges::lower_bound(state.blocks, block.begin, {},
+		                                          &graph::BlockSpec::begin);
+		observation = &state.observations[static_cast<std::size_t>(found - state.blocks.begin())];
+		observation->thread_id = reinterpret_cast<std::uintptr_t>(hpx::threads::get_self_id().get());
+		observation->observed_rounding = std::fegetround();
+		observation->begin_ns = timestamp();
+	}
 	for (auto index = block.begin; index < block.end; ++index) {
 		auto const value = std::exp(state.input[index]);
 		if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) {
@@ -46,11 +81,21 @@ auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
 		state.output[index] = value;
 		state.statuses[index] = {};
 	}
+	if constexpr (Observe) observation->end_ns = timestamp();
 	return std::monostate{};
 }
 
+template <bool Observe>
 auto scoped_evaluate(State& state, std::size_t index) -> IndexedResult {
 	auto const node = graph::NodeId{stage, 825 + index};
+	auto worker = std::optional<FloatingObservation>{};
+	if constexpr (Observe) worker = observe_environment();
+	auto record_restoration = [&] {
+		if constexpr (Observe) {
+			state.observations[index].worker_environment_restored =
+					observe_environment() == *worker;
+		}
+	};
 	auto environment = graph::implementation::FloatingEnvironmentScope{
 			state.context.environment()};
 	if (!environment.ready()) {
@@ -58,8 +103,9 @@ auto scoped_evaluate(State& state, std::size_t index) -> IndexedResult {
 				node, *environment.failure()});
 	}
 	try {
-		auto body = evaluate(state, state.blocks[index]);
+		auto body = evaluate<Observe>(state, state.blocks[index]);
 		auto const restored = environment.restore();
+		record_restoration();
 		if (!body) {
 			return std::unexpected(
 					graph::IndexedFailure<Failure>{node, body.error()});
@@ -74,6 +120,7 @@ auto scoped_evaluate(State& state, std::size_t index) -> IndexedResult {
 		if (!environment.restore()) {
 			failure = graph::implementation::restore_failure(environment);
 		}
+		record_restoration();
 		return std::unexpected(graph::IndexedFailure<Failure>{node, failure});
 	}
 }
@@ -111,8 +158,9 @@ auto normalized_future(Sender&& sender) -> hpx::future<Result> {
 	return ex::make_future(std::move(normalized));
 }
 
-template <Mode mode>
-auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result {
+template <Mode mode, bool Observe = false>
+auto run_impl(graph::ScheduledExecutor const& executor, Values input,
+              std::vector<BlockObservation>* observations = nullptr) -> Result {
 	auto context = graph::make_graph_context(executor, graph::GraphDescriptor{});
 	if (!context) {
 		return std::unexpected(Failure{FailureKind::infrastructure, 0});
@@ -124,8 +172,14 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result 
 			.output = Values(count),
 			.blocks = qsp_tools::weiss::details::pointwise_blocks(count),
 			.statuses = std::vector<std::expected<void, Failure>>(count),
-			.outcomes = {}});
+			.outcomes = {},
+			.observations = {}});
 	state->outcomes.resize(state->blocks.size());
+	if constexpr (Observe) {
+		state->observations.reserve(state->blocks.size());
+		std::ranges::transform(state->blocks, std::back_inserter(state->observations),
+		                       [](auto block) { return BlockObservation{.block = block}; });
+	}
 	auto result = [&]() -> Result {
 		if constexpr (mode == Mode::individual) {
 			auto future = graph::submit_block_specs(
@@ -133,7 +187,7 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result 
 					join_node, graph::SemanticNode::weiss_pointwise_join,
 					graph::BlockSpec{0, count}, state->blocks,
 					[](graph::BlockSpec) { return std::size_t{}; },
-					[state](graph::BlockSpec block) { return evaluate(*state, block); });
+					[state](graph::BlockSpec block) { return evaluate<Observe>(*state, block); });
 			auto joined = future.get();
 			if (!joined) {
 				return std::unexpected(Failure{
@@ -145,14 +199,14 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result 
 			auto indices = std::vector<std::size_t>(state->blocks.size());
 			std::iota(indices.begin(), indices.end(), std::size_t{});
 			auto body = [state](std::size_t index) {
-				state->outcomes[index] = scoped_evaluate(*state, index);
+				state->outcomes[index] = scoped_evaluate<Observe>(*state, index);
 			};
 			if constexpr (mode == Mode::bulk) {
 				// Value-returning bulk retains the existing indexed join. The void
 				// aggregate fast path is a different experiment and is not measured.
 				auto futures = executor.bulk_async_execute(
 						[state](std::size_t index) {
-							return scoped_evaluate(*state, index);
+							return scoped_evaluate<Observe>(*state, index);
 						}, indices);
 				auto tasks = std::vector<graph::IndexedNodeTask<std::monostate, Failure>>{};
 				tasks.reserve(futures.size());
@@ -188,6 +242,7 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input) -> Result 
 	// it makes no claim that bulk launch failure is integrated with the public
 	// asynchronous root's publication protocol.
 	context->when_idle().get();
+	if constexpr (Observe) *observations = std::move(state->observations);
 	state.reset();
 	context->finish(join_node, result ? graph::GraphEventOutcome::success
 	                                : graph::GraphEventOutcome::body_failure);
@@ -206,6 +261,22 @@ auto run(Mode mode, graph::ScheduledExecutor const& executor, Values input)
 	}
 	return std::unexpected(Failure{FailureKind::infrastructure, 0});
 }
+auto profile(Mode mode, graph::ScheduledExecutor const& executor, Values input)
+		-> Profile {
+	auto observed = Profile{};
+	auto invoke = [&]<Mode selected>() {
+		observed.result = run_impl<selected, true>(executor, std::move(input), &observed.blocks);
+	};
+	switch (mode) {
+		case Mode::individual: invoke.template operator()<Mode::individual>(); break;
+		case Mode::bulk: invoke.template operator()<Mode::bulk>(); break;
+		case Mode::chunk_default: invoke.template operator()<Mode::chunk_default>(); break;
+		case Mode::chunk_sized: invoke.template operator()<Mode::chunk_sized>(); break;
+		case Mode::sender: invoke.template operator()<Mode::sender>(); break;
+	}
+	return observed;
+}
+
 auto terminal_outcome(Terminal terminal) -> Result {
 	switch (terminal) {
 		case Terminal::value:
