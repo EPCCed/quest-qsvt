@@ -151,13 +151,28 @@ template <typename Executor,
 	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
 	auto const step = static_cast<std::size_t>(request.degree_step());
 	auto degree = static_cast<std::size_t>(original.degree());
-	if (method.config.verbose()) {
+	if (method.config.verbose() || !method.supports(original)) {
 		return fail(Failure{.code = FailureCode::unsupported_request});
 	}
 	for (;;) {
 		if (degree > maximum) {
 			return fail(
 					detail::search_resource_failure(Resource::degree, degree, maximum));
+		}
+		// Preserve the constructor's exact pre-solve cap and byte quantities.
+		// This shared sizing pass allocates nothing and does not invoke a target.
+		auto alternation =
+				remez::detail::size_alternation_system<Real>(static_cast<int>(degree));
+		if (!alternation) {
+			return fail(Failure{.code = FailureCode::resource_overflow,
+			                    .remez_cause = alternation.error()});
+		}
+		if (alternation->workspace_bytes > method.config.max_workspace_bytes()) {
+			auto failure = detail::search_resource_failure(
+					Resource::modeled_bytes, alternation->workspace_bytes,
+					method.config.max_workspace_bytes());
+			failure.remez_cause = remez::RemezFailure::ResourceLimit;
+			return fail(std::move(failure));
 		}
 		auto plan = remez::detail::plan_remez_resources<Real>(
 				static_cast<int>(degree), method.config);

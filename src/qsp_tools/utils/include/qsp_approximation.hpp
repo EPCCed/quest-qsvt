@@ -317,6 +317,17 @@ struct CertifiedRemez final {
 	static constexpr std::string_view name = "certified_remez";
 	remez::RemezConfig<Real> config{};
 
+	/** Test the fitting/parity contract without copying or evaluating input. */
+	[[nodiscard]] static auto supports(
+			FixedDegreeRequest<Real> const& request) noexcept -> bool {
+		auto const fitting = request.fitting_set();
+		auto const& domain = request.domain_map().domain();
+		return request.options().parity == ParityRequirement::unrestricted &&
+		       fitting.size() == 1 &&
+		       fitting.front().lower_unchecked() == domain.lower_unchecked() &&
+		       fitting.front().upper_unchecked() == domain.upper_unchecked();
+	}
+
 	template <typename Executor, typename Function>
 		requires hpx::traits::is_two_way_executor_v<Executor> &&
 		         remez::CertifyingRemezFunction<Function, Real>
@@ -324,12 +335,7 @@ struct CertifiedRemez final {
 	                              Function const& function,
 	                              FixedDegreeRequest<Real> const& request) const
 			-> std::expected<remez::RemezReport<Real>, Failure> {
-		auto const fitting = request.fitting_set();
-		auto const& domain = request.domain_map().domain();
-		if (request.options().parity != ParityRequirement::unrestricted ||
-		    fitting.size() != 1 ||
-		    fitting.front().lower_unchecked() != domain.lower_unchecked() ||
-		    fitting.front().upper_unchecked() != domain.upper_unchecked()) {
+		if (!supports(request)) {
 			return std::unexpected(Failure{.code = FailureCode::unsupported_request});
 		}
 		auto report =
