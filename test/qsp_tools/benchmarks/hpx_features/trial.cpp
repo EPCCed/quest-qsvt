@@ -32,14 +32,11 @@ struct State final {
 	Values input;
 	Values output;
 	std::vector<graph::BlockSpec> blocks;
-	std::vector<std::expected<void, Failure>> statuses;
+	std::vector<qsp_tools::weiss::details::indexed_task_status> statuses;
 	std::vector<IndexedResult> outcomes;
 	std::vector<BlockObservation> observations;
 };
 
-// Same arithmetic and finite checks as Weiss completion exponentials. This
-// experiment retains the shipping partition function and indexed scan; it
-// does not evaluate completion, FFTs or a complete QSP request.
 struct FloatingObservation final {
 	int rounding;
 	int flags;
@@ -60,6 +57,8 @@ auto timestamp() noexcept -> std::uint64_t {
 			std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+// Same arithmetic, finite checks and status storage as Weiss completion
+// exponentials. Partitioning is also shared with the shipping kernel.
 template <bool Observe>
 auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
 	auto observation = static_cast<BlockObservation*>(nullptr);
@@ -75,7 +74,7 @@ auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
 		auto const value = std::exp(state.input[index]);
 		if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) {
 			state.statuses[index] = std::unexpected(
-					Failure{FailureKind::nonfinite, index});
+					qsp_tools::weiss::Error::NumericalInstability);
 			continue;
 		}
 		state.output[index] = value;
@@ -135,10 +134,11 @@ auto fold(State& state) -> Result {
 					FailureKind::infrastructure, outcome.error().node.index});
 		}
 	}
-	for (auto const& status : state.statuses) {
-		if (!status) {
-			return std::unexpected(status.error());
-		}
+	auto const failed = std::ranges::find_if(state.statuses,
+	                                       [](auto const& status) { return !status; });
+	if (failed != state.statuses.end()) {
+		return std::unexpected(Failure{FailureKind::nonfinite,
+				static_cast<std::size_t>(failed - state.statuses.begin())});
 	}
 	return std::move(state.output);
 }
@@ -171,7 +171,7 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 			.input = std::move(input),
 			.output = Values(count),
 			.blocks = qsp_tools::weiss::details::pointwise_blocks(count),
-			.statuses = std::vector<std::expected<void, Failure>>(count),
+			.statuses = std::vector<qsp_tools::weiss::details::indexed_task_status>(count),
 			.outcomes = {},
 			.observations = {}});
 	state->outcomes.resize(state->blocks.size());
