@@ -4,6 +4,7 @@ target_sources(
 	PRIVATE best_retention_tests.cpp
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
+			search_allocation_tests.cpp
 			search_history_tests.cpp
 			search_resource_tests.cpp
 			tolerance_search_tests.cpp
