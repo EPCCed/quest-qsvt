@@ -43,6 +43,7 @@ target_sources(
 				 include/chebyshev.hpp
 				 include/golden_search.hpp
 				 include/remez.hpp
+				 include/qsp_approximation.hpp
 				 include/critical_points.hpp
 				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
