@@ -4,6 +4,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <array>
+#include <cmath>
+#include <complex>
 #include <limits>
 #include <numbers>
 #include <ranges>
@@ -131,6 +133,60 @@ TEST_CASE("QSP phase conventions validate and lower explicitly",
 		           Catch::Matchers::WithinAbs(pi - raw[1], 1e-12));
 		CHECK_THAT(conjugate.values()[2],
 		           Catch::Matchers::WithinAbs(pi / 2.0 - raw[2], 1e-12));
+	}
+}
+
+TEST_CASE("large Wx convention gauges preserve unit phase action",
+          "[unit][qsp_solver][convention][large_angle]") {
+	constexpr auto angle = 1e20;
+	constexpr auto imaginary = std::complex<double>{0.0, 1.0};
+	auto const unit_phase = [](double value) {
+		return std::complex<double>{std::cos(value), std::sin(value)};
+	};
+	auto const check_phase = [&](double actual, std::complex<double> expected) {
+		auto const observed = unit_phase(actual);
+		CHECK_THAT(observed.real(),
+		           Catch::Matchers::WithinAbs(expected.real(), 1e-12));
+		CHECK_THAT(observed.imag(),
+		           Catch::Matchers::WithinAbs(expected.imag(), 1e-12));
+	};
+
+	SECTION("Laurent pi-half gauge composes with the original phase action") {
+		std::array const raw{angle};
+		auto phases = make_pyqsp_wx_laurent_phases<double>(raw);
+		REQUIRE(phases);
+		auto const canonical = lower_to_canonical(*phases);
+		check_phase(canonical.values().front(), imaginary * unit_phase(angle));
+		check_phase(wx_to_projector_phases(canonical).front(), unit_phase(angle));
+		CHECK(std::ranges::equal(phases->values(), raw));
+	}
+
+	SECTION("single-phase conjugate response retains its pi gauge") {
+		std::array const raw{angle};
+		auto phases = make_pyqsp_wx_symmetric_phases<double>(raw);
+		REQUIRE(phases);
+		auto const canonical = lower_to_canonical(*phases);
+		auto const conjugate = canonical_wx_conjugate_response(canonical);
+		check_phase(conjugate.values().front(), -std::conj(unit_phase(angle)));
+		check_phase(wx_to_projector_phases(conjugate).front(),
+		            imaginary * std::conj(unit_phase(angle)));
+		CHECK(std::ranges::equal(canonical.values(), raw));
+		CHECK(std::ranges::equal(phases->values(), raw));
+	}
+
+	SECTION("conjugate response retains endpoint and interior gauges") {
+		std::array const raw{angle, -angle, angle};
+		auto phases = make_pyqsp_wx_symmetric_phases<double>(raw);
+		REQUIRE(phases);
+		auto const canonical = lower_to_canonical(*phases);
+		auto const conjugate = canonical_wx_conjugate_response(canonical);
+		check_phase(conjugate.values()[0],
+		            imaginary * std::conj(unit_phase(raw[0])));
+		check_phase(conjugate.values()[1], -std::conj(unit_phase(raw[1])));
+		check_phase(conjugate.values()[2],
+		            imaginary * std::conj(unit_phase(raw[2])));
+		CHECK(std::ranges::equal(canonical.values(), raw));
+		CHECK(std::ranges::equal(phases->values(), raw));
 	}
 }
 

@@ -562,10 +562,13 @@ auto prepare_gqsvt_rotation(double theta,
 		-> PreparedCompMatr1 {
 	auto const cosine = std::cos(theta);
 	auto const sine = std::sin(theta);
+	// Compose finite phase factors without losing a small angle or overflowing
+	// the sum of two large angles.
+	auto const phi_phase = std::exp(qcomp{0.0, phi});
+	auto const lambda_phase = std::exp(qcomp{0.0, lambda});
 	auto const forward =
-			dense1(std::exp(qcomp{0.0, phi + lambda}) * cosine,
-	           std::exp(qcomp{0.0, phi}) * sine,
-	           std::exp(qcomp{0.0, lambda}) * sine, {-cosine, 0.0});
+			dense1(phi_phase * lambda_phase * cosine, phi_phase * sine,
+	           lambda_phase * sine, {-cosine, 0.0});
 	if (orientation == gates::Orientation::forward) {
 		return forward;
 	}
