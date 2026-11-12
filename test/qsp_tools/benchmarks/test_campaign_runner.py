@@ -693,6 +693,7 @@ class CampaignRunnerTests(unittest.TestCase):
             "GLIBC_TUNABLES",
             "CC",
             "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
             "NIX_CFLAGS_COMPILE",
             "NIX_CFLAGS_COMPILE_FOR_TARGET",
             "CMAKE_CXX_COMPILER_LAUNCHER",

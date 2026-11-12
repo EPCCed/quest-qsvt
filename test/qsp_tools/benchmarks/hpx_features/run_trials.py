@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Supplementary exponential-block experiment; root runs under validation lock."""
 from pathlib import Path
-import cmath, hashlib, json, math, os, random, shlex, shutil, statistics, struct, subprocess, sys, time
+import argparse, cmath, hashlib, json, math, os, random, shlex, shutil, statistics, struct, subprocess, sys, time
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--setup-only',action='store_true',
+    help='build, characterize and prepare inputs, then exit before timing/profile/RSS runs')
+options=parser.parse_args()
 source=Path.cwd().resolve()
 sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
 root=source/'out/ewh17-trials'/sha[:12]
@@ -15,6 +19,7 @@ def write(name,value):
 
 receipt={'commit':sha,'driver_sha256':digest(__file__),'commands':[],
     'TMPDIR':os.environ['TMPDIR'],'compile_jobs':1,'diagnostics_during_timing':False,
+    'orchestration_wall_scope':'receipt serialization, process launch, output collection and child execution',
     'measurement_scope':'supplementary independent Weiss exponential blocks; no completion/FFT/inverse/full-QSP timing'}
 shutil.copyfile(__file__,root/'trial-driver.py')
 def execute(argv,**kwargs):
@@ -80,6 +85,11 @@ for grid in (8192,16384,65536):
         'c':c,'r':r,'binary_sha256':digest(path),'format':'little-endian f64 complex: analytic[N], oracle[N]',
         'oracle':'independent linear polynomial factor a=c(1-r*z^k); no exp evaluation in oracle'})
 
+if options.setup_only:
+    write('setup-completed.json',{'commit':sha,'binary_sha256':digest(binary),
+        'measurements_executed':False})
+    sys.exit(0)
+
 # All compilation is finished. The root wrapper still holds its shared lock.
 # Each child is a fresh process on the same selected physical cores. Profile
 # runs are independent of fast timings; GNU Time control runs perform no solve.
@@ -101,7 +111,7 @@ for workers in (1,2,4):
                 (root/f'{key}-{operation}.stdout').write_text(result.stdout)
                 (root/f'{key}-{operation}.stderr').write_text(result.stderr)
                 record=json.loads(result.stdout)
-                record.update({'operation':operation,'affinity':affinity,'process_wall_ns':elapsed,
+                record.update({'operation':operation,'affinity':affinity,'orchestration_wall_ns':elapsed,
                     'input_sha256':digest(root/f'input-{grid}.bin'),'binary_sha256':digest(binary)})
                 if operation=='timing':
                     samples=record['samples_ns'];median=statistics.median(samples)

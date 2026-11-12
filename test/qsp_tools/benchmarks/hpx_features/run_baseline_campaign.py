@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Root-owned schema-0.4 NLFT baseline for .17; never run outside validation lock."""
 from pathlib import Path
-import hashlib, json, os, re, shlex, shutil, subprocess, sys
+import argparse, hashlib, json, os, re, shlex, shutil, subprocess, sys
 from datetime import datetime, timezone
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--setup-only', action='store_true',
+    help='materialize and attest fresh builds, then exit before timing or RSS runs')
+options = parser.parse_args()
 source = Path.cwd().resolve()
 sys.path.insert(0, str(source / 'test/qsp_tools/benchmarks'))
 import campaign_validation as contract
@@ -169,6 +173,10 @@ configure=[str(cmake),'--preset','system-release','-S',str(source),'-B',str(buil
     '-DQUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256='+measurement['allocator_identity_sha256']]
 write('configure-command.json',configure)
 base_env=gen.generator_environment(generator_stamp['build_inputs'])
+# Native attestation rejects ambient loader controls. The generator's closed
+# build environment remains specific to generator/build execution, while native
+# attestation receives only PATH and the already recorded wrapper controls.
+clean_env={'PATH':base_env['PATH'],**toolchain_env}
 execute(configure,base_env)
 execute([str(cmake),'--build',str(build_dir),'--parallel','1','--target','nlft_bench_harness'],base_env)
 # Capture selected effective driver arguments, including Nix wrapper hardening.
@@ -185,7 +193,7 @@ stamp_path=root/'native-stamp.json'
 stamp_result=materialize_native.materialize(manifest=manifest,build_id=build['id'],source=source,
     build_directory=build_dir,binary=binary,cmake=cmake,ninja=ninja,configure_command=configure,
     output=stamp_path,measurement_contract=measurement,overwrite=True,jobs=1,
-    inherited_environment=base_env,
+    inherited_environment=clean_env,
     subprocess_runner=lambda command,environment:execute(command,environment))
 build['binary_sha256']=stamp_result['binary_sha256']
 build['build_stamp_sha256']=stamp_result['build_stamp_sha256']
@@ -193,12 +201,15 @@ write('manifest.json',manifest)
 args=['--manifest',str(manifest_path),'--harness',f'{build["id"]}={binary}']
 # Each runner executes in the declared clean compiler environment and re-attests
 # all files. Parent validation lock remains held through both timing and RSS.
-clean_env={'PATH':base_env['PATH'],**toolchain_env}
 for operation in ('validate','dry-run','rss-dry-run'):
     selected=['--manifest',str(manifest_path)] if operation=='validate' else args
     with (root/(operation+'.json')).open('w') as out:
         execute([sys.executable,str(source/'test/qsp_tools/benchmarks/run_nlft_hpx_campaign.py'),operation,*selected],
                 clean_env,stdout=out)
+if options.setup_only:
+    write('setup-completed.json',{'commit':sha,'manifest_sha256':digest(manifest_path),
+        'native_stamp_sha256':digest(stamp_path),'measurements_executed':False})
+    sys.exit(0)
 shared=args+['--build-stamp',f'{build["id"]}={stamp_path}',
     '--input-generator',generator_stamp['executable']['absolute_path'],
     '--input-generator-stamp',str(generator_stamp_path)]
