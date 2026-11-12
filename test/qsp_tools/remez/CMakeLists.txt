@@ -4,6 +4,7 @@ target_sources(
 	PRIVATE best_retention_tests.cpp
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
+			search_history_tests.cpp
 			tolerance_search_tests.cpp
 			invariant_callable_tests.cpp
 			mapping_certification_tests.cpp
