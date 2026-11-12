@@ -153,7 +153,8 @@ contractivity margin, and rejects an incompatible policy without changing either
 value. This temporary coupling does not turn approximation error or optimizer
 stopping tolerances into contractivity evidence.
 
-The [installed consumer](../../test/install/qsp_graph_consumer/main.cpp) exercises
+The [installed consumer](../reference/cmake_and_targets.md), in
+`test/install/qsp_graph_consumer/main.cpp`, exercises
 a concrete point-only degree-one constructor and composition under sequenced
 execution without a runtime and scheduled execution with a caller-owned runtime.
 It links only the supported installed `quest_qsvt::qsp_solver` target. Existing
