@@ -22,7 +22,7 @@ class Runtime final {
 		              "hpx.use_process_mask!=1"};
 		REQUIRE(owner_.start(0, nullptr, params));
 	}
-	~explicit Runtime(std::size_t workers = 2) { static_cast<void>(owner_.stop()); }
+	~Runtime() { static_cast<void>(owner_.stop()); }
  private:
 	hpx::manage_runtime owner_;
 };
@@ -71,10 +71,18 @@ TEST_CASE("Independent blocks retain the first sample failure and worker environ
 	});
 	auto const original = std::fegetround();
 	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
-	hpx::async(executor, [] {
+	auto const established = hpx::async(executor, [] {
 		static_cast<void>(std::fesetround(FE_UPWARD));
 		static_cast<void>(std::feclearexcept(FE_ALL_EXCEPT));
+		return std::pair{std::fegetround(), std::fetestexcept(FE_ALL_EXCEPT)};
 	}).get();
+	// Establish the pinned runtime baseline before interpreting cross-task
+	// observations as evidence of scope restoration. One OS worker alone
+	// does not imply this contract for arbitrary coroutine implementations.
+	auto const baseline = hpx::async(executor, [] {
+		return std::pair{std::fegetround(), std::fetestexcept(FE_ALL_EXCEPT)};
+	}).get();
+	REQUIRE(baseline == established);
 	for (auto const mode : std::array{
 	         trial::Mode::individual, trial::Mode::bulk,
 	         trial::Mode::chunk_default, trial::Mode::chunk_sized,
