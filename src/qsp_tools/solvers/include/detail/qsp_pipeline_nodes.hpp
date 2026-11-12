@@ -214,6 +214,7 @@ struct PreparedPipelineTarget final {
 			target_owner;
 	std::optional<AdmittedSynthesisTarget<Real>> admitted;
 	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
+	std::shared_ptr<std::optional<AdmittedSynthesisTarget<Real>>> admitted_owner;
 };
 
 // Committing the latest completed report shares immutable state into ownership
@@ -227,6 +228,21 @@ auto retain_completed_norm_bound(
 		prepared.retention.evidence->norm_bound = {
 				prepared.norm_owner, &**prepared.norm_owner};
 	}
+}
+
+// The admitted value shares source, exact target and bound storage already
+// charged by their prerequisite reservations. Sealing does not allocate.
+template <PipelineReal Real>
+auto retain_admitted_target(
+		PreparedPipelineTarget<Real> const& prepared) noexcept -> void {
+	if (prepared.admitted_owner) {
+		prepared.admitted_owner->emplace(*prepared.admitted);
+		prepared.retention.evidence->admitted_target = {prepared.admitted_owner,
+		                                                &**prepared.admitted_owner};
+	}
+	if (prepared.retention.evidence)
+		prepared.retention.evidence->admitted_gap_lower_bound =
+				prepared.admitted->gap_lower_bound();
 }
 
 struct PipelineAdmittedTargetFactory final {
@@ -247,7 +263,7 @@ struct PipelineAdmittedTargetFactory final {
 		using Polynomial = polynomial::Laurent<std::complex<Real>>;
 		auto retention = PipelineRetentionState<Real>{
 				.policy = options.retention, .publication = std::move(publication)};
-		if (options.retention.source) {
+		if (options.retention.source || options.retention.admitted_target) {
 			auto const count = std::visit(
 					[](auto const& source) -> std::size_t {
 						if constexpr (requires { source.coefficients; }) {
@@ -270,7 +286,8 @@ struct PipelineAdmittedTargetFactory final {
 			retention.evidence->source = {owner, owner->get()};
 			retention.evidence->admitted_gap_lower_bound = target.gap_;
 		}
-		if (options.retention.normalized_target || options.retention.norm_bound) {
+		if (options.retention.normalized_target || options.retention.norm_bound ||
+		    options.retention.admitted_target) {
 			auto bytes =
 					checked_multiply(static_cast<std::size_t>(target.polynomial().size()),
 					                 sizeof(std::complex<Real>));
@@ -694,7 +711,8 @@ template <PipelineRoute Route,
 	auto reservation =
 			PipelineArtifactReservation<Target, Real>{.state = std::move(retention)};
 	if (reservation.state.policy.normalized_target ||
-	    reservation.state.policy.norm_bound) {
+	    reservation.state.policy.norm_bound ||
+	    reservation.state.policy.admitted_target) {
 		auto const bytes = checked_multiply(
 				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
 		auto admitted =

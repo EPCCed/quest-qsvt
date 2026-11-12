@@ -1229,7 +1229,8 @@ template <graph::GraphExecutor Executor,
 			std::move(normalized),
 			[context, reservation_node,
 			 root](Value&& target) -> graph::NodeTask<Value, Failure> {
-				if (target.options.retention.norm_bound) {
+				if (target.options.retention.norm_bound ||
+				    target.options.retention.admitted_target) {
 					using Bound = polynomial::SupNormEnclosure<Real>;
 					auto owner = reserve_pipeline_artifact<Bound>(
 							target.retention, true,
@@ -1241,7 +1242,18 @@ template <graph::GraphExecutor Executor,
 					target.retention = std::move(owner->state);
 					target.norm_owner = std::move(owner->owner);
 				}
+				if (target.options.retention.admitted_target) {
+					auto owner = reserve_pipeline_artifact<AdmittedSynthesisTarget<Real>>(
+							target.retention, true, 0);
+					if (!owner)
+						return body_failure_task<Value>(reservation_node,
+						                                std::move(owner.error()))
+						    .task;
+					target.retention = std::move(owner->state);
+					target.admitted_owner = std::move(owner->owner);
+				}
 				if (target.admitted) {
+					retain_admitted_target(target);
 					retain_completed_norm_bound(target,
 					                            target.admitted->norm_enclosure());
 					return hpx::make_ready_future(
@@ -1264,9 +1276,7 @@ template <graph::GraphExecutor Executor,
 							if (!admitted)
 								return std::unexpected(std::move(admitted.error()));
 							target.admitted.emplace(std::move(*admitted));
-							if (target.retention.evidence)
-								target.retention.evidence->admitted_gap_lower_bound =
-										target.admitted->gap_lower_bound();
+							retain_admitted_target(target);
 							return std::move(target);
 						});
 			});
@@ -1729,14 +1739,17 @@ struct PolynomialPipelineBuilder {
 							.policy = owned.options().retention, .publication = publication};
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
-									std::move(retention), owned.options().retention.source,
+									std::move(retention),
+									owned.options().retention.source ||
+											owned.options().retention.admitted_target,
 									bytes);
 					if (!reserved) {
 						return std::unexpected(std::move(reserved.error()));
 					}
 					auto source = reserved->commit(PipelineSourceEvidence<Real>{
 							snapshot_polynomial(owned.polynomial())});
-					if (owned.options().retention.source) {
+					if (owned.options().retention.source ||
+					    owned.options().retention.admitted_target) {
 						reserved->state.evidence->source = source;
 					}
 					return PolynomialMaterializationState<Request>{

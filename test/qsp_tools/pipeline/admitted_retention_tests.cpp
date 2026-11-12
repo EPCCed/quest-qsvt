@@ -154,6 +154,15 @@ template <typename Options>
 auto check_no_admitted_claim(Options options) -> void {
 	if constexpr (requires { options.retention.admitted_target = true; }) {
 		options.retention.admitted_target = true;
+		// Function-source history ownership is not available through this policy.
+		auto function = make_function_phase_request<double>(
+				qsp_pipeline_test::CertifiedConstant{}, 0,
+				critical_point::interval_t<double>{-1.0, 1.0}, options);
+		REQUIRE_FALSE(function);
+		CHECK(function.error().code() ==
+		      PipelineFailureCode::invalid_configuration);
+		CHECK(std::get<PipelineRequestFailure>(function.error().cause()) ==
+		      PipelineRequestFailure::invalid_stage_policy);
 		Eigen::VectorX<Scalar> values =
 				Eigen::VectorX<Scalar>::Constant(1, Scalar{1.25, 0.0});
 		auto request = make_polynomial_control_request(
