@@ -778,6 +778,11 @@ template <graph::GraphExecutor Executor,
 						.active_coefficient_leases =
 								final_telemetry.active_coefficient_leases,
 						.active_leases = final_telemetry.active_leases};
+				if (auto const& retained =
+				        state.data->input->prepared.retention.evidence;
+				    retained) {
+					retained->nlft = state.data->nlft;
+				}
 				state.workspace.reset();
 				return ReflectionReady<Real>{.data = std::move(state.data)};
 			});
