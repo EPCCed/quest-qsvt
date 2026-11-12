@@ -9,8 +9,10 @@ claim.
 Linux backend-neutral compilation, runtime tests, and installed consumers
 passed at `0fb99dba01e997f7d5a226b5c4125a9953c369bf`, which includes release
 integration `b82b38415245d9c4111d0682c3dbeb83546ded2c`. Matching QuEST and
-documentation validation is still pending. This is migration evidence, not
-final release qualification.
+documentation validation passed at
+`5a332b896cbb12cdd53e5b27eb5b539e38825cca`, with the optional GCC driver
+memory settings described below. This is migration evidence, not final
+release qualification.
 
 ## Dependency identity
 
@@ -98,8 +100,8 @@ stopped the retry before another OOM when host `MemAvailable` fell below
 reported a 20.7 GiB memory peak and 2 GiB swap peak. The process and its
 hardened status receipt both exited 130. This proactive interruption is
 separate from the earlier OOM, and its records are archived under
-`/tmp/quest-hpx2-quest-validation-headroom-stop-0fb99db.*`. Further compiler
-memory reduction is required before QuEST acceptance can continue safely.
+`/tmp/quest-hpx2-quest-validation-headroom-stop-0fb99db.*`. This led to the
+bounded compiler-memory experiment below.
 
 An isolated compile of the exact `controls.cpp` command then passed with GCC
 garbage-collection parameters `ggc-min-expand=5` and `ggc-min-heapsize=32768`.
@@ -130,9 +132,44 @@ They retain the lower 14/16/1 GiB scope settings.
 
 The opt-in CMake setting `quest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON` now applies
 those two GCC parameters only to `controls.cpp` and `hadamard_driver.cpp`.
-It defaults to `OFF` and rejects non-GCC compilers. The actual QuEST build and
-installed-consumer checks with this setting are still pending; the isolated
-compile is diagnostic evidence only.
+It defaults to `OFF` and rejects non-GCC compilers. Comparing the generated
+compile commands before and after enabling it confirmed that only those two
+translation units gained the two GC flags. The benchmark generator's commit,
+tree, and source-inventory definitions also changed as expected for the new
+checkpoint. All other compiler arguments were unchanged. The installed
+consumers' commands contain neither GC flag.
+
+The normal QuEST build then passed at `5a332b8`, without a compiler cache or
+reuse of the scratch object. Both CLI binaries linked, all 112 generated
+public-header translation units had compiled objects, and
+`documentation_checks` plus warning-fatal `quest-qsvt-docs` passed. All five
+selected CTest checks passed: the installed-consumer contract and the four
+documentation checks. The installed contract built and ran five executables:
+the QuEST executor consumer, its two documentation examples, the QSP graph
+consumer, and the FFT consumer. The graph consumer again exercised sequenced
+and scheduled synthesis with caller-owned runtime startup and shutdown.
+
+All three standalone consumer configurations found the same HPX, stdexec,
+and QuEST package roots. Dynamic resolution of the QuEST executor consumer
+found QuEST 4.3.0 and GCC 16.2.0's libstdc++; the graph consumer found the
+recorded HPX 2.0.0, jemalloc 5.4.0, and libstdc++ outputs. Neither had a missing
+dynamic dependency.
+
+The normal group retained `MemoryHigh=14G`, `MemoryMax=16G`, and
+`MemorySwapMax=1G` throughout. Its scope peaked at 15,032,848,384 bytes with
+371,740,672 bytes of swap; the minimum sampled host `MemAvailable` was
+6,064,685,056 bytes. The host guard did not fire, and cgroup maximum-limit and
+OOM counters remained zero. Both the command group and guard exited zero.
+The normal-build monitor did not capture individual compiler RSS because
+Ninja placed compiler children in separate process groups; these normal-run
+figures are scope measurements, not per-compiler peaks. The complete group
+took 1,889.6 seconds; this is an execution record, not a performance result.
+Logs and status are archived as
+`/tmp/quest-hpx2-quest-validation-5a332b8.{log,exit}`. Memory and dependency
+resolution receipts are under
+`out/compiler-memory-experiments/quest-validation-5a332b8` in the validation
+checkout. The earlier configure-only comparison exit is archived separately;
+it stopped on the expected benchmark provenance changes before compilation.
 
 ## Reproduction environment
 
@@ -140,7 +177,7 @@ All compilation, including configure probes and installed consumers, uses a
 single shared `flock /tmp/quest-qsvt-release-build.lock`. The completed core
 checks and the first two QuEST attempts used
 `systemd-run --user --scope -p MemoryHigh=24G -p MemoryMax=28G
--p MemorySwapMax=2G`. Core builds use two jobs, including nested consumers.
+-p MemorySwapMax=2G`. Core builds used two jobs, including nested consumers.
 After the observed memory failures, the coordinator lowered these ceilings to
 `MemoryHigh=14G`, `MemoryMax=16G`, and `MemorySwapMax=1G`, with one compiler
 and `CMAKE_BUILD_PARALLEL_LEVEL=1` for nested consumers. The subsequent
@@ -193,6 +230,34 @@ The group sets `CMAKE_BUILD_PARALLEL_LEVEL=2` and `OMP_NUM_THREADS=2` in the
 pinned environment. Removing `CMAKE_PROJECT_quest_qsvt_INCLUDE` clears any
 temporary target injection left by an earlier focused probe; it changes no
 production source.
+
+The successful QuEST group used the same pinned compiler and dependencies,
+one build job, one CTest job, and `OMP_NUM_THREADS=2`. Its temporary directory
+was on project disk. The equivalent configure/build/test commands are:
+
+```bash
+export CMAKE_BUILD_PARALLEL_LEVEL=1 CTEST_PARALLEL_LEVEL=1 OMP_NUM_THREADS=2
+export TMPDIR="$PWD/out/compiler-tmp"
+mkdir -p "$TMPDIR"
+cmake --preset system-docs -B out/build/system-docs-hpx2-quest \
+  -U CMAKE_PROJECT_quest_qsvt_INCLUDE \
+  -DCMAKE_C_COMPILER_LAUNCHER= -DCMAKE_CXX_COMPILER_LAUNCHER= \
+  -Dquest_qsvt_ENABLE_QUEST=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON \
+  -Dquest_qsvt_ENABLE_INSTALL=ON \
+  -Dquest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON
+cmake --build out/build/system-docs-hpx2-quest --parallel 1 --target \
+  public_header_checks documentation_checks quest-qsvt-docs \
+  qsvt_bin hadamard_test_bin qsvt_quest_diagnostics qsvt_hadamard
+ctest --test-dir out/build/system-docs-hpx2-quest -j1 \
+  --output-on-failure --no-tests=error --timeout 1800 \
+  -R '^(install_tree\.consumer_and_data_contract|documentation\..*)$'
+```
+
+Run this group under the shared build lock, the 14/16/1 GiB scope, and host
+headroom monitoring described above. The empty launcher settings make the
+uncached qualification explicit if a previous development configuration used
+a compiler cache.
 
 ## Coverage limits
 
