@@ -247,22 +247,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Function requests do not promise a bounded approximation-history "
-		"retention policy",
+		"Function requests accept explicit bounded upstream retention policies",
 		"[unit][qsp][pipeline][api][retention]") {
 	auto options = Options{};
 	options.retention.source = true;
 	auto request = qsp_tools::solvers::make_function_phase_request<Real>(
 			CertifiedConstant{}, 0,
 			qsp_tools::critical_point::interval_t<Real>{-1.0, 1.0}, options);
-	REQUIRE_FALSE(request.has_value());
-	CHECK(request.error().location().stage ==
-	      qsp_tools::solvers::PipelineStage::validation);
-	CHECK(request.error().code() ==
-	      qsp_tools::solvers::PipelineFailureCode::invalid_configuration);
-	CHECK(std::get<qsp_tools::solvers::PipelineRequestFailure>(
-						request.error().cause()) ==
-	      qsp_tools::solvers::PipelineRequestFailure::invalid_stage_policy);
+	REQUIRE(request.has_value());
+	CHECK(request->options().retention.source);
 }
 
 }  // namespace
