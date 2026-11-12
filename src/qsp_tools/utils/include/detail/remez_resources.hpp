@@ -33,28 +33,30 @@ struct RemezResourcePlan final {
 	std::size_t alternation_workspace_bytes{};
 };
 
-// Conservative sum of component lifetime maxima. Vector payload includes
-// old/new live elements during growth, but not unused capacity, allocator
-// bookkeeping, callback/runtime storage, or additional opaque backend scratch.
-// This is a logical payload bound, not an allocation/RSS limit. Known Eigen QR
-// factor/permutation arrays and solve RHS temporaries are explicitly included.
+struct RemezReportResourcePlan final {
+	AlternationSystemResources alternation;
+	std::size_t processed_regions{};
+	std::size_t terminal_regions{};
+	std::size_t provenance_per_region{};
+	std::size_t report_payload_bytes{};
+};
+
+// A report retains only the final iteration's evidence. Its storage does not
+// depend on the outer iteration allowance or on the full producer work/peak.
+// Keep the constructor's existing alternation-workspace admission unchanged.
 template <critical_point::interval_real Real>
-[[nodiscard]] auto plan_remez_resources(int degree,
-                                        RemezConfig<Real> const& config)
-		-> std::expected<RemezResourcePlan, RemezFailure> {
+[[nodiscard]] auto plan_remez_report_resources(int degree,
+                                               RemezConfig<Real> const& config)
+		-> std::expected<RemezReportResourcePlan, RemezFailure> {
 	auto admitted = admit_alternation_system<Real>(degree, config);
 	if (!admitted) {
 		return std::unexpected(admitted.error());
 	}
 	using Size = ResourceSize;
-	using Matrix = Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>;
-	using Vector = Eigen::VectorX<Real>;
-	using QR = Eigen::ColPivHouseholderQR<Matrix>;
 	using Witness = AlternationWitness<Real>;
 	using Root = critical_point::RootEnclosure<Real>;
 	using Zero = critical_point::NonIsolatedZeroRegion<Real>;
 	using Unresolved = critical_point::UnresolvedRegion<Real>;
-	using Item = critical_point::root_isolation_detail::WorkItem<Real>;
 	using Provenance = critical_point::ContractorProvenance;
 	auto const& isolation = config.root_isolation();
 	auto const processed = isolation.max_depth() == 0 ||
@@ -68,16 +70,53 @@ template <critical_point::interval_real Real>
 	// Each processed branch produces at most two children. Exhaustion drains
 	// the remaining branches, so all terminal report regions together <= K+1.
 	auto const leaves = k + 1U;
-	if (!leaves.value) {
-		return std::unexpected(RemezFailure::ResourceOverflow);
-	}
-	auto const queue = Size{std::min(
-			std::max(isolation.max_queue_size(), std::size_t{1}), *leaves.value)};
 	// Three contractor tags per ancestry stage; canonical merging can add
 	// at most the three missing tag kinds to a copied history.
 	auto const history = Size{3} * std::min({processed, isolation.max_depth(),
 	                                         isolation.max_iterations()}) +
 	                     3U;
+	auto const report =
+			Size{sizeof(RemezReport<Real>)} + p * sizeof(Real) + n * sizeof(Witness) +
+			leaves * std::max({sizeof(Root), sizeof(Zero), sizeof(Unresolved)}) +
+			leaves * history * sizeof(Provenance) + k * sizeof(std::uint64_t);
+	if (!report.value) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	return RemezReportResourcePlan{*admitted, processed, *leaves.value,
+	                               *history.value, *report.value};
+}
+
+// Conservative sum of component lifetime maxima. Vector payload includes
+// old/new live elements during growth, but not unused capacity, allocator
+// bookkeeping, callback/runtime storage, or additional opaque backend scratch.
+// This is a logical payload bound, not an allocation/RSS limit. Known Eigen QR
+// factor/permutation arrays and solve RHS temporaries are explicitly included.
+template <critical_point::interval_real Real>
+[[nodiscard]] auto plan_remez_resources(int degree,
+                                        RemezConfig<Real> const& config)
+		-> std::expected<RemezResourcePlan, RemezFailure> {
+	auto report = plan_remez_report_resources<Real>(degree, config);
+	if (!report) {
+		return std::unexpected(report.error());
+	}
+	using Size = ResourceSize;
+	using Matrix = Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>;
+	using Vector = Eigen::VectorX<Real>;
+	using QR = Eigen::ColPivHouseholderQR<Matrix>;
+	using Witness = AlternationWitness<Real>;
+	using Root = critical_point::RootEnclosure<Real>;
+	using Zero = critical_point::NonIsolatedZeroRegion<Real>;
+	using Unresolved = critical_point::UnresolvedRegion<Real>;
+	using Item = critical_point::root_isolation_detail::WorkItem<Real>;
+	using Provenance = critical_point::ContractorProvenance;
+	auto const n = Size{report->alternation.reference_count};
+	auto const p = Size{report->alternation.reference_count - 1U};
+	auto const k = Size{report->processed_regions};
+	auto const leaves = Size{report->terminal_regions};
+	auto const history = Size{report->provenance_per_region};
+	auto const queue = Size{std::min(
+			std::max(config.root_isolation().max_queue_size(), std::size_t{1}),
+			report->terminal_regions)};
 	auto const grid = Size{config.exchange_grid_size()};
 	auto const boundaries = Size{2} * leaves + 2U;
 	auto const candidates = Size{3} * leaves + grid + 1U;
@@ -85,10 +124,6 @@ template <critical_point::interval_real Real>
 	auto const vector_bytes = []<typename T>(Size count) {
 		return Size{sizeof(std::vector<T>)} + Size{2} * count * sizeof(T);
 	};
-	auto const report =
-			Size{sizeof(RemezReport<Real>)} + p * sizeof(Real) + n * sizeof(Witness) +
-			leaves * std::max({sizeof(Root), sizeof(Zero), sizeof(Unresolved)}) +
-			leaves * history * sizeof(Provenance) + k * sizeof(std::uint64_t);
 	auto const owners =
 			Size{sizeof(RemezReport<Real>)} +
 			Size{4} * sizeof(RemezPolynomial<Real>) + sizeof(Matrix) +
@@ -153,11 +188,11 @@ template <critical_point::interval_real Real>
 	                       evidence + Size{6} * n + full_exchange +
 	                       first_exchange + 6U;
 	auto const work = Size{4} * n + Size{config.max_iterations()} * iteration;
-	if (!report.value || !peak.value || !work.value) {
+	if (!peak.value || !work.value) {
 		return std::unexpected(RemezFailure::ResourceOverflow);
 	}
-	return RemezResourcePlan{*work.value, *report.value, *peak.value,
-	                         admitted->workspace_bytes};
+	return RemezResourcePlan{*work.value, report->report_payload_bytes,
+	                         *peak.value, report->alternation.workspace_bytes};
 }
 
 }  // namespace qsp_tools::remez::detail

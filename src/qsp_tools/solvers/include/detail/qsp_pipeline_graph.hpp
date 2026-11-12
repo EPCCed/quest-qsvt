@@ -1376,7 +1376,7 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 					// Includes coefficient, alternation, root-isolation and provenance
 					// payloads. The reservation adds its owner and evidence envelope;
 					// this retention charge is not a bound on producer scratch or RSS.
-					auto plan = remez::detail::plan_remez_resources<Real>(
+					auto plan = remez::detail::plan_remez_report_resources<Real>(
 							owned.degree(), owned.remez_config());
 					if (!plan) {
 						return std::unexpected(stage_failure<Real>(
