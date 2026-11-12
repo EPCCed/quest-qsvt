@@ -206,4 +206,16 @@ auto run(Mode mode, graph::ScheduledExecutor const& executor, Values input)
 	}
 	return std::unexpected(Failure{FailureKind::infrastructure, 0});
 }
+auto terminal_outcome(Terminal terminal) -> Result {
+	switch (terminal) {
+		case Terminal::value:
+			return normalized_future(ex::just(Result{Values{{1, 0}}})).get();
+		case Terminal::error:
+			return normalized_future(ex::just_error(
+					std::make_exception_ptr(std::runtime_error{"feature trial"}))).get();
+		case Terminal::stopped:
+			return normalized_future(ex::just_stopped()).get();
+	}
+	return std::unexpected(Failure{FailureKind::infrastructure, 0});
+}
 }  // namespace hpx_feature_trial
