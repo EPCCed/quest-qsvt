@@ -203,6 +203,55 @@ TEST_CASE("Frozen dense circuit action survives caller descriptor operations",
 	}
 }
 
+TEST_CASE("Shared expression moves preserve the action of both frozen values",
+          "[quest_executor][quest_executor_execution][shared-move]") {
+	// Columns of the two-qubit Pauli-X permutation matrices, in basis order.
+	auto const x_on_zero = std::array{1U, 0U, 3U, 2U};
+	auto const x_on_one = std::array{2U, 3U, 0U, 1U};
+	auto check_action = [](auto const& expression, auto const& expected_rows) {
+		REQUIRE(expression.identity() != nullptr);
+		auto const candidate = frozen(expression, 2U);
+		ScopedQureg state{2};
+		auto prepared = QuESTExecutor{}.prepare(candidate);
+		REQUIRE(prepared);
+		for (std::size_t column = 0; column < expected_rows.size(); ++column) {
+			auto input = std::vector<qcomp>(4U, qcomp{0.0, 0.0});
+			input[column] = qcomp{1.0, 0.0};
+			setQuregAmps(state.get(), 0, input);
+			REQUIRE(prepared->execute(state.get()));
+			auto const output = getQuregAmps(state.get(), 0, 4);
+			for (std::size_t row = 0; row < expected_rows.size(); ++row) {
+				check_complex(output[row],
+				              qcomp{row == expected_rows[column] ? 1.0 : 0.0, 0.0});
+			}
+		}
+	};
+	auto source = circuit::share(circuit::gate(gates::PauliX{Qubit{1U}}));
+	auto const* identity = source.identity();
+	SECTION("move construction") {
+		auto destination = decltype(source){std::move(source)};
+		REQUIRE(source.identity() == identity);
+		REQUIRE(destination.identity() == identity);
+		check_action(source, x_on_one);
+		check_action(destination, x_on_one);
+	}
+	SECTION("move assignment replaces the destination action") {
+		auto destination = circuit::share(circuit::gate(gates::PauliX{Qubit{0U}}));
+		check_action(destination, x_on_zero);
+		destination = std::move(source);
+		REQUIRE(source.identity() == identity);
+		REQUIRE(destination.identity() == identity);
+		check_action(source, x_on_one);
+		check_action(destination, x_on_one);
+	}
+	SECTION("self-move assignment") {
+		auto& alias = source;
+		source = std::move(alias);
+		REQUIRE(source.identity() == identity);
+		check_action(source, x_on_one);
+	}
+}
+
 TEST_CASE("Cold and prepared execution agree on state and density registers",
           "[quest_executor][quest_executor_execution][state][density]") {
 	auto source =
