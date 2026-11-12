@@ -199,6 +199,7 @@ target below has that baseline unless the availability column says otherwise.
 | IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
+| `documentation_example_qsp_tolerance_search` | Compile the exact tolerance-search guide example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
 | `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | The configured `Python3_EXECUTABLE` and installed oracle dependencies. |
 | `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. Validation prefers canonical `clang-format-22` and falls back to a plain `clang-format` executable for platforms that install version 22 without a major suffix. |
@@ -219,8 +220,9 @@ checking an installed package. The registered
 `install_tree.consumer_and_data_contract` test installs the package and
 builds and runs these consumers; the QuEST consumer and installed dataset
 check apply only to QuEST-enabled builds. The QSP graph consumer checks the
-installed executor/HPX dependency boundary and confirms that the private
-Caliper observer target is not exported. The QSP FFT consumer verifies that
+installed executor/HPX dependency boundary, builds and runs the tolerance-search
+example against `quest_qsvt::qsp_utils`, and confirms that the private Caliper
+observer target is not exported. The QSP FFT consumer verifies that
 the exported Eigen backend, dependency targets, and executable behavior agree
 for `float`, `double`, and `long double`. Consumers supply external autodiff
 separately; QuEST-QSVT does not install a standalone autodiff package.

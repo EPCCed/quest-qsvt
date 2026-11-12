@@ -99,6 +99,8 @@ from one another and from synthesis response certificates. A finite sampled
 maximum, when supplied by a numerical constructor, has its own optional field
 and is never promoted to a uniform bound.
 `precision_digits()` identifies the stored coefficient scalar precision.
+For Remez results, `optimizer_termination()` and `minimax_proof_kind()` preserve
+the actual constructor termination and optional minimax proof classification.
 
 The compact result reserves its owner before construction, moves the completed
 coefficient storage, and retains scalar evidence rather than nested Remez root
@@ -111,7 +113,108 @@ static storage, and the result owns its fitting-set copy before construction.
 The existing `remez_approximation()` API remains available when a full Remez
 report is needed.
 
-### Compose approximation with synthesis
+## Tolerance-driven approximation
+
+Include `qsp_approximation_search.hpp` through `quest_qsvt::qsp_utils` to search
+for an approximation meeting an explicit accuracy criterion. Create a
+`ToleranceRequest<Real>` and call `approximate_tolerance()` with a concrete
+executor, `CertifiedRemez<Real>`, and target. Search starts at
+`construction.degree` and advances by the positive `degree_step`. It returns
+the first visited degree meeting the criterion within the declared limits;
+it does not promise the smallest possible degree or retry another method.
+
+This example approximates `x/4`, starting with an insufficient constant and
+accepting the linear candidate. Sequenced execution needs no HPX runtime.
+
+<!-- documentation-example: docs/examples/qsp_tolerance_search.cpp -->
+```cpp
+#include <qsp_approximation_search.hpp>
+
+#include <hpx/modules/executors.hpp>
+
+#include <variant>
+
+int main() {
+	namespace approximation = qsp_tools::approximation;
+	auto request = approximation::ToleranceRequest<double>::create(
+			{.construction = {.degree = 0},
+			 .criterion = {.tolerance = 1e-10},
+			 .limits = {.max_degree = 2},
+			 .retention = approximation::CandidateRetention::last_complete});
+	if (!request) {
+		return 1;
+	}
+	auto target = []<typename Scalar>(Scalar const& x) -> Scalar {
+		return x / Scalar{4};
+	};
+	auto result = approximation::approximate_tolerance(
+			hpx::execution::sequenced_executor{},
+			approximation::CertifiedRemez<double>{}, target, *request);
+	if (!result.result || result.failure || !result.accepted_error) {
+		return 2;
+	}
+	auto const* bound = std::get_if<approximation::UniformUpperBound<double>>(
+			&*result.accepted_error);
+	return bound != nullptr && bound->value <= request->criterion().tolerance &&
+	               result.result->requested_degree() == 1
+						 ? 0
+						 : 3;
+}
+```
+
+The criterion measures maximum absolute error against `output_scale() * target`
+on the construction request's physical fitting set. Its `evidence` selects an
+established `uniform_bound` or `equispaced_samples`. Sampling uses
+`samples_per_interval` points per closed fitting interval, including both
+endpoints. `accepted_error` preserves the corresponding `UniformUpperBound` or
+`SampledMaximum` classification; a sampled acceptance establishes no uniform
+bound. The immutable result also retains the constructor's original evidence.
+Optimizer convergence, minimax proof, fitting accuracy, and the later required
+contractivity margin remain separate facts. A complete noncertified Remez
+candidate can meet the declared fitting criterion without acquiring a minimax
+proof.
+
+`SearchLimits` independently caps `max_degree`, `max_work`, and
+`max_resident_bytes`. The fixed request's `max_result_bytes` and the Remez
+constructor's workspace cap also apply. Search checks arithmetic and admits each
+attempt before creating its output owner or invoking the target. A limit failure
+names the exhausted `Resource` and its requested/available quantities;
+`resource_overflow` reports unrepresentable resource calculations. No partial
+candidate is manufactured after an incomplete producer.
+
+Work is a conservative prepaid logical tariff, not measured runtime or the
+partial `RemezWork` counters. Earlier termination does not refund an admitted
+attempt. The memory cap covers modeled payload: known numerical workspaces,
+request and result storage, simultaneously retained old/new candidates, and
+optional history. `planned_peak_bytes` reports the greatest admitted estimate.
+Unused capacity, allocator/control-block overhead, runtime/callback internals,
+and additional opaque backend scratch are excluded. These limits do not bound
+process RSS or elapsed time.
+
+Retention defaults to `CandidateRetention::none`. `last_complete` preserves the
+last fully formed candidate; `last_and_best` also preserves the candidate with
+the lowest comparable observation under the same criterion. Ties keep the
+earlier best. Each distinct immutable owner counts toward the shared byte cap,
+including overlap with the next producer; shared last/best owners count once.
+`last_error` and `best_error` belong to their respective candidates. An
+incomplete observation leaves `last_error` absent and cannot replace the best.
+Later resource or allocation failure returns already owned candidates without
+copying their coefficients.
+
+Set `retain_history` to reserve compact observation records for the finite
+degree schedule before the first producer. Records contain degree, method,
+precision, actual optimizer termination, criterion error, and acceptance status;
+they contain no coefficients or nested Remez histories. Only completed
+observations add records, so `attempts` can exceed `history.size()`. History
+shares the same work and memory budgets; the default allocates no history.
+
+A failed search is still failed when it retains a usable candidate. Explicitly
+pass `last` or `best` to `make_approximation_phase_request()` to request synthesis
+through ordinary contractivity admission. Search never submits a candidate
+automatically, relaxes its required margin, or changes failed tolerance
+satisfaction into success.
+
+## Compose approximation with synthesis
 
 Include `qsp_approximation_synthesis.hpp` through the installed
 `quest_qsvt::qsp_solver` target. In namespace `qsp_tools::solvers`,
@@ -157,7 +260,9 @@ The [installed consumer](../reference/cmake_and_targets.md), in
 `test/install/qsp_graph_consumer/main.cpp`, exercises
 a concrete point-only degree-one constructor and composition under sequenced
 execution without a runtime and scheduled execution with a caller-owned runtime.
-It links only the supported installed `quest_qsvt::qsp_solver` target. Existing
+It links only the supported installed `quest_qsvt::qsp_solver` target. A separate
+consumer executable builds and runs the exact tolerance-search example above
+against installed `quest_qsvt::qsp_utils`. Existing
 `make_function_phase_request()` callers may keep that API; use the explicit
 operations when approximation inspection, reuse, or bounded compact failure
 evidence is needed. Full nested Remez history remains a separate retention
@@ -450,15 +555,23 @@ the workspace measurements are captured; an absent measurement differs from
 a measured value of zero. The other NLFT fields describe an admitted plan,
 including its estimated resource requirements, rather than measured execution.
 
-Legacy `make_function_phase_request()` requests keep their existing Remez-report
-retention behavior. They reject explicit bounded-retention selections at request
-validation: nested approximation histories do not yet have this pre-producer
-storage bound. Their source report is shared after materialization, avoiding
-failure-time report reconstruction. This transitional function behavior is
-outside the polynomial retention-budget guarantee.
-A rejection before source sealing can omit the legacy Remez report. The compact
-composition above retains its separately completed approximation under its
-explicit policy.
+Legacy `make_function_phase_request()` supports selective `source`,
+`normalized_target`, and `completion` retention. Source retention admits a
+conservative bound for the full Remez report, including nested root histories,
+and reserves its owner before Remez runs. A complete report is sealed even when
+the optimizer terminates without certification; requested source evidence and
+the approximation failure share that report. Later stages retain earlier
+completed evidence without reconstructing it.
+
+The declared `retention.max_bytes` applies to this report and all selected
+pipeline artifacts. When all three flags are false, the legacy API preserves
+its existing selection of all three artifacts, while honoring that cap
+(default: 1 GiB). Thus all-false flags do not express disabling every artifact
+on this legacy route. Select individual flags for selective retention, or use
+the standalone approximation and explicit composition APIs for compact
+approximation ownership. When source retention is disabled, approximation
+failure records actual completed optimizer termination without retaining the
+full report; preproduction failure has neither report nor termination.
 
 Infrastructure acquisition remains a distinct outer driver error, so an HPX
 life-cycle failure is not converted into a numerical failure or an
