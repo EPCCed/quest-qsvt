@@ -185,6 +185,8 @@ struct PipelineLoweringOptions final {
 struct PipelineRetentionOptions final {
 	bool source{false};
 	bool normalized_target{false};
+	/** Retain the completed unit-disc bound and its exact normalized target. */
+	bool norm_bound{false};
 	bool completion{false};
 	/** Cumulative admitted payload/owner bytes, excluding allocator metadata. */
 	std::size_t max_bytes{std::size_t{1} << 30U};
@@ -471,6 +473,9 @@ struct PipelinePartialEvidence final {
 	std::optional<int> original_support_shift;
 	std::optional<Real> projection_upper_bound;
 	std::optional<Real> admitted_gap_lower_bound;
+	/** Completed bound for normalized_target on its stated disc, without an
+	 * admission claim when the required gap was not established. */
+	std::shared_ptr<polynomial::SupNormEnclosure<Real> const> norm_bound;
 	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const> completion;
 	std::optional<PipelineNlftEvidence> nlft;
 	std::shared_ptr<std::vector<std::complex<Real>> const>
@@ -848,7 +853,8 @@ template <PipelineReal Real, typename Function>
 				detail::request_failure<Real>(PipelineRequestFailure::invalid_degree));
 	}
 	if (!detail::valid_phase_options(options) || options.retention.source ||
-	    options.retention.normalized_target || options.retention.completion) {
+	    options.retention.normalized_target || options.retention.norm_bound ||
+	    options.retention.completion) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));

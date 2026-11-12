@@ -213,6 +213,7 @@ struct PreparedPipelineTarget final {
 	std::shared_ptr<std::optional<polynomial::Laurent<std::complex<Real>>>>
 			target_owner;
 	std::optional<AdmittedSynthesisTarget<Real>> admitted;
+	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
 };
 
 struct PipelineAdmittedTargetFactory final {
@@ -679,7 +680,8 @@ template <PipelineRoute Route,
 	}
 	auto reservation =
 			PipelineArtifactReservation<Target, Real>{.state = std::move(retention)};
-	if (reservation.state.policy.normalized_target) {
+	if (reservation.state.policy.normalized_target ||
+	    reservation.state.policy.norm_bound) {
 		auto const bytes = checked_multiply(
 				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
 		auto admitted =

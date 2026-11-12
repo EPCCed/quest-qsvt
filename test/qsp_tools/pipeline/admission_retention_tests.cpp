@@ -91,6 +91,23 @@ auto check_rejected_bound(Options options) -> void {
 		REQUIRE_FALSE(absent);
 		REQUIRE(absent.error().available_evidence());
 		CHECK_FALSE(absent.error().available_evidence()->norm_bound);
+		// A selected bound must still own its exact polynomial when the
+		// independent source/target selections are absent.
+		options.retention.norm_bound = true;
+		options.retention.source = false;
+		options.retention.normalized_target = false;
+		auto bound_only = make_polynomial_control_request(target, options);
+		REQUIRE(bound_only);
+		auto associated =
+				admit_qsp(execution::SequencedExecutor{}, std::move(*bound_only));
+		REQUIRE_FALSE(associated);
+		REQUIRE(associated.error().available_evidence());
+		auto const& association = *associated.error().available_evidence();
+		CHECK_FALSE(association.source);
+		REQUIRE(association.normalized_target);
+		CHECK(association.normalized_target->coeffs_dense() ==
+		      target.coeffs_dense());
+		REQUIRE(association.norm_bound);
 	} else {
 		FAIL("Opt-in completed norm-bound retention is unavailable");
 	}

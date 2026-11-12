@@ -636,6 +636,13 @@ template <PipelineRoute Route, PipelineReal Real>
 			failure.evidence = prepared_partial(prepared);
 			return std::unexpected(std::move(failure));
 		}
+		if (prepared.norm_owner) {
+			// The optional owner and envelope were admitted before this producer.
+			// Sharing a completed report neither copies coefficients nor allocates.
+			prepared.norm_owner->emplace(*enclosure);
+			prepared.retention.evidence->norm_bound = {
+					prepared.norm_owner, &**prepared.norm_owner};
+		}
 		// Each norm report describes its own call. Admission also includes the
 		// initial coefficient pass when refinement performs a second call.
 		auto cumulative = checked_add(work, enclosure->work().total_work_units());
@@ -1312,10 +1319,35 @@ template <graph::GraphExecutor Executor,
 		                       PipelineStageFailure<Real>> prepared)
 		-> PipelineNodeTask<Real, AdmittedSynthesisTarget<Real>> {
 	auto normalized = submit_normalization_graph(context, std::move(prepared));
-	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 0};
+	auto const reservation_node =
+			graph::NodeId{.stage = graph::StageId::norm, .index = 0};
+	// Prepare ownership separately so a rejected retention policy never starts
+	// the numerical norm producer. Source/target owners remain in publication.
+	auto reserved = graph::dataflow_leaf(
+			context, reservation_node, graph::SemanticNode::target_prepare, 0,
+			std::move(normalized),
+			[](PreparedPipelineTarget<Real>&& target)
+					-> std::expected<PreparedPipelineTarget<Real>,
+					                 PipelineStageFailure<Real>> {
+				if (!target.options.retention.norm_bound)
+					return std::move(target);
+				using Bound = polynomial::SupNormEnclosure<Real>;
+				auto owner = reserve_pipeline_artifact<Bound>(
+						target.retention, true,
+						sizeof(polynomial::detail::SupNormEnclosureState<Real>));
+				if (!owner)
+					return std::unexpected(std::move(owner.error()));
+				target.retention = std::move(owner->state);
+				target.norm_owner = std::move(owner->owner);
+				return std::move(target);
+			});
+	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 1};
 	auto admitted = graph::dataflow_leaf_with_completion_metrics(
 			context, root, graph::SemanticNode::norm_batch,
-			graph::transient_resource_metrics(0), std::move(normalized),
+			graph::transient_resource_metrics(0),
+			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+			                       PipelineStageFailure<Real>>{
+					reservation_node, std::move(reserved)},
 			[](auto const& result) noexcept -> graph::GraphEventMetrics {
 				if (!result)
 					return {};
