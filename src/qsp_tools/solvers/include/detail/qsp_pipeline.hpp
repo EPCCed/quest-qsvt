@@ -285,12 +285,14 @@ class AdmittedSynthesisTarget final {
 
  private:
 	friend struct detail::PipelineAdmittedTargetFactory;
+	friend struct detail::PipelineRequestFactory;
 	AdmittedSynthesisTarget(
 			PipelineRoute route,
 			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
 			std::shared_ptr<polynomial_type const> target,
 			qsp_tools::polynomial::SupNormEnclosure<Real> enclosure,
 			Real gap,
+			std::size_t admission_work,
 			Real projection,
 			int shift,
 			bool outward_total_available)
@@ -299,6 +301,7 @@ class AdmittedSynthesisTarget final {
 				target_{std::move(target)},
 				enclosure_{std::move(enclosure)},
 				gap_{gap},
+				admission_work_{admission_work},
 				projection_upper_bound_{projection},
 				original_support_shift_{shift},
 				outward_total_available_{outward_total_available} {}
@@ -308,6 +311,7 @@ class AdmittedSynthesisTarget final {
 	std::shared_ptr<polynomial_type const> target_;
 	qsp_tools::polynomial::SupNormEnclosure<Real> enclosure_;
 	Real gap_;
+	std::size_t admission_work_;
 	Real projection_upper_bound_;
 	int original_support_shift_;
 	bool outward_total_available_;
@@ -779,6 +783,12 @@ class AdmittedSynthesisRequest final {
 namespace detail {
 
 struct PipelineRequestFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto has_certified_total_scope(
+			AdmittedSynthesisTarget<Real> const& target) noexcept -> bool {
+		return target.outward_total_available_;
+	}
+
 	template <PipelineReal Real, PipelineRoute Route>
 	[[nodiscard]] static auto admitted(AdmittedSynthesisTarget<Real> target,
 	                                   PipelineOptions<Real> options)
@@ -960,6 +970,24 @@ template <PipelineRoute Route, PipelineReal Real>
 		return std::unexpected(
 				request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
 				                      PipelineFailureCode::invalid_configuration));
+	}
+	if constexpr (Route == PipelineRoute::phases) {
+		if (options.max_outward_response_error &&
+		    !PipelineRequestFactory::has_certified_total_scope(target)) {
+			return std::unexpected(
+					request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
+					                      PipelineFailureCode::invalid_configuration));
+		}
+		if (target.projection_upper_bound() > options.projection_tolerance) {
+			return std::unexpected(PipelineFailure<Real>{
+					{.stage = PipelineStage::preparation, .index = 0},
+					PipelineFailureCode::invalid_polynomial,
+					PipelineToleranceFailure<Real>{
+							.kind = PipelineToleranceKind::projection,
+							.upper_bound = target.projection_upper_bound(),
+							.tolerance = options.projection_tolerance,
+							.direct_report = std::nullopt}});
+		}
 	}
 	if (!target.covers_margin(options.required_contractivity_margin)) {
 		return std::unexpected(

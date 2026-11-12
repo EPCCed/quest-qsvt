@@ -628,6 +628,7 @@ template <PipelineRoute Route, PipelineReal Real>
 		return std::unexpected(std::move(failure));
 	}
 	auto enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
+	auto work = std::size_t{};
 	for (auto refinement = false;; refinement = true) {
 		if (!enclosure) {
 			auto failure = map_weiss_failure<Real>(
@@ -635,6 +636,15 @@ template <PipelineRoute Route, PipelineReal Real>
 			failure.evidence = prepared_partial(prepared);
 			return std::unexpected(std::move(failure));
 		}
+		// Each norm report describes its own call. Admission also includes the
+		// initial coefficient pass when refinement performs a second call.
+		auto cumulative = checked_add(work, enclosure->work().total_work_units());
+		if (!cumulative) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::index_overflow, 0, 0,
+					prepared_partial(prepared)));
+		}
+		work = *cumulative;
 		auto reject = [&](weiss::Error cause) {
 			auto failure = map_weiss_failure<Real>(cause);
 			failure.evidence = prepared_partial(prepared);
@@ -648,7 +658,8 @@ template <PipelineRoute Route, PipelineReal Real>
 			return reject(gap.error());
 		if (*gap >= prepared.options.required_contractivity_margin) {
 			return PipelineAdmittedTargetFactory::create(
-					Route, prepared, std::move(target), std::move(*enclosure), *gap);
+					Route, prepared, std::move(target), std::move(*enclosure), *gap,
+					work);
 		}
 		if (refinement || !enclosure->resource_evidence()) {
 			return reject(enclosure->resource_evidence()
@@ -1308,9 +1319,9 @@ template <graph::GraphExecutor Executor,
 			[](auto const& result) noexcept -> graph::GraphEventMetrics {
 				if (!result)
 					return {};
-				return {
-						.logical_work = result->norm_enclosure().work().total_work_units(),
-						.has_logical_work = true};
+				return {.logical_work =
+				            PipelineAdmittedTargetFactory::admission_work(*result),
+				        .has_logical_work = true};
 			},
 			[](PreparedPipelineTarget<Real>&& target) {
 				return admit_normalized_target<Route>(target);
@@ -1709,12 +1720,16 @@ struct PolynomialPipelineBuilder {
 			Request request,
 			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
 			-> PipelineNodeTask<Real, value_type> {
-		auto completion_attachment =
-				completion_attachment_node<Real>(request.options().completion);
-		if (!completion_attachment) {
-			return body_failure_task<value_type>(
-					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
-					std::move(completion_attachment.error()));
+		auto completion_attachment = std::optional<graph::NodeId>{};
+		if constexpr (!AdmissionOnly) {
+			auto planned =
+					completion_attachment_node<Real>(request.options().completion);
+			if (!planned) {
+				return body_failure_task<value_type>(
+						graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+						std::move(planned.error()));
+			}
+			completion_attachment = *planned;
 		}
 		auto const validation_node =
 				graph::NodeId{.stage = graph::StageId::validation, .index = 0};

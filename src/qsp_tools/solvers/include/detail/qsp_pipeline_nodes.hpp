@@ -217,6 +217,12 @@ struct PreparedPipelineTarget final {
 
 struct PipelineAdmittedTargetFactory final {
 	template <PipelineReal Real>
+	[[nodiscard]] static auto admission_work(
+			AdmittedSynthesisTarget<Real> const& target) noexcept -> std::size_t {
+		return target.admission_work_;
+	}
+
+	template <PipelineReal Real>
 	[[nodiscard]] static auto prepare(
 			AdmittedSynthesisTarget<Real> const& target,
 			PipelineOptions<Real> options,
@@ -287,12 +293,14 @@ struct PipelineAdmittedTargetFactory final {
 			PreparedPipelineTarget<Real> const& prepared,
 			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
 			polynomial::SupNormEnclosure<Real> enclosure,
-			Real gap) -> AdmittedSynthesisTarget<Real> {
+			Real gap,
+			std::size_t admission_work) -> AdmittedSynthesisTarget<Real> {
 		return {route,
 		        prepared.source,
 		        std::move(target),
 		        std::move(enclosure),
 		        gap,
+		        admission_work,
 		        prepared.projection_upper_bound,
 		        prepared.original_support_shift,
 		        prepared.outward_total_available};
