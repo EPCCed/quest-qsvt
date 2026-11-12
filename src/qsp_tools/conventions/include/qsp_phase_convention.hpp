@@ -264,7 +264,8 @@ template <std::floating_point Real>
 		-> CanonicalWxImagU00Phases<Real> {
 	auto const source = phases.values();
 	std::vector<Real> values{source.begin(), source.end()};
-	values.front() += std::numbers::pi_v<Real> / Real{2};
+	values.front() = detail::gauge_argument(values.front()) +
+	                 std::numbers::pi_v<Real> / Real{2};
 	return CanonicalWxImagU00Phases<Real>{std::move(values)};
 }
 
@@ -293,6 +294,7 @@ template <std::floating_point Real>
 		-> CanonicalWxImagU00Phases<Real> {
 	auto const source = phases.values();
 	std::vector<Real> values{source.begin(), source.end()};
+	std::ranges::transform(values, values.begin(), detail::gauge_argument<Real>);
 	if (values.size() == 1U) {
 		values.front() = std::numbers::pi_v<Real> - values.front();
 		return CanonicalWxImagU00Phases<Real>{std::move(values)};
