@@ -5,6 +5,7 @@ add_executable(unit_tests_qsp_solvers)
 target_sources(
 	unit_tests_qsp_solvers
 	PRIVATE
+		approximation_composition_tests.cpp
 		classic_oracle_tests.cpp
 		classic_pipeline_tests.cpp
 		classic_request_test_support.cpp

@@ -9,6 +9,8 @@
 #include <complex>
 #include <cstddef>
 #include <expected>
+#include <limits>
+#include <new>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -148,4 +150,86 @@ TEST_CASE("Expected QSP endpoints translate length allocation failures",
 			std::get_if<PipelineRequestFailure>(&request.error().cause());
 	REQUIRE(cause != nullptr);
 	CHECK(*cause == PipelineRequestFailure::allocation_failure);
+}
+
+TEST_CASE("Dense Laurent target admission precedes its bounded allocator",
+          "[unit][qsp_solver][resource][support][allocation]") {
+	auto allocations = std::size_t{};
+	auto allocated_count = Eigen::Index{};
+	auto allocate = [&](Eigen::Index count) -> Eigen::VectorX<Scalar> {
+		++allocations;
+		allocated_count = count;
+		// The seam cannot allocate a large object even if admission regresses.
+		if (count > 33) {
+			throw std::bad_alloc{};
+		}
+		return Eigen::VectorX<Scalar>::Zero(count);
+	};
+	auto const prepare = [&](Laurent const& input, Options options) {
+		return qsp_tools::solvers::detail::prepare_retained_target<
+				PipelineRoute::controls, Real>(input, {}, options, {}, false, allocate);
+	};
+	auto input = Laurent{Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0}), 32};
+	auto options = Options{};
+
+	SECTION("coefficient cap") {
+		options.preparation.max_coefficients = 32U;
+		auto result = prepare(input, options);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause).kind ==
+		      PipelineInfrastructureFailureKind::coefficient_limit);
+		CHECK(allocations == 0U);
+	}
+	SECTION("byte cap") {
+		options.preparation.max_workspace_bytes = 231U * sizeof(Scalar) - 1U;
+		auto result = prepare(input, options);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause).kind ==
+		      PipelineInfrastructureFailureKind::workspace_limit);
+		CHECK(allocations == 0U);
+	}
+	SECTION("work cap") {
+		options.preparation.max_work = 263U;
+		auto result = prepare(input, options);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause).kind ==
+		      PipelineInfrastructureFailureKind::work_limit);
+		CHECK(allocations == 0U);
+	}
+	SECTION("admitted size is the allocated size") {
+		options.preparation = {.max_coefficients = 33U,
+		                       .max_workspace_bytes = 231U * sizeof(Scalar),
+		                       .max_work = 264U};
+		auto result = prepare(input, options);
+		REQUIRE(result.has_value());
+		CHECK(allocations == 1U);
+		CHECK(allocated_count == 33);
+		CHECK(result->target.size() == 33);
+		CHECK(result->target.coeffs_dense().head(32).isZero());
+		CHECK(result->target.at(32) == Scalar{0.25, 0.0});
+	}
+	SECTION("unrepresentable dense count is not an exhausted cap") {
+		input = Laurent{Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0}),
+		                std::numeric_limits<int>::max()};
+		options.preparation = {
+				.max_coefficients = std::numeric_limits<std::size_t>::max(),
+				.max_workspace_bytes = std::numeric_limits<std::size_t>::max(),
+				.max_work = std::numeric_limits<std::size_t>::max()};
+		auto result = prepare(input, options);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause).kind ==
+		      PipelineInfrastructureFailureKind::index_overflow);
+		CHECK(allocations == 0U);
+	}
+	SECTION("zero target ignores its unused extreme offset") {
+		input = Laurent{Eigen::VectorX<Scalar>::Zero(1),
+		                std::numeric_limits<int>::min()};
+		auto result = prepare(input, options);
+		REQUIRE(result.has_value());
+		CHECK(allocations == 1U);
+		CHECK(allocated_count == 1);
+		CHECK(result->target.offset() == 0);
+		CHECK(result->target.size() == 1);
+		CHECK(result->target.at(0) == Scalar{});
+	}
 }
