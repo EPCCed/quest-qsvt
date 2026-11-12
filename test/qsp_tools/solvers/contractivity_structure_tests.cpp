@@ -10,6 +10,37 @@ using namespace qsp_tools;
 using namespace qsp_tools::solvers;
 using namespace test::qsp_solvers;
 
+namespace {
+
+template <typename Request>
+auto check_explicit_admission(Request request) -> void {
+	if constexpr (requires {
+		admit_qsp(execution::SequencedExecutor{}, std::move(request));
+	}) {
+		auto admitted =
+				admit_qsp(execution::SequencedExecutor{}, std::move(request));
+		REQUIRE(admitted.has_value());
+		CHECK(admitted->route() == PipelineRoute::controls);
+		CHECK(admitted->polynomial().size() == 2);
+		CHECK(admitted->polynomial().at(0) == Scalar{0.125, 0.0});
+		CHECK(admitted->polynomial().at(1) == Scalar{0.125, 0.0});
+		CHECK(admitted->gap_lower_bound() >= 0.75);
+		CHECK(admitted->norm_enclosure().work().adaptive_work_units() == 0);
+	} else {
+		FAIL("The public admission operation is unavailable");
+	}
+}
+
+}  // namespace
+
+TEST_CASE("Explicit QSP admission accepts a coefficient bound without refinement",
+          "[unit][qsp_solver][contractivity][explicit-admission]") {
+	auto request = make_polynomial_control_request(
+			Laurent{{Scalar{0.125, 0.0}, Scalar{0.125, 0.0}}, 0});
+	REQUIRE(request.has_value());
+	check_explicit_admission(std::move(*request));
+}
+
 TEST_CASE("QSP seals contractivity admission before completion resource rejection",
           "[unit][qsp_solver][contractivity][admitted-target]") {
 	auto options = Options{};
