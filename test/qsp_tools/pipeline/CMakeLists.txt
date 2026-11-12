@@ -6,6 +6,7 @@ target_sources(
 			admission_sharing_tests.cpp
 			admission_threshold_tests.cpp
 			admitted_target_tests.cpp
+			admitted_retention_tests.cpp
 			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
 			late_inverse_evidence_tests.cpp
