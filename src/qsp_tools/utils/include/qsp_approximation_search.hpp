@@ -41,7 +41,11 @@ struct SearchLimits final {
 };
 
 /** Retain completed immutable candidates within the shared search byte cap. */
-enum class CandidateRetention : std::uint8_t { none, last_complete };
+enum class CandidateRetention : std::uint8_t {
+	none,
+	last_complete,
+	last_and_best
+};
 
 /** Deterministic progression from construction.degree in degree_step steps. */
 template <critical_point::interval_real Real>
@@ -70,7 +74,8 @@ class ToleranceRequest final {
 		     options.criterion.samples_per_interval < 2) ||
 		    options.criterion.norm != FittingNorm::scaled_absolute_maximum ||
 		    (options.retention != CandidateRetention::none &&
-		     options.retention != CandidateRetention::last_complete)) {
+		     options.retention != CandidateRetention::last_complete &&
+		     options.retention != CandidateRetention::last_and_best)) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
 		auto fixed =
@@ -129,6 +134,10 @@ struct ToleranceResult final {
 	/** Observation for last; absent if its criterion evaluation did not finish.
 	 */
 	std::optional<CriterionObservation<Real>> last_error;
+	/** Lowest comparable criterion observation; ties keep the earlier owner. */
+	std::optional<ChebyshevApproximation<Real>> best;
+	/** Observation belonging to best, under the same recorded criterion. */
+	std::optional<CriterionObservation<Real>> best_error;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
@@ -216,8 +225,9 @@ template <critical_point::interval_real Real, typename Function>
  * lerp(lower, upper, i/(N-1)) in round-to-nearest, including exact endpoints;
  * sampled acceptance never establishes a uniform bound. Each attempt is
  * admitted before allocating its request/output or invoking Remez. Requested
- * last-candidate retention includes its overlap with the next producer/output;
- * later failures share this owner without reconstructing its polynomial.
+ * last/best retention includes overlap with the next producer/output, counting
+ * an identical owner once. Later failures share these owners without copying
+ * their polynomials; an unobserved candidate cannot replace the best candidate.
  *
  * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
  * and collection visits, with dimension-cubed QR, dimension-squared backsolve
@@ -244,6 +254,9 @@ template <typename Executor,
 		return std::move(outcome);
 	};
 	auto const& original = request.construction();
+	auto const retain_last = request.retention() != CandidateRetention::none;
+	auto const retain_best =
+			request.retention() == CandidateRetention::last_and_best;
 	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
 	auto const step = static_cast<std::size_t>(request.degree_step());
 	auto degree = static_cast<std::size_t>(original.degree());
@@ -304,16 +317,23 @@ template <typename Executor,
 		                     sizeof(critical_point::interval_t<Real>);
 		auto const result_bytes = Size{sizeof(detail::Storage<Real>)} + fitting +
 		                          (Size{degree} + 1U) * sizeof(Real);
-		// Old last stays alive until the new immutable candidate is committed.
+		// Old last/best stay alive until the new candidate is committed. Sharing
+		// is determined by immutable owner identity, never coefficient equality.
 		// The temporary degree-specific request and stored request also coexist.
-		auto const retained =
-				outcome.last ? outcome.last->modeled_storage_bytes() : 0U;
-		auto const peak = Size{retained} + plan->producer_peak_payload_bytes +
+		auto retained =
+				Size{outcome.last ? outcome.last->modeled_storage_bytes() : 0U};
+		if (outcome.best &&
+		    (!outcome.last || std::addressof(outcome.best->polynomial()) !=
+		                          std::addressof(outcome.last->polynomial()))) {
+			retained = retained + outcome.best->modeled_storage_bytes();
+		}
+		auto const peak = retained + plan->producer_peak_payload_bytes +
 		                  result_bytes + fitting +
 		                  sizeof(FixedDegreeRequest<Real>) + sample_bytes;
-		// Validation of the final coefficients and criterion is also prepaid.
+		// Validation and the fixed-arity best comparison/handle commit are prepaid.
 		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
-		                  Size{2} * (Size{degree} + 1U) + 1U + sample_work;
+		                  Size{2} * (Size{degree} + 1U) + 1U + sample_work +
+		                  (retain_best ? 1U : 0U);
 		if (!result_bytes.value || !peak.value || !work.value) {
 			return fail(Failure{.code = FailureCode::resource_overflow});
 		}
@@ -347,7 +367,7 @@ template <typename Executor,
 			if (!candidate) {
 				return fail(std::move(candidate.error()));
 			}
-			if (request.retention() == CandidateRetention::last_complete) {
+			if (retain_last) {
 				outcome.last = *candidate;
 				outcome.last_error.reset();
 			}
@@ -356,11 +376,18 @@ template <typename Executor,
 			if (!observation) {
 				return fail(std::move(observation.error()));
 			}
-			if (request.retention() == CandidateRetention::last_complete) {
+			if (retain_last) {
 				outcome.last_error = *observation;
 			}
 			auto const error = std::visit(
 					[](auto const& value) { return value.value; }, *observation);
+			if (retain_best &&
+			    (!outcome.best_error ||
+			     error < std::visit([](auto const& value) { return value.value; },
+			                        *outcome.best_error))) {
+				outcome.best = *candidate;
+				outcome.best_error = *observation;
+			}
 			if (error <= request.criterion().tolerance) {
 				outcome.result = std::move(*candidate);
 				outcome.accepted_error = std::move(*observation);
