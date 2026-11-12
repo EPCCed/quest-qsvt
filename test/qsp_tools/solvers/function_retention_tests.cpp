@@ -4,6 +4,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <hpx/modules/executors.hpp>
 
+#include <limits>
 #include <memory>
 #include <variant>
 
@@ -140,4 +141,68 @@ TEST_CASE("A nonconverged function report shares its retained source ownership",
 	CHECK(report.upper_bound() > 0.2);
 	CHECK_THAT(report.polynomial().evaluate(0.0),
 	           Catch::Matchers::WithinAbs(0.25, 1e-12));
+}
+
+TEST_CASE(
+		"Function report retention is independent of the unused iteration cap",
+		"[unit][qsp_solver][remez][function_retention][report_sizing]") {
+	auto evaluations = std::size_t{};
+	auto options = PipelineOptions<double>{};
+	options.preparation.max_coefficients = 1;
+	options.retention = {.source = true, .max_bytes = 0};
+	auto run = [&] {
+		evaluations = 0;
+		auto request = make_function_phase_request<double>(
+				CountedRetentionFunction{&evaluations}, 1,
+				critical_point::interval_t<double>{-1.0, 1.0}, options);
+		REQUIRE(request);
+		return run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	};
+	auto denied = run();
+	REQUIRE_FALSE(denied);
+	CHECK(evaluations == 0);
+	auto const* cause =
+			std::get_if<PipelineInfrastructureFailure>(&denied.error().cause());
+	REQUIRE(cause);
+	REQUIRE(cause->kind == PipelineInfrastructureFailureKind::retention_limit);
+	auto const finite_report_charge = cause->requested;
+	REQUIRE(finite_report_charge > 0);
+
+	SECTION("legacy default retention") {
+		options.retention = {};
+	}
+	SECTION("explicit source retention with its exact finite report charge") {
+		options.retention.max_bytes = finite_report_charge;
+	}
+	auto check_completed = [](PipelineResult<double> const& result) {
+		REQUIRE_FALSE(result);
+		CHECK(result.error().location().stage == PipelineStage::materialization);
+		auto const* materialization_cause =
+				std::get_if<PipelineInfrastructureFailure>(&result.error().cause());
+		REQUIRE(materialization_cause);
+		CHECK(materialization_cause->kind ==
+		      PipelineInfrastructureFailureKind::coefficient_limit);
+		auto const& evidence = result.error().available_evidence();
+		REQUIRE(evidence);
+		REQUIRE(evidence->source);
+		auto const* source =
+				std::get_if<FunctionSourceEvidence<double>>(&*evidence->source);
+		REQUIRE(source);
+		CHECK(source->approximation.termination() ==
+		      remez::RemezTermination::Certified);
+		CHECK(source->approximation.iterations() == 1);
+		CHECK_THAT(source->approximation.polynomial().evaluate(0.5),
+		           Catch::Matchers::WithinAbs(0.125, 1e-12));
+	};
+	auto ordinary = run();
+	check_completed(ordinary);
+	auto const ordinary_evaluations = evaluations;
+	REQUIRE(ordinary_evaluations > 0);
+
+	// The callback certifies in iteration one, so neither its retained report
+	// nor the selected retention cap grows with the unused iteration allowance.
+	options.remez.max_iterations = std::numeric_limits<std::size_t>::max();
+	auto large_allowance = run();
+	CHECK(evaluations == ordinary_evaluations);
+	check_completed(large_allowance);
 }
