@@ -132,3 +132,89 @@ TEST_CASE(
 		CHECK(result.planned_peak_bytes > options.max_workspace_bytes);
 	}
 }
+
+TEST_CASE(
+		"Degree exhaustion can retain a complete nonconverged Remez candidate",
+		"[unit][remez][tolerance_search][search_retention]") {
+	auto remez_options = remez::RemezOptions<double>{};
+	remez_options.max_iterations = 1;
+	auto config = remez::RemezConfig<double>::create(remez_options);
+	REQUIRE(config);
+	auto method = approximation::CertifiedRemez<double>{*config};
+	auto evaluations = std::size_t{};
+	auto function = [&evaluations]<typename Scalar>(Scalar const& x) -> Scalar {
+		++evaluations;
+		return x * x / Scalar{4};
+	};
+	auto options =
+			approximation::ToleranceOptions<double>{.construction = {.degree = 0},
+			                                        .criterion = {.tolerance = 1e-10},
+			                                        .limits = {.max_degree = 0}};
+
+	SECTION("retention is disabled unless selected") {
+		auto request = approximation::ToleranceRequest<double>::create(options);
+		REQUIRE(request);
+		auto result = approximation::approximate_tolerance(
+				hpx::execution::sequenced_executor{}, method, function, *request);
+		CHECK_FALSE(result.result);
+		CHECK_FALSE(result.last);
+		CHECK(result.attempts == 1);
+		REQUIRE(result.failure);
+		REQUIRE(result.failure->exhausted);
+		CHECK(result.failure->exhausted->resource ==
+		      approximation::Resource::degree);
+	}
+	SECTION(
+			"the last complete candidate retains its scoped error and optimizer "
+			"stop") {
+		options.retention = approximation::CandidateRetention::last_complete;
+		auto request = approximation::ToleranceRequest<double>::create(options);
+		REQUIRE(request);
+		auto result = approximation::approximate_tolerance(
+				hpx::execution::sequenced_executor{}, method, function, *request);
+		CHECK_FALSE(result.result);
+		CHECK(result.attempts == 1);
+		REQUIRE(result.failure);
+		CHECK(result.failure->code == approximation::FailureCode::resource_limit);
+		REQUIRE(result.failure->exhausted);
+		CHECK(result.failure->exhausted->resource ==
+		      approximation::Resource::degree);
+		CHECK(result.failure->exhausted->requested == 1);
+		CHECK(result.failure->exhausted->available == 0);
+		REQUIRE(result.last);
+		CHECK(result.last->requested_degree() == 0);
+		CHECK(result.last->method() == "certified_remez");
+		CHECK(result.last->optimizer_termination() ==
+		      remez::RemezTermination::IterationLimit);
+		REQUIRE(result.last->error().uniform_upper_bound);
+		CHECK(result.last->error().uniform_upper_bound->value > 0.2);
+		REQUIRE(result.last->error().minimax_gap);
+		CHECK(result.last->error().minimax_gap->upper_bound > 0.2);
+		CHECK_FALSE(result.last->error().sampled_maximum);
+		REQUIRE(result.last->optimizer_stopping());
+		CHECK(result.last->optimizer_stopping()->absolute ==
+		      remez_options.absolute_tolerance);
+		REQUIRE(result.last->coefficients().size() == 1);
+		CHECK(std::abs(result.last->evaluate(0.0) - 0.25) < 1e-12);
+		auto shared = *result.last;
+		CHECK(shared.coefficients().data() == result.last->coefficients().data());
+		result = {};
+		CHECK(std::abs(shared.evaluate(0.0) - 0.25) < 1e-12);
+	}
+	SECTION("failure before production has no completed candidate to retain") {
+		options.retention = approximation::CandidateRetention::last_complete;
+		options.limits.max_work = 0;
+		auto request = approximation::ToleranceRequest<double>::create(options);
+		REQUIRE(request);
+		auto result = approximation::approximate_tolerance(
+				hpx::execution::sequenced_executor{}, method, function, *request);
+		CHECK_FALSE(result.result);
+		CHECK_FALSE(result.last);
+		CHECK(result.attempts == 0);
+		CHECK(evaluations == 0);
+		REQUIRE(result.failure);
+		REQUIRE(result.failure->exhausted);
+		CHECK(result.failure->exhausted->resource ==
+		      approximation::Resource::logical_work);
+	}
+}
