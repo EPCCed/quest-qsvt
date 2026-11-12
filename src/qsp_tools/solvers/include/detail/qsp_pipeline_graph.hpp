@@ -1,13 +1,13 @@
 #pragma once
 
 #include "qsp_pipeline_nodes.hpp"
+#include "detail/graph_publication.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
 #include <hpx/modules/futures.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +15,6 @@
 #include <expected>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -29,9 +28,9 @@ namespace qsp_tools::solvers::detail {
 
 namespace nlft_graph = nlft::details::nlft_graph_implementation;
 
-template <PipelineReal Real>
+template <PipelineReal Real, typename Value = PipelineReport<Real>>
 using PipelineNodeTask =
-		graph::IndexedNodeTask<PipelineReport<Real>, PipelineStageFailure<Real>>;
+		graph::IndexedNodeTask<Value, PipelineStageFailure<Real>>;
 
 struct PipelineFailureAccess final {
 	template <PipelineReal Real>
@@ -150,236 +149,98 @@ template <PipelineReal Real>
 			                              .available = cause.available}};
 }
 
-[[nodiscard]] inline auto classify_exception(
-		std::exception_ptr const& exception) noexcept
-		-> graph::InfrastructureFailure {
-	try {
-		if (exception) {
-			std::rethrow_exception(exception);
-		}
-	} catch (...) {
-		return graph::implementation::classify_current_exception();
-	}
-	return {.kind = graph::InfrastructureFailureKind::unexpected_exception};
-}
-
 template <PipelineReal Real>
-struct PipelineRootState final {
-	using Result = PipelineResult<Real>;
-
-	auto record(graph::NodeId root,
-	            graph::GraphEventOutcome outcome,
-	            Result result) -> void {
-		auto lock = std::scoped_lock{mutex};
-		if (!value) {
-			root_node = root;
-			root_outcome = outcome;
-			value.emplace(std::move(result));
-		}
-	}
-
-	std::mutex mutex;
-	graph::NodeId root_node{.stage = graph::StageId::validation, .index = 0};
-	graph::GraphEventOutcome root_outcome{
-			graph::GraphEventOutcome::infrastructure_failure};
-	std::optional<Result> value;
+struct PipelinePublication {
 	std::shared_ptr<PipelineEvidenceState<Real>> evidence;
-	hpx::promise<Result> promise;
-};
 
-class PipelineConstructionGuard final {
- public:
-	explicit PipelineConstructionGuard(
-			graph::implementation::GraphActivityCounter::Lease lease) noexcept
-			: lease_{std::move(lease)} {}
-	PipelineConstructionGuard(PipelineConstructionGuard const&) = delete;
-	auto operator=(PipelineConstructionGuard const&)
-			-> PipelineConstructionGuard& = delete;
-
-	auto complete() noexcept -> void {
-		if (!completed_.exchange(true, std::memory_order_acq_rel)) {
-			lease_.complete();
-		}
+	[[nodiscard]] static constexpr auto quiescence_failure_root(
+			graph::NodeId fallback,
+			graph::NodeId) noexcept -> graph::NodeId {
+		return fallback;
 	}
 
- private:
-	graph::implementation::GraphActivityCounter::Lease lease_;
-	std::atomic_bool completed_{};
+	[[nodiscard]] auto failure(graph::NodeId root,
+	                           graph::InfrastructureFailure cause) const
+			-> PipelineFailure<Real> {
+		return make_pipeline_infrastructure_failure<Real>(root, cause);
+	}
+
+	[[nodiscard]] auto failure(
+			graph::IndexedFailure<PipelineStageFailure<Real>> cause) const
+			-> PipelineFailure<Real> {
+		return public_failure<Real>(std::move(cause));
+	}
+
+	template <typename Value>
+	auto after_drain(std::expected<Value, PipelineFailure<Real>>& result)
+			const noexcept -> void {
+		if (!result) {
+			PipelineFailureAccess::retain_if_absent(result.error(), evidence->latest);
+		}
+	}
 };
+
+template <PipelineReal Real, typename Value = PipelineReport<Real>>
+using PipelineRootState =
+		graph::publication::RootState<std::expected<Value, PipelineFailure<Real>>,
+		                              PipelinePublication<Real>>;
+
+using PipelineConstructionGuard = graph::publication::ConstructionGuard;
 
 template <PipelineReal Real,
           graph::GraphExecutor Executor,
-          graph::GraphObserver Observer>
-struct PendingPipelineRootSeal final {
-	using Result = PipelineResult<Real>;
-	hpx::future<Result> public_result;
-	std::shared_ptr<PipelineRootState<Real>> state;
-	std::shared_ptr<PipelineConstructionGuard> construction;
-
-	auto record_failure(graph::NodeId root,
-	                    graph::InfrastructureFailure cause,
-	                    graph::GraphEventOutcome outcome =
-	                        graph::GraphEventOutcome::infrastructure_failure)
-			-> void {
-		state->record(
-				root, outcome,
-				Result{std::unexpected(
-						make_pipeline_infrastructure_failure<Real>(root, cause))});
-		construction->complete();
-	}
-};
+          graph::GraphObserver Observer,
+          typename Value = PipelineReport<Real>>
+using PendingPipelineRootSeal = graph::publication::PendingRootSeal<
+		std::expected<Value, PipelineFailure<Real>>,
+		PipelinePublication<Real>>;
 
 template <PipelineReal Real,
+          typename Value = PipelineReport<Real>,
           graph::GraphExecutor Executor,
           graph::GraphObserver Observer>
 [[nodiscard]] auto make_pipeline_root_seal(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId fallback,
 		std::shared_ptr<PipelineEvidenceState<Real>> evidence = {})
-		-> PendingPipelineRootSeal<Real, Executor, Observer> {
-	using Result = PipelineResult<Real>;
-	auto state = std::make_shared<PipelineRootState<Real>>();
-	state->evidence = evidence ? std::move(evidence)
-	                           : std::make_shared<PipelineEvidenceState<Real>>();
-	auto public_result = state->promise.get_future();
-	auto construction =
-			std::make_shared<PipelineConstructionGuard>(context.begin_activity());
-	auto idle = context.when_idle();
-
-	try {
-		auto sink = std::move(idle).then(
-				hpx::launch::sync,
-				[context, state,
-				 fallback](hpx::shared_future<void> quiescent) mutable noexcept {
-					auto root = fallback;
-					auto outcome = graph::GraphEventOutcome::infrastructure_failure;
-					auto publication = [&]() -> Result {
-						try {
-							if (quiescent.has_exception()) {
-								return std::unexpected(
-										make_pipeline_infrastructure_failure<Real>(
-												fallback,
-												classify_exception(quiescent.get_exception_ptr())));
-							}
-							auto lock = std::scoped_lock{state->mutex};
-							if (!state->value) {
-								return std::unexpected(
-										make_pipeline_infrastructure_failure<Real>(
-												fallback, graph::InfrastructureFailure{
-																			.kind = graph::InfrastructureFailureKind::
-																					unexpected_exception}));
-							}
-							root = state->root_node;
-							outcome = state->root_outcome;
-							return std::move(*state->value);
-						} catch (...) {
-							root = fallback;
-							outcome = graph::GraphEventOutcome::infrastructure_failure;
-							return std::unexpected(make_pipeline_infrastructure_failure<Real>(
-									fallback,
-									graph::implementation::classify_current_exception()));
-						}
-					}();
-					if (!publication) {
-						PipelineFailureAccess::retain_if_absent(publication.error(),
-						                                        state->evidence->latest);
-					}
-					context.finish(root, outcome);
-					try {
-						state->promise.set_value(std::move(publication));
-					} catch (...) {
-						// The promise has one producer and one future. Failure here is an
-						// internal HPX contract violation and cannot be represented without
-						// making the public future exceptional.
-						std::terminate();
-					}
-				});
-		static_cast<void>(sink);
-	} catch (...) {
-		construction->complete();
-		context.finish(fallback, graph::GraphEventOutcome::infrastructure_failure);
-		throw;
-	}
-	return {.public_result = std::move(public_result),
-	        .state = std::move(state),
-	        .construction = std::move(construction)};
+		-> PendingPipelineRootSeal<Real, Executor, Observer, Value> {
+	return graph::publication::make_root_seal<
+			std::expected<Value, PipelineFailure<Real>>>(
+			context, fallback,
+			PipelinePublication<Real>{
+					.evidence = evidence
+					                ? std::move(evidence)
+					                : std::make_shared<PipelineEvidenceState<Real>>()});
 }
 
-template <PipelineReal Real>
+template <PipelineReal Real, typename Value>
 auto bind_pipeline_root(
-		PipelineNodeTask<Real> root,
-		std::shared_ptr<PipelineRootState<Real>> const& state,
+		PipelineNodeTask<Real, Value> root,
+		std::shared_ptr<PipelineRootState<Real, Value>> const& state,
 		std::shared_ptr<PipelineConstructionGuard> const& construction) -> void {
-	using Result = PipelineResult<Real>;
 	auto const root_node = root.node;
-	auto weak = std::weak_ptr<PipelineRootState<Real>>{state};
 	try {
-		auto projection = std::move(root.task).then(
-				hpx::launch::sync,
-				hpx::unwrapping(
-						[weak, root_node](
-								graph::NodeResult<PipelineReport<Real>,
-								                  PipelineStageFailure<Real>> ready) mutable {
-							auto outcome = graph::GraphEventOutcome::success;
-							auto result = [&]() -> Result {
-								if (ready) {
-									return std::move(*ready);
-								}
-								outcome =
-										ready.error().body_error() != nullptr
-								        ? graph::GraphEventOutcome::body_failure
-								        : graph::GraphEventOutcome::infrastructure_failure;
-								return std::unexpected(
-										public_failure<Real>(std::move(ready.error())));
-							}();
-							if (auto shared = weak.lock()) {
-								shared->record(root_node, outcome, std::move(result));
-							}
-						}));
-		auto recovery =
-				std::move(projection)
-						.then(hpx::launch::sync,
-						      [weak, root_node,
-						       construction](hpx::future<void> completed) mutable noexcept {
-										if (completed.has_exception()) {
-											if (auto shared = weak.lock()) {
-												auto const failure =
-														classify_exception(completed.get_exception_ptr());
-												shared->record(
-														root_node,
-														graph::GraphEventOutcome::infrastructure_failure,
-														Result{std::unexpected(
-																make_pipeline_infrastructure_failure<Real>(
-																		root_node, failure))});
-											}
-										}
-										construction->complete();
-									});
-		static_cast<void>(recovery);
+		graph::publication::bind_root(
+				std::move(root), state, construction,
+				graph::publication::ValueProjection<Value, PipelineFailure<Real>>{});
 	} catch (...) {
-		auto const failure = graph::implementation::classify_current_exception();
-		state->record(
-				root_node, graph::GraphEventOutcome::infrastructure_failure,
-				Result{std::unexpected(
-						make_pipeline_infrastructure_failure<Real>(root_node, failure))});
-		construction->complete();
+		graph::publication::record_root_failure(
+				state, construction, root_node,
+				graph::implementation::classify_current_exception());
 	}
 }
 
 template <PipelineReal Real,
           graph::GraphExecutor Executor,
-          graph::GraphObserver Observer>
+          graph::GraphObserver Observer,
+          typename Value>
 [[nodiscard]] auto project_pipeline_root(
 		graph::GraphContext<Executor, Observer> const& context,
-		PipelineNodeTask<Real> root) -> hpx::future<PipelineResult<Real>> {
+		PipelineNodeTask<Real, Value> root)
+		-> hpx::future<std::expected<Value, PipelineFailure<Real>>> {
 	auto const root_node = root.node;
-	auto seal = make_pipeline_root_seal<Real>(context, root_node);
-	try {
-		bind_pipeline_root(std::move(root), seal.state, seal.construction);
-	} catch (...) {
-		seal.record_failure(root_node,
-		                    graph::implementation::classify_current_exception());
-	}
+	auto seal = make_pipeline_root_seal<Real, Value>(context, root_node);
+	bind_pipeline_root(std::move(root), seal.state, seal.construction);
 	return std::move(seal.public_result);
 }
 
