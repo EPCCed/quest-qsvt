@@ -2,14 +2,17 @@
 #include <gqsvt.hpp>
 #include <standard_qsvt.hpp>
 
+#include "circuit/numeric_bounds.hpp"
 #include "standard_premise_classifier.hpp"
 
 #include <algorithm>
 #include <array>
+#include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <complex>
 #include <Eigen/SVD>
 #include <expected>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -33,6 +36,90 @@ namespace {
 		-> std::expected<double, GuaranteeError> {
 	auto const result = left * right;
 	if (!std::isfinite(result)) {
+		return std::unexpected(GuaranteeError::ArithmeticOverflow);
+	}
+	return result;
+}
+
+[[nodiscard]] auto standard_robustness_fits(double block_error,
+                                           double alpha,
+                                           std::size_t degree) -> bool {
+	using boost::multiprecision::cpp_int;
+	auto const components = [](double value) {
+		auto exponent = 0;
+		auto const fraction = std::frexp(value, &exponent);
+		constexpr auto digits = std::numeric_limits<double>::digits;
+		return std::pair{cpp_int{std::ldexp(fraction, digits)}, exponent - digits};
+	};
+	auto const [error_significand, error_exponent] = components(block_error);
+	auto const [alpha_significand, alpha_exponent] = components(alpha);
+	auto const [maximum_significand, maximum_exponent] =
+			components(std::numeric_limits<double>::max());
+
+	// Compare 16*d^2*error <= DBL_MAX^2*alpha exactly. This rare overflow
+	// boundary needs only integers whose sizes are bounded by the scalar and
+	// size_t ranges; it does not depend on a wider floating-point type.
+	auto requested = cpp_int{cpp_int{degree} * degree * error_significand};
+	auto maximum =
+			cpp_int{maximum_significand * maximum_significand * alpha_significand};
+	auto const requested_exponent = error_exponent + 4;
+	auto const limit_exponent = 2 * maximum_exponent + alpha_exponent;
+	auto const common_exponent = std::min(requested_exponent, limit_exponent);
+	requested <<= requested_exponent - common_exponent;
+	maximum <<= limit_exponent - common_exponent;
+	return requested <= maximum;
+}
+
+[[nodiscard]] auto standard_robustness(double block_error,
+                                      double alpha,
+                                      std::size_t degree)
+		-> std::expected<double, GuaranteeError> {
+	if (degree == 0U || block_error == 0.0) {
+		return 0.0;
+	}
+
+	// Keep the ratio near one and restore its binary scale only after the
+	// square root and degree factor. The unscaled ratio need not fit in double.
+	auto error_exponent = 0;
+	auto alpha_exponent = 0;
+	auto const error_fraction = std::frexp(block_error, &error_exponent);
+	auto const alpha_fraction = std::frexp(alpha, &alpha_exponent);
+	auto exponent = error_exponent - alpha_exponent;
+	auto const infinity = std::numeric_limits<double>::infinity();
+	auto ratio = error_fraction / alpha_fraction;
+	// These residuals involve normal, bounded significands, so their signs
+	// survive rounding. Correct only downward rounding, preserving exact cases.
+	if (std::fma(-ratio, alpha_fraction, error_fraction) > 0.0) {
+		ratio = std::nextafter(ratio, infinity);
+	}
+	if (exponent % 2 != 0) {
+		ratio *= 2.0;
+		--exponent;
+	}
+	auto root = std::sqrt(ratio);
+	if (std::fma(-root, root, ratio) > 0.0) {
+		root = std::nextafter(root, infinity);
+	}
+	auto const degree_bound = circuit::size_to_up(degree);
+	if (!degree_bound) {
+		return std::unexpected(GuaranteeError::ArithmeticOverflow);
+	}
+	auto const multiplier = 4.0 * *degree_bound;
+	auto scaled = multiplier * root;
+	if (std::fma(multiplier, root, -scaled) > 0.0) {
+		scaled = std::nextafter(scaled, infinity);
+	}
+	auto const scale = exponent / 2;
+	auto result = std::ldexp(scaled, scale);
+	// Scaling a normal result back is exact; a subnormal result may have lost
+	// low bits. Raise it by one representable step if those bits rounded down.
+	if (std::isfinite(result) && std::ldexp(result, -scale) < scaled) {
+		result = std::nextafter(result, infinity);
+	}
+	if (!std::isfinite(result)) {
+		if (standard_robustness_fits(block_error, alpha, degree)) {
+			return std::numeric_limits<double>::max();
+		}
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	return result;
@@ -227,7 +314,7 @@ auto product(BlockEncodingGuarantee const& lhs,
 	auto alpha = checked_multiply(lhs.alpha, rhs.alpha);
 	auto first_error = checked_multiply(lhs.alpha, rhs.block_error);
 	auto second_error = checked_multiply(rhs.alpha, lhs.block_error);
-	if (!alpha || !first_error || !second_error) {
+	if (!alpha || *alpha == 0.0 || !first_error || !second_error) {
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	auto block_error = checked_add(*first_error, *second_error);
@@ -275,9 +362,8 @@ auto estimate_standard(QSVTTransform const& transform, ErrorBudget budget)
 	report.missing_premises =
 			detail::missing_standard_premises(guarantee.validation);
 	if (report.missing_premises.empty()) {
-		auto const ratio = guarantee.block_error / guarantee.alpha;
-		auto robustness = checked_multiply(
-				4.0 * static_cast<double>(transform.degree()), std::sqrt(ratio));
+		auto robustness = standard_robustness(guarantee.block_error,
+		                                      guarantee.alpha, transform.degree());
 		if (!robustness) {
 			return std::unexpected(robustness.error());
 		}
