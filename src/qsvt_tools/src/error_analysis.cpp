@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <complex>
 #include <Eigen/SVD>
@@ -38,6 +39,35 @@ namespace {
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	return result;
+}
+
+[[nodiscard]] auto standard_robustness_fits(double block_error,
+                                           double alpha,
+                                           std::size_t degree) -> bool {
+	using boost::multiprecision::cpp_int;
+	auto const components = [](double value) {
+		auto exponent = 0;
+		auto const fraction = std::frexp(value, &exponent);
+		constexpr auto digits = std::numeric_limits<double>::digits;
+		return std::pair{cpp_int{std::ldexp(fraction, digits)}, exponent - digits};
+	};
+	auto const [error_significand, error_exponent] = components(block_error);
+	auto const [alpha_significand, alpha_exponent] = components(alpha);
+	auto const [maximum_significand, maximum_exponent] =
+			components(std::numeric_limits<double>::max());
+
+	// Compare 16*d^2*error <= DBL_MAX^2*alpha exactly. This rare overflow
+	// boundary needs only integers whose sizes are bounded by the scalar and
+	// size_t ranges; it does not depend on a wider floating-point type.
+	auto requested = cpp_int{cpp_int{degree} * degree * error_significand};
+	auto maximum =
+			cpp_int{maximum_significand * maximum_significand * alpha_significand};
+	auto const requested_exponent = error_exponent + 4;
+	auto const limit_exponent = 2 * maximum_exponent + alpha_exponent;
+	auto const common_exponent = std::min(requested_exponent, limit_exponent);
+	requested <<= requested_exponent - common_exponent;
+	maximum <<= limit_exponent - common_exponent;
+	return requested <= maximum;
 }
 
 [[nodiscard]] auto standard_robustness(double block_error,
@@ -87,6 +117,9 @@ namespace {
 		result = std::nextafter(result, infinity);
 	}
 	if (!std::isfinite(result)) {
+		if (standard_robustness_fits(block_error, alpha, degree)) {
+			return std::numeric_limits<double>::max();
+		}
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	return result;

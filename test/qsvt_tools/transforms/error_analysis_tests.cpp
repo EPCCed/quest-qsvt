@@ -712,6 +712,21 @@ TEST_CASE("standard robustness accepts the largest finite upper bound",
 	CHECK(report->budget.encoding == std::numeric_limits<double>::max());
 }
 
+TEST_CASE("standard robustness rejects the adjacent unrepresentable upper bound",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 0x1p-1074;
+	guarantee.block_error = std::nextafter(
+			0x1.c71c71c71c71ap+966, std::numeric_limits<double>::infinity());
+	guarantee.full_oracle_error = 0.0;
+
+	// Raising the preceding fixture's significand from N to N+1 gives
+	// 9*(N+1)*2^50 - (2^53 - 1)^2 = 3377699720527871 > 0.
+	// Its exact robustness exceeds DBL_MAX, so saturation would be unsound.
+	CHECK(qsvt_tools::analysis::estimate_standard(standard_transform(guarantee)) ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
+}
+
 TEST_CASE("standard estimates enumerate every missing theorem premise",
           "[error-analysis][standard]") {
 	using Premise = qsvt_tools::analysis::StandardPremise;
