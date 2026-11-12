@@ -1,7 +1,8 @@
 add_executable(unit_tests_qsp_pipeline)
 target_sources(
 	unit_tests_qsp_pipeline
-	PRIVATE api_contract_tests.cpp
+	PRIVATE admitted_target_tests.cpp
+			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
 			late_inverse_evidence_tests.cpp
 			inverse_failure_lifecycle_tests.cpp
