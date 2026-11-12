@@ -33,6 +33,18 @@ template <PipelineReal Real>
 using PipelineNodeTask =
 		graph::IndexedNodeTask<PipelineReport<Real>, PipelineStageFailure<Real>>;
 
+struct PipelineFailureAccess final {
+	template <PipelineReal Real>
+	static auto retain_if_absent(
+			PipelineFailure<Real>& failure,
+			std::shared_ptr<PipelinePartialEvidence<Real>> const& evidence) noexcept
+			-> void {
+		if (!failure.evidence_) {
+			failure.evidence_ = evidence;
+		}
+	}
+};
+
 [[nodiscard]] constexpr auto pipeline_stage(graph::StageId stage) noexcept
 		-> PipelineStage {
 	switch (stage) {
@@ -171,6 +183,7 @@ struct PipelineRootState final {
 	graph::GraphEventOutcome root_outcome{
 			graph::GraphEventOutcome::infrastructure_failure};
 	std::optional<Result> value;
+	std::shared_ptr<PipelineEvidenceState<Real>> evidence;
 	hpx::promise<Result> promise;
 };
 
@@ -221,10 +234,13 @@ template <PipelineReal Real,
           graph::GraphObserver Observer>
 [[nodiscard]] auto make_pipeline_root_seal(
 		graph::GraphContext<Executor, Observer> const& context,
-		graph::NodeId fallback)
+		graph::NodeId fallback,
+		std::shared_ptr<PipelineEvidenceState<Real>> evidence = {})
 		-> PendingPipelineRootSeal<Real, Executor, Observer> {
 	using Result = PipelineResult<Real>;
 	auto state = std::make_shared<PipelineRootState<Real>>();
+	state->evidence = evidence ? std::move(evidence)
+	                           : std::make_shared<PipelineEvidenceState<Real>>();
 	auto public_result = state->promise.get_future();
 	auto construction =
 			std::make_shared<PipelineConstructionGuard>(context.begin_activity());
@@ -264,6 +280,10 @@ template <PipelineReal Real,
 									graph::implementation::classify_current_exception()));
 						}
 					}();
+					if (!publication) {
+						PipelineFailureAccess::retain_if_absent(publication.error(),
+						                                        state->evidence->latest);
+					}
 					context.finish(root, outcome);
 					try {
 						state->promise.set_value(std::move(publication));
@@ -576,11 +596,13 @@ template <PipelineReal Real>
 
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real>
+          PipelineReal Real,
+          typename Allocator = PipelineRetentionAllocator>
 [[nodiscard]] auto submit_completion_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		PreparedPipelineTarget<Real> prepared,
-		graph::NodeId attachment)
+		graph::NodeId attachment,
+		Allocator allocate = {})
 		-> graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<Real>>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -601,8 +623,8 @@ template <graph::GraphExecutor Executor,
 				completion_root, std::move(reserved.error()));
 	}
 	prepared.retention = reserved->state;
-	auto state =
-			std::make_shared<PreparedPipelineTarget<Real>>(std::move(prepared));
+	auto state = allocate.template operator()<PreparedPipelineTarget<Real>>(
+			std::move(prepared));
 	auto const norm_policy = weiss::details::NormOptions{
 			.max_grid_size = state->options.norm.max_grid_size,
 			.max_workspace_bytes = state->options.norm.max_workspace_bytes,
@@ -642,12 +664,28 @@ template <graph::GraphExecutor Executor,
 	return {attachment, std::move(attached)};
 }
 
+struct PipelineInverseSubmission final {
+	template <typename Context, typename Scalar>
+	[[nodiscard]] auto operator()(Context const& context,
+	                              nlft::details::NlftPlan plan,
+	                              polynomial::Laurent<Scalar> factor,
+	                              polynomial::Laurent<Scalar> target,
+	                              nlft_graph::PlanNodePlacement placement) const {
+		return nlft_graph::submit_inverse_graph(
+				context, std::move(plan), std::move(factor), std::move(target), true,
+				std::move(placement));
+	}
+};
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real>
+          PipelineReal Real,
+          typename Submission = PipelineInverseSubmission>
 [[nodiscard]] auto submit_gamma_graph(
 		graph::GraphContext<Executor, Observer> const& context,
-		std::shared_ptr<ReflectionInput<Real>> input)
+		std::shared_ptr<ReflectionInput<Real>> input,
+		std::size_t placement_base = 1,
+		Submission submission = {})
 		-> graph::IndexedNodeTask<ReflectionReady<Real>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -666,20 +704,25 @@ template <graph::GraphExecutor Executor,
 		return body_failure_task<ReflectionReady<Real>>(planner,
 		                                                std::move(failure));
 	}
-	auto placement = nlft_graph::PlanNodePlacement::create(
-			*plan, graph::StageId::inverse_nlft, 1);
-	if (!placement) {
-		return body_failure_task<ReflectionReady<Real>>(
-				planner, map_nlft_failure<Real>(placement.error()));
-	}
 	auto evidence = nlft_evidence(*plan);
+	if (auto const& retained = input->prepared.retention.evidence; retained) {
+		retained->nlft = evidence;
+	}
+	auto placement = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::inverse_nlft, placement_base);
+	if (!placement) {
+		auto failure = map_nlft_failure<Real>(placement.error());
+		failure.evidence = prepared_partial(input->prepared);
+		return body_failure_task<ReflectionReady<Real>>(planner,
+		                                                std::move(failure));
+	}
 	auto const attachment =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
-	auto submitted = nlft_graph::submit_inverse_graph(
-			context, std::move(*plan),
-			polynomial::Laurent<Complex>{input->completion->factor()},
-			polynomial::Laurent<Complex>{input->prepared.target}, true,
-			std::move(*placement));
+	auto submitted =
+			submission(context, std::move(*plan),
+			           polynomial::Laurent<Complex>{input->completion->factor()},
+			           polynomial::Laurent<Complex>{input->prepared.target},
+			           std::move(*placement));
 	if (!submitted) {
 		return body_failure_task<ReflectionReady<Real>>(
 				planner, map_nlft_failure<Real>(submitted.error()));
@@ -735,6 +778,11 @@ template <graph::GraphExecutor Executor,
 						.active_coefficient_leases =
 								final_telemetry.active_coefficient_leases,
 						.active_leases = final_telemetry.active_leases};
+				if (auto const& retained =
+				        state.data->input->prepared.retention.evidence;
+				    retained) {
+					retained->nlft = state.data->nlft;
+				}
 				state.workspace.reset();
 				return ReflectionReady<Real>{.data = std::move(state.data)};
 			});
@@ -1404,7 +1452,9 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
 	[[nodiscard]] static auto submit(
 			graph::GraphContext<Executor, Observer> const& context,
-			Request request) -> PipelineNodeTask<Real> {
+			Request request,
+			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
+			-> PipelineNodeTask<Real> {
 		auto completion_attachment =
 				completion_attachment_node<Real>(request.options().completion);
 		if (!completion_attachment) {
@@ -1469,7 +1519,8 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				graph::IndexedNodeTask<FunctionApproximationState<Request>,
 				                       PipelineStageFailure<Real>>{
 						approximation_node, std::move(approximation)},
-				[](FunctionApproximationState<Request>&& state)
+				[publication = std::move(publication)](
+						FunctionApproximationState<Request>&& state)
 						-> std::expected<FunctionMaterializationState<Real>,
 						                 PipelineStageFailure<Real>> {
 					auto const count = static_cast<std::size_t>(
@@ -1486,7 +1537,8 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 							.policy = {.source = true,
 							           .normalized_target = true,
 							           .completion = true,
-							           .max_bytes = std::numeric_limits<std::size_t>::max()}};
+							           .max_bytes = std::numeric_limits<std::size_t>::max()},
+							.publication = publication};
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
 									std::move(legacy), true, std::size_t{});
@@ -1537,7 +1589,9 @@ struct PolynomialPipelineBuilder {
 	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
 	[[nodiscard]] static auto submit(
 			graph::GraphContext<Executor, Observer> const& context,
-			Request request) -> PipelineNodeTask<Real> {
+			Request request,
+			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
+			-> PipelineNodeTask<Real> {
 		auto completion_attachment =
 				completion_attachment_node<Real>(request.options().completion);
 		if (!completion_attachment) {
@@ -1560,7 +1614,7 @@ struct PolynomialPipelineBuilder {
 				0,
 				graph::IndexedNodeTask<Request, PipelineStageFailure<Real>>{
 						validation_node, std::move(validation)},
-				[](Request&& owned)
+				[publication = std::move(publication)](Request&& owned)
 						-> std::expected<PolynomialMaterializationState<Request>,
 						                 PipelineStageFailure<Real>> {
 					auto admitted = admit_preparation<Real>(owned.polynomial(),
@@ -1571,8 +1625,8 @@ struct PolynomialPipelineBuilder {
 					auto const bytes = checked_multiply(
 							static_cast<std::size_t>(owned.polynomial().size()),
 							sizeof(std::complex<Real>));
-					auto retention =
-							PipelineRetentionState<Real>{.policy = owned.options().retention};
+					auto retention = PipelineRetentionState<Real>{
+							.policy = owned.options().retention, .publication = publication};
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
 									std::move(retention), owned.options().retention.source,
@@ -1643,7 +1697,8 @@ template <graph::GraphExecutor Executor,
 		auto seal = make_pipeline_root_seal<Real>(context, validation);
 		auto failure_root = validation;
 		try {
-			auto root = PipelineBuilder<Request>::submit(context, std::move(request));
+			auto root = PipelineBuilder<Request>::submit(context, std::move(request),
+			                                             seal.state->evidence);
 			failure_root = root.node;
 			bind_pipeline_root(std::move(root), seal.state, seal.construction);
 		} catch (...) {
