@@ -1,5 +1,8 @@
 #include "trial.hpp"
 #include "weiss.hpp"
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+#include "trial_fault_probe.hpp"
+#endif
 
 #include <hpx/algorithm.hpp>
 #include <hpx/execution.hpp>
@@ -28,6 +31,10 @@ constexpr auto stage = graph::StageId::completion;
 constexpr auto join_node = graph::NodeId{stage, 1081};
 
 struct State final {
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+	// Declared first so the sentinel is destroyed after every owned buffer.
+	std::shared_ptr<void> ownership_probe;
+#endif
 	Context context;
 	Values input;
 	Values output;
@@ -86,6 +93,9 @@ auto evaluate(State& state, graph::BlockSpec block) -> BlockResult {
 
 template <bool Observe>
 auto scoped_evaluate(State& state, std::size_t index) -> IndexedResult {
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+	auto body_probe = fault_probe::BodyScope{};
+#endif
 	auto const node = graph::NodeId{stage, 825 + index};
 	auto worker = std::optional<FloatingObservation>{};
 	if constexpr (Observe) worker = observe_environment();
@@ -167,13 +177,17 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 	}
 	auto const count = input.size();
 	auto state = std::make_shared<State>(State{
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+			.ownership_probe = fault_probe::take_ownership(),
+#endif
 			.context = *context,
 			.input = std::move(input),
 			.output = Values(count),
 			.blocks = qsp_tools::weiss::details::pointwise_blocks(count),
 			.statuses = std::vector<qsp_tools::weiss::details::indexed_task_status>(count),
 			.outcomes = {},
-			.observations = {}});
+			.observations = {},
+	});
 	state->outcomes.resize(state->blocks.size());
 	if constexpr (Observe) {
 		state->observations.reserve(state->blocks.size());
@@ -208,6 +222,9 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 						[state](std::size_t index) {
 							return scoped_evaluate<Observe>(*state, index);
 						}, indices);
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+				fault_probe::after_bulk_launch();
+#endif
 				auto tasks = std::vector<graph::IndexedNodeTask<std::monostate, Failure>>{};
 				tasks.reserve(futures.size());
 				for (auto index = std::size_t{}; index < futures.size(); ++index) {
