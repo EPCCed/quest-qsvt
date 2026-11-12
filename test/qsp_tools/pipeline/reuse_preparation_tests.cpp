@@ -11,8 +11,13 @@ using qsp_pipeline_test::Scalar;
 
 TEST_CASE("Reuse prospectively admits its actual dense execution copy",
           "[unit][qsp][pipeline][reuse-preparation]") {
-	auto request = make_polynomial_control_request(
-			polynomial::Laurent<Scalar>{{Scalar{0.25, 0.0}}, 32});
+	Eigen::VectorX<Scalar> coefficients =
+			Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0});
+	auto source = polynomial::Laurent<Scalar>{std::move(coefficients), 32};
+	REQUIRE(source.offset() == 32);
+	REQUIRE(source.size() == 1);
+	REQUIRE(source.coeffs_dense()(0) == Scalar{0.25, 0.0});
+	auto request = make_polynomial_control_request(std::move(source));
 	REQUIRE(request);
 	auto admitted =
 			admit_qsp(execution::SequencedExecutor{}, std::move(*request));
@@ -81,20 +86,26 @@ TEST_CASE("Reuse prospectively admits its actual dense execution copy",
 	}
 }
 
-TEST_CASE("Offset monomial admission uses the exact dense target",
+TEST_CASE("Compact and dense monomials have the same certified norm",
           "[unit][qsp][pipeline][reuse-preparation]") {
-	// Isolate the unexpected admission rejection before the copy-limit checks.
 	// Both representations denote exactly z^32 / 4 on the closed unit disc.
+	// An explicit vector avoids treating the exponent as a list coefficient.
 	auto dense = Eigen::VectorX<Scalar>::Zero(33).eval();
 	dense(32) = Scalar{0.25, 0.0};
 	auto target_polynomial = polynomial::Laurent<Scalar>{std::move(dense), 0};
 	SECTION("compact source") {
-		target_polynomial =
-				qsp_tools::polynomial::Laurent<Scalar>{{Scalar{0.25, 0.0}}, 32};
+		Eigen::VectorX<Scalar> compact =
+				Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0});
+		target_polynomial = polynomial::Laurent<Scalar>{std::move(compact), 32};
+		REQUIRE(target_polynomial.offset() == 32);
+		REQUIRE(target_polynomial.size() == 1);
 	}
-	SECTION("dense prepared source") {}
-	auto input =
-			polynomial::make_certified_disc_norm_input(target_polynomial, Scalar{}, 1.0);
+	SECTION("dense prepared source") {
+		REQUIRE(target_polynomial.offset() == 0);
+		REQUIRE(target_polynomial.size() == 33);
+	}
+	auto input = polynomial::make_certified_disc_norm_input(target_polynomial,
+	                                                        Scalar{}, 1.0);
 	REQUIRE(input);
 	auto options = polynomial::SupNormOptions<double>{};
 	options.maximum_adaptive_work = 0;
