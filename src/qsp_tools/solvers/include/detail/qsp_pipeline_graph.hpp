@@ -1364,30 +1364,34 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				[publication = std::move(publication)](Request&& owned)
 						-> std::expected<FunctionApproximationState<Request>,
 						                 PipelineStageFailure<Real>> {
-					// The legacy default retained every upstream artifact. Explicit
-					// source retention selects the caller's finite retention policy.
+					// No selected flags preserve the legacy artifact selection, while
+					// any explicit selection remains selective. Both honor the byte cap.
 					auto policy = owned.options().retention;
-					if (!policy.source) {
-						policy = {.source = true,
-						          .normalized_target = true,
-						          .completion = true,
-						          .max_bytes = std::numeric_limits<std::size_t>::max()};
+					if (!policy.source && !policy.normalized_target &&
+					    !policy.completion) {
+						policy.source = true;
+						policy.normalized_target = true;
+						policy.completion = true;
 					}
 					// Includes coefficient, alternation, root-isolation and provenance
 					// payloads. The reservation adds its owner and evidence envelope;
 					// this retention charge is not a bound on producer scratch or RSS.
-					auto plan = remez::detail::plan_remez_report_resources<Real>(
-							owned.degree(), owned.remez_config());
-					if (!plan) {
-						return std::unexpected(stage_failure<Real>(
-								PipelineFailureCode::approximation_failure,
-								PipelineApproximationFailure<Real>{.cause = plan.error()}));
+					auto report_bytes = std::size_t{};
+					if (policy.source) {
+						auto plan = remez::detail::plan_remez_report_resources<Real>(
+								owned.degree(), owned.remez_config());
+						if (!plan) {
+							return std::unexpected(stage_failure<Real>(
+									PipelineFailureCode::approximation_failure,
+									PipelineApproximationFailure<Real>{.cause = plan.error()}));
+						}
+						report_bytes = plan->report_payload_bytes;
 					}
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
 									PipelineRetentionState<Real>{.policy = policy,
 									                             .publication = publication},
-									true, plan->report_payload_bytes);
+									policy.source, report_bytes);
 					if (!reserved) {
 						return std::unexpected(std::move(reserved.error()));
 					}
@@ -1403,15 +1407,22 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 					auto source = reserved->commit(
 							PipelineSourceEvidence<Real>{FunctionSourceEvidence<Real>{
 									.approximation = std::move(*report)}});
-					reserved->state.evidence->source = source;
+					if (policy.source) {
+						reserved->state.evidence->source = source;
+					}
 					auto const& approximation =
 							std::get<FunctionSourceEvidence<Real>>(*source).approximation;
 					if (approximation.termination() !=
 					    remez::RemezTermination::Certified) {
+						auto retained = std::shared_ptr<remez::RemezReport<Real> const>{};
+						if (policy.source) {
+							retained = {source, std::addressof(approximation)};
+						}
 						return std::unexpected(stage_failure<Real>(
 								PipelineFailureCode::approximation_failure,
 								PipelineApproximationFailure<Real>{
-										.report = {source, std::addressof(approximation)}},
+										.report = std::move(retained),
+										.termination = approximation.termination()},
 								reserved->state.evidence));
 					}
 					return FunctionApproximationState<Request>{

@@ -167,3 +167,63 @@ TEST_CASE("Unretained function nonconvergence keeps its compact termination",
 	}(*cause);
 	CHECK_FALSE(result.error().available_evidence());
 }
+
+TEST_CASE("Legacy default artifact selection preserves the declared finite cap",
+          "[unit][qsp_solver][remez][function_retention_policy]") {
+	auto evaluations = std::size_t{};
+	auto options = PipelineOptions<double>{};
+	options.preparation.max_coefficients = 1;
+	options.retention.max_bytes = 0;
+	auto run = [&] {
+		evaluations = 0;
+		auto request = make_function_phase_request<double>(
+				CountedPolicyFunction{&evaluations}, 1,
+				critical_point::interval_t<double>{-1.0, 1.0}, options);
+		REQUIRE(request);
+		CHECK_FALSE(request->options().retention.source);
+		CHECK_FALSE(request->options().retention.normalized_target);
+		CHECK_FALSE(request->options().retention.completion);
+		CHECK(request->options().retention.max_bytes ==
+		      options.retention.max_bytes);
+		return run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	};
+	auto denied = run();
+	REQUIRE_FALSE(denied);
+	CHECK(evaluations == 0);
+	CHECK(denied.error().location().stage == PipelineStage::approximation);
+	auto const* cause =
+			std::get_if<PipelineInfrastructureFailure>(&denied.error().cause());
+	REQUIRE(cause);
+	CHECK(cause->kind == PipelineInfrastructureFailureKind::retention_limit);
+	CHECK(cause->available == 0);
+	REQUIRE(cause->requested > 0);
+	CHECK_FALSE(denied.error().available_evidence());
+	auto const source_charge = cause->requested;
+
+	options.retention.max_bytes = source_charge - 1U;
+	auto below = run();
+	REQUIRE_FALSE(below);
+	CHECK(evaluations == 0);
+	CHECK(below.error().location().stage == PipelineStage::approximation);
+	auto const* below_cause =
+			std::get_if<PipelineInfrastructureFailure>(&below.error().cause());
+	REQUIRE(below_cause);
+	CHECK(below_cause->kind ==
+	      PipelineInfrastructureFailureKind::retention_limit);
+	CHECK(below_cause->requested == source_charge);
+	CHECK(below_cause->available == source_charge - 1U);
+
+	options.retention.max_bytes = source_charge;
+	auto admitted = run();
+	REQUIRE_FALSE(admitted);
+	CHECK(evaluations > 0);
+	CHECK(admitted.error().location().stage == PipelineStage::materialization);
+	auto const& evidence = admitted.error().available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->source);
+	auto const* source =
+			std::get_if<FunctionSourceEvidence<double>>(&*evidence->source);
+	REQUIRE(source);
+	CHECK(source->approximation.termination() ==
+	      remez::RemezTermination::Certified);
+}
