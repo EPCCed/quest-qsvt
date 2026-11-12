@@ -111,10 +111,18 @@ template <PipelineReal Real>
 }
 
 template <PipelineReal Real>
+struct PipelineEvidenceState final {
+	// Producers update this sequentially. The public seal reads only after
+	// graph drainage, when no producer can still mutate a retained envelope.
+	std::shared_ptr<PipelinePartialEvidence<Real>> latest;
+};
+
+template <PipelineReal Real>
 struct PipelineRetentionState final {
 	PipelineRetentionOptions policy;
 	std::shared_ptr<PipelinePartialEvidence<Real>> evidence;
 	std::size_t admitted_bytes{};
+	std::shared_ptr<PipelineEvidenceState<Real>> publication;
 };
 
 struct PipelineRetentionAllocator final {
@@ -174,6 +182,9 @@ template <typename Artifact,
 										*previous.evidence)
 			        : allocate.template operator()<PipelinePartialEvidence<Real>>();
 			next.admitted_bytes = *admitted;
+		}
+		if (next.publication) {
+			next.publication->latest = next.evidence;
 		}
 		return PipelineArtifactReservation<Artifact, Real>{
 				.state = std::move(next), .owner = std::move(owner)};

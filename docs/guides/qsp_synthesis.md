@@ -303,10 +303,10 @@ ownership slot, and evidence envelope; allocator bookkeeping and process RSS
 are outside this model. A retention cap or ownership-allocation rejection
 reports `retention_limit` or `retention_allocation_failure`, with the attempted
 cumulative byte charge and cap. Earlier committed artifacts remain available.
-Completed payloads move into immutable shared ownership, so publication of an
-inverse-plan failure shares existing polynomials and reports without copying
-them or allocating another payload. The failure can outlive the request and
-all stage-local objects.
+Completed payloads move into immutable shared ownership, so publication of a
+planning or later graph failure shares existing polynomials and reports
+without copying them or allocating another payload. The failure can outlive
+the request and all stage-local objects.
 
 In particular, a positive `nlft.max_resident_bytes` of one byte rejects inverse
 planning after Weiss completion for the small nonzero targets covered by
@@ -316,6 +316,17 @@ The failure retains the requested source, exact normalized target, explicit
 original NLFT resource cause and stage/index. A prepared target alone does not
 assert admission; a completed Weiss factor does not certify lowered phases or
 control matrices. No admitted NLFT plan is attached when planning fails.
+
+After inverse planning succeeds, the admitted plan summary accompanies the
+requested upstream artifacts through placement, setup, submission, task-body,
+and recoverable infrastructure failures. Root-future exception translation
+also retains the latest committed artifacts. The fallback preserves richer
+evidence already attached by a stage and leaves the original typed cause and
+stage/index unchanged. Public readiness follows drainage of submitted graph
+work, required lease release, and completion of graph observation. Controlled
+regressions in `test/qsp_tools/pipeline/` exercise these boundaries under the
+sequenced and scheduled executors, including reversed sibling completion
+orders. Fault injection remains an internal test seam.
 
 `PipelineNlftEvidence::final_telemetry` is optional. It is populated only after
 the workspace measurements are captured; an absent measurement differs from

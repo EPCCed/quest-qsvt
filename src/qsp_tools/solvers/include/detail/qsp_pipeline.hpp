@@ -41,6 +41,7 @@ namespace graph = qsp_tools::detail::graph_execution;
 struct PipelineReportFactory;
 struct PipelineRequestFactory;
 struct PipelineAdmittedTargetFactory;
+struct PipelineFailureAccess;
 template <typename Request>
 struct PipelineBuilder;
 }  // namespace detail
@@ -498,6 +499,7 @@ class PipelineFailure final {
 	}
 
  private:
+	friend struct detail::PipelineFailureAccess;
 	PipelineFailureLocation location_{};
 	PipelineFailureCode code_{PipelineFailureCode::unknown_failure};
 	PipelineFailureCause<Real> cause_;
