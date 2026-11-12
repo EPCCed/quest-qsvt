@@ -596,6 +596,25 @@ template <PipelineReal Real>
 	                     .index = *attachment};
 }
 
+// A converged generic norm enclosure can still straddle the admission
+// threshold. Tighten its positive accuracy target using directed arithmetic;
+// a nonpositive result cannot request further representable slack here.
+template <PipelineReal Real>
+[[nodiscard]] auto admission_refinement_tolerance(
+		polynomial::SupNormEnclosure<Real> const& enclosure,
+		Real margin) -> std::expected<Real, weiss::Error> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding)
+		return std::unexpected(weiss::Error::DirectedRoundingFailure);
+	auto const tolerance = (Interval::point(Real{1}) - Interval::point(margin) -
+	                        Interval::point(enclosure.lower_bound())) *
+	                       Interval::point(Real{0.5});
+	if (tolerance.is_empty() || !std::isfinite(tolerance.lower_unchecked()))
+		return std::unexpected(weiss::Error::OutwardArithmeticFailure);
+	return std::max(Real{}, tolerance.lower_unchecked());
+}
+
 template <PipelineRoute Route, PipelineReal Real>
 [[nodiscard]] auto admit_normalized_target(
 		PreparedPipelineTarget<Real> const& prepared)
@@ -629,6 +648,7 @@ template <PipelineRoute Route, PipelineReal Real>
 	}
 	auto enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
 	auto work = std::size_t{};
+	auto adaptive_work = std::size_t{};
 	for (auto refinement = false;; refinement = true) {
 		if (!enclosure) {
 			auto failure = map_weiss_failure<Real>(
@@ -640,18 +660,22 @@ template <PipelineRoute Route, PipelineReal Real>
 			// The optional owner and envelope were admitted before this producer.
 			// Sharing a completed report neither copies coefficients nor allocates.
 			prepared.norm_owner->emplace(*enclosure);
-			prepared.retention.evidence->norm_bound = {
-					prepared.norm_owner, &**prepared.norm_owner};
+			prepared.retention.evidence->norm_bound = {prepared.norm_owner,
+			                                           &**prepared.norm_owner};
 		}
 		// Each norm report describes its own call. Admission also includes the
-		// initial coefficient pass when refinement performs a second call.
+		// initial coefficient pass and every threshold-driven refinement call.
 		auto cumulative = checked_add(work, enclosure->work().total_work_units());
-		if (!cumulative) {
+		auto cumulative_adaptive =
+				checked_add(adaptive_work, enclosure->work().adaptive_work_units());
+		if (!cumulative || !cumulative_adaptive ||
+		    *cumulative_adaptive > prepared.options.norm.max_work) {
 			return std::unexpected(resource_failure<Real>(
 					PipelineInfrastructureFailureKind::index_overflow, 0, 0,
 					prepared_partial(prepared)));
 		}
 		work = *cumulative;
+		adaptive_work = *cumulative_adaptive;
 		auto reject = [&](weiss::Error cause) {
 			auto failure = map_weiss_failure<Real>(cause);
 			failure.evidence = prepared_partial(prepared);
@@ -668,14 +692,32 @@ template <PipelineRoute Route, PipelineReal Real>
 					Route, prepared, std::move(target), std::move(*enclosure), *gap,
 					work);
 		}
-		if (refinement || !enclosure->resource_evidence()) {
-			return reject(enclosure->resource_evidence()
-												? weiss::details::map_sup_norm_resource(
-															enclosure->resource_evidence()->kind())
-												: weiss::Error::InsufficientContractivityMargin);
+		if (refinement && enclosure->resource_evidence()) {
+			return reject(weiss::details::map_sup_norm_resource(
+					enclosure->resource_evidence()->kind()));
 		}
-		options.maximum_adaptive_work = prepared.options.norm.max_work;
+		if (enclosure->termination() ==
+		    polynomial::SupNormTermination::CertifiedTolerance) {
+			auto tolerance = admission_refinement_tolerance(
+					*enclosure, prepared.options.required_contractivity_margin);
+			if (!tolerance)
+				return reject(tolerance.error());
+			if (*tolerance <= Real{})
+				return reject(weiss::Error::InsufficientContractivityMargin);
+			options.absolute_tolerance = *tolerance;
+			options.relative_tolerance = Real{};
+		} else if (!enclosure->resource_evidence()) {
+			// Analytic completion and precision stall are terminal; a narrower
+			// requested accuracy cannot create an established gap from them.
+			return reject(weiss::Error::InsufficientContractivityMargin);
+		}
+		// Repeated norm calls share one adaptive budget. Mandatory baseline work
+		// remains separately counted in the cumulative admission metric above.
+		options.maximum_adaptive_work =
+				prepared.options.norm.max_work - adaptive_work;
 		config = polynomial::SupNormConfig<Real>::create(options);
+		if (!config)
+			return reject(weiss::details::map_sup_norm_failure(config.error()));
 		enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
 	}
 }
