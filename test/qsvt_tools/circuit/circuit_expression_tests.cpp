@@ -383,7 +383,12 @@ TEST_CASE(
 	auto const first_copy = first;
 	auto const second = share(gate(PauliX{Qubit{1U}}));
 	using shared_type = decltype(first);
+	using mutable_shared_type = std::remove_const_t<shared_type>;
 
+	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_copy_assignable_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_move_assignable_v<mutable_shared_type>);
 	STATIC_REQUIRE(
 			std::same_as<decltype(std::declval<shared_type&>().expression()),
 	                 GateExpr<PauliX> const&>);
