@@ -351,7 +351,8 @@ using block_encoding_return_t =
  * \frac{A}{\alpha}\f$; zero/effectively-zero matrices use \f$\alpha=1\f$.
  * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n −
  * A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal square
- * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
+ * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$ using the same singular values and
+ * left/right singular vectors from the normalization SVD.
  * - Assemble
  *  \f[
  *  U = \begin{bmatrix}
@@ -370,7 +371,7 @@ using block_encoding_return_t =
  * @tparam Derived  Eigen matrix base type of A.
  * @param A_in      Input matrix A (real or complex).
  * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on
- * failure (e.g., nonzero \f$\alpha\f$ below tolerance or non‑PSD B/C).
+ * invalid matrix data, decomposition failure, or invalid normalization.
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
@@ -415,34 +416,51 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	auto const n = A.cols();
 
 	constexpr RealScalar norm_tolerance = RealScalar{1e-12};
-	auto alphaOpt = spectral_norm(A, norm_tolerance);
-	if (!alphaOpt) {
-		if (A.size() == 0 || A.cwiseAbs().maxCoeff() > norm_tolerance) {
+	if (A.size() == 0 || !A.allFinite()) {
+		return std::nullopt;
+	}
+	Eigen::BDCSVD<Padded_Matrix> svd(A,
+	                                 Eigen::ComputeFullU | Eigen::ComputeFullV);
+	if (svd.info() != Eigen::Success || svd.singularValues().size() == 0) {
+		return std::nullopt;
+	}
+	RealScalar alpha = svd.singularValues().maxCoeff();
+	if (!std::isfinite(alpha)) {
+		return std::nullopt;
+	}
+	if (alpha < norm_tolerance) {
+		if (A.cwiseAbs().maxCoeff() > norm_tolerance) {
 			return std::nullopt;
 		}
-		alphaOpt = RealScalar{1};
+		alpha = RealScalar{1};
 	}
-	RealScalar alpha = *alphaOpt;
 
 	Padded_Matrix Aprime = A / alpha;
 
+	// Both complements must intertwine with Aprime. Independent eigensolves
+	// of I-AA* and I-A*A amplify inconsistent endpoint roundoff through sqrt.
+	// The shared singular values give matching roots and exact zero at
+	// sigma=alpha.
+	auto const complements =
+			svd.singularValues()
+					.unaryExpr([alpha](RealScalar sigma) {
+						return std::sqrt(((alpha - sigma) / alpha) *
+						                 (RealScalar{1} + sigma / alpha));
+					})
+					.eval();
+	auto left_complements =
+			Eigen::Matrix<RealScalar, M_padded, 1>::Ones(m).eval();
+	auto right_complements =
+			Eigen::Matrix<RealScalar, N_padded, 1>::Ones(n).eval();
+	left_complements.head(complements.size()) = complements;
+	right_complements.head(complements.size()) = complements;
+
 	using BMatrix = Eigen::Matrix<Scalar, M_padded, M_padded, Options>;
-	BMatrix B = BMatrix::Identity(m, m) - Aprime * Aprime.adjoint();
-
+	BMatrix const sqrtB =
+			svd.matrixU() * left_complements.asDiagonal() * svd.matrixU().adjoint();
 	using CMatrix = Eigen::Matrix<Scalar, N_padded, N_padded, Options>;
-	CMatrix C = CMatrix::Identity(n, n) - Aprime.adjoint() * Aprime;
-
-	auto sqrtB_opt = matrix_sqrt(B);
-	if (!sqrtB_opt) {
-		return std::nullopt;
-	}
-	BMatrix const sqrtB = *sqrtB_opt;
-
-	auto sqrtC_opt = matrix_sqrt(C);
-	if (!sqrtC_opt) {
-		return std::nullopt;
-	}
-	CMatrix const sqrtC = *sqrtC_opt;
+	CMatrix const sqrtC =
+			svd.matrixV() * right_complements.asDiagonal() * svd.matrixV().adjoint();
 
 	using u_matrix_t = typename encoding_t::UMatrix;
 	using pi_l_t = typename encoding_t::PiLMatrix;
