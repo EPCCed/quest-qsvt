@@ -1,7 +1,7 @@
 #pragma once
 
-#include "qsp_pipeline_nodes.hpp"
 #include "detail/graph_publication.hpp"
+#include "qsp_pipeline_nodes.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
@@ -515,13 +515,7 @@ template <PipelineRoute Route, PipelineReal Real>
 			failure.evidence = prepared_partial(prepared);
 			return std::unexpected(std::move(failure));
 		}
-		if (prepared.norm_owner) {
-			// The optional owner and envelope were admitted before this producer.
-			// Sharing a completed report neither copies coefficients nor allocates.
-			prepared.norm_owner->emplace(*enclosure);
-			prepared.retention.evidence->norm_bound = {prepared.norm_owner,
-			                                           &**prepared.norm_owner};
-		}
+		retain_completed_norm_bound(prepared, *enclosure);
 		// Each norm report describes its own call. Admission also includes the
 		// initial coefficient pass and every threshold-driven refinement call.
 		auto cumulative = checked_add(work, enclosure->work().total_work_units());
@@ -1214,52 +1208,92 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
           PipelineRoute Route>
+[[nodiscard]] auto submit_target_admission(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                       PipelineStageFailure<Real>> prepared)
+		-> graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                          PipelineStageFailure<Real>> {
+	using Value = PreparedPipelineTarget<Real>;
+	using Failure = PipelineStageFailure<Real>;
+	auto normalized = submit_normalization_graph(context, std::move(prepared));
+	auto const reservation_node =
+			graph::NodeId{.stage = graph::StageId::norm, .index = 0};
+	auto const planner_node =
+			graph::NodeId{.stage = graph::StageId::normalization, .index = 1};
+	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 1};
+	// Reserve report ownership before launching a norm producer. Reused targets
+	// already own a sufficient report and only attach it under the new policy.
+	auto admitted = graph::dataflow_subgraph(
+			context, planner_node, graph::SemanticNode::target_prepare,
+			std::move(normalized),
+			[context, reservation_node,
+			 root](Value&& target) -> graph::NodeTask<Value, Failure> {
+				if (target.options.retention.norm_bound) {
+					using Bound = polynomial::SupNormEnclosure<Real>;
+					auto owner = reserve_pipeline_artifact<Bound>(
+							target.retention, true,
+							sizeof(polynomial::detail::SupNormEnclosureState<Real>));
+					if (!owner)
+						return body_failure_task<Value>(reservation_node,
+						                                std::move(owner.error()))
+						    .task;
+					target.retention = std::move(owner->state);
+					target.norm_owner = std::move(owner->owner);
+				}
+				if (target.admitted) {
+					retain_completed_norm_bound(target,
+					                            target.admitted->norm_enclosure());
+					return hpx::make_ready_future(
+							graph::NodeResult<Value, Failure>{std::move(target)});
+				}
+				return graph::submit_leaf_with_completion_metrics(
+						context, root, graph::SemanticNode::norm_batch,
+						graph::transient_resource_metrics(0),
+						[](auto const& result) noexcept -> graph::GraphEventMetrics {
+							if (!result)
+								return {};
+							return {
+									.logical_work = PipelineAdmittedTargetFactory::admission_work(
+											*result->admitted),
+									.has_logical_work = true};
+						},
+						[target =
+						     std::move(target)]() mutable -> std::expected<Value, Failure> {
+							auto admitted = admit_normalized_target<Route>(target);
+							if (!admitted)
+								return std::unexpected(std::move(admitted.error()));
+							target.admitted.emplace(std::move(*admitted));
+							if (target.retention.evidence)
+								target.retention.evidence->admitted_gap_lower_bound =
+										target.admitted->gap_lower_bound();
+							return std::move(target);
+						});
+			});
+	return {root, std::move(admitted)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real,
+          PipelineRoute Route>
 [[nodiscard]] auto submit_prepared_admission(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
 		                       PipelineStageFailure<Real>> prepared)
 		-> PipelineNodeTask<Real, AdmittedSynthesisTarget<Real>> {
-	auto normalized = submit_normalization_graph(context, std::move(prepared));
-	auto const reservation_node =
-			graph::NodeId{.stage = graph::StageId::norm, .index = 0};
-	// Prepare ownership separately so a rejected retention policy never starts
-	// the numerical norm producer. Source/target owners remain in publication.
-	auto reserved = graph::dataflow_leaf(
-			context, reservation_node, graph::SemanticNode::target_prepare, 0,
-			std::move(normalized),
+	auto admitted = submit_target_admission<Executor, Observer, Real, Route>(
+			context, std::move(prepared));
+	auto const root =
+			graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
+	auto projected = graph::dataflow_leaf(
+			context, root, graph::SemanticNode::report_seal, 0, std::move(admitted),
 			[](PreparedPipelineTarget<Real>&& target)
-					-> std::expected<PreparedPipelineTarget<Real>,
+					-> std::expected<AdmittedSynthesisTarget<Real>,
 					                 PipelineStageFailure<Real>> {
-				if (!target.options.retention.norm_bound)
-					return std::move(target);
-				using Bound = polynomial::SupNormEnclosure<Real>;
-				auto owner = reserve_pipeline_artifact<Bound>(
-						target.retention, true,
-						sizeof(polynomial::detail::SupNormEnclosureState<Real>));
-				if (!owner)
-					return std::unexpected(std::move(owner.error()));
-				target.retention = std::move(owner->state);
-				target.norm_owner = std::move(owner->owner);
-				return std::move(target);
+				return std::move(*target.admitted);
 			});
-	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 1};
-	auto admitted = graph::dataflow_leaf_with_completion_metrics(
-			context, root, graph::SemanticNode::norm_batch,
-			graph::transient_resource_metrics(0),
-			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
-			                       PipelineStageFailure<Real>>{
-					reservation_node, std::move(reserved)},
-			[](auto const& result) noexcept -> graph::GraphEventMetrics {
-				if (!result)
-					return {};
-				return {.logical_work =
-				            PipelineAdmittedTargetFactory::admission_work(*result),
-				        .has_logical_work = true};
-			},
-			[](PreparedPipelineTarget<Real>&& target) {
-				return admit_normalized_target<Route>(target);
-			});
-	return {root, std::move(admitted)};
+	return {root, std::move(projected)};
 }
 
 template <graph::GraphExecutor Executor,
@@ -1271,10 +1305,11 @@ template <graph::GraphExecutor Executor,
 		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
 		                       PipelineStageFailure<Real>> prepared,
 		graph::NodeId completion_attachment) -> PipelineNodeTask<Real> {
-	auto normalized = submit_normalization_graph(context, std::move(prepared));
+	auto admitted = submit_target_admission<Executor, Observer, Real, Route>(
+			context, std::move(prepared));
 	auto completion = graph::dataflow_subgraph(
 			context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
-			graph::SemanticNode::weiss_certify, std::move(normalized),
+			graph::SemanticNode::weiss_certify, std::move(admitted),
 			[context, completion_attachment](PreparedPipelineTarget<Real>&& target) {
 				return submit_completion_graph(context, std::move(target),
 				                               completion_attachment)

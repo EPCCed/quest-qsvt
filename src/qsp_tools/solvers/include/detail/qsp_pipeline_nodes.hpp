@@ -216,6 +216,19 @@ struct PreparedPipelineTarget final {
 	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
 };
 
+// Committing the latest completed report shares immutable state into ownership
+// already admitted before production; it does not copy target coefficients.
+template <PipelineReal Real>
+auto retain_completed_norm_bound(
+		PreparedPipelineTarget<Real> const& prepared,
+		polynomial::SupNormEnclosure<Real> const& enclosure) noexcept -> void {
+	if (prepared.norm_owner) {
+		prepared.norm_owner->emplace(enclosure);
+		prepared.retention.evidence->norm_bound = {
+				prepared.norm_owner, &**prepared.norm_owner};
+	}
+}
+
 struct PipelineAdmittedTargetFactory final {
 	template <PipelineReal Real>
 	[[nodiscard]] static auto admission_work(
@@ -257,7 +270,7 @@ struct PipelineAdmittedTargetFactory final {
 			retention.evidence->source = {owner, owner->get()};
 			retention.evidence->admitted_gap_lower_bound = target.gap_;
 		}
-		if (options.retention.normalized_target) {
+		if (options.retention.normalized_target || options.retention.norm_bound) {
 			auto bytes =
 					checked_multiply(static_cast<std::size_t>(target.polynomial().size()),
 					                 sizeof(std::complex<Real>));
