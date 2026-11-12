@@ -26,6 +26,7 @@ target_sources(
 				 include/qsp_direct_certificate.hpp
 				 include/qsp_executor.hpp
 				 include/qsp_solver.hpp
+				 include/qsp_approximation_synthesis.hpp
 				 include/detail/qsp_pipeline.hpp
 				 include/detail/qsp_pipeline_graph.hpp
 				 include/detail/qsp_pipeline_nodes.hpp
