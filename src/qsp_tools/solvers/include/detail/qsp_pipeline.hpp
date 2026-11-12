@@ -752,10 +752,40 @@ class PolynomialControlRequest final {
 	PipelineOptions<real_type> options_;
 };
 
+/** A statically routed synthesis request sharing an already admitted target. */
+template <PipelineReal Real, PipelineRoute Route>
+class AdmittedSynthesisRequest final {
+ public:
+	using real_type = Real;
+	static constexpr auto route = Route;
+	[[nodiscard]] auto target() const noexcept
+			-> AdmittedSynthesisTarget<Real> const& {
+		return target_;
+	}
+	[[nodiscard]] auto options() const noexcept -> PipelineOptions<Real> const& {
+		return options_;
+	}
+
+ private:
+	friend struct detail::PipelineRequestFactory;
+	AdmittedSynthesisRequest(AdmittedSynthesisTarget<Real> target,
+	                         PipelineOptions<Real> options)
+			: target_{std::move(target)}, options_{std::move(options)} {}
+	AdmittedSynthesisTarget<Real> target_;
+	PipelineOptions<Real> options_;
+};
+
 /** @cond INTERNAL */
 namespace detail {
 
 struct PipelineRequestFactory final {
+	template <PipelineReal Real, PipelineRoute Route>
+	[[nodiscard]] static auto admitted(AdmittedSynthesisTarget<Real> target,
+	                                   PipelineOptions<Real> options)
+			-> AdmittedSynthesisRequest<Real, Route> {
+		return {std::move(target), std::move(options)};
+	}
+
 	template <PipelineReal Real, typename Callable>
 	[[nodiscard]] static auto function(Callable callable,
 	                                   int degree,
@@ -912,6 +942,59 @@ template <typename Polynomial>
 				PipelineRequestFailure::allocation_failure,
 				PipelineFailureCode::resource_limit));
 	}
+}
+
+/** @cond INTERNAL */
+namespace detail {
+template <PipelineRoute Route, PipelineReal Real>
+[[nodiscard]] auto make_admitted_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options)
+		-> std::expected<AdmittedSynthesisRequest<Real, Route>,
+		                 PipelineFailure<Real>> {
+	auto const valid = Route == PipelineRoute::phases
+	                       ? valid_phase_options(options)
+	                       : valid_common_options(options) &&
+	                             !options.max_outward_response_error;
+	if (!valid || target.route() != Route) {
+		return std::unexpected(
+				request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
+				                      PipelineFailureCode::invalid_configuration));
+	}
+	if (!target.covers_margin(options.required_contractivity_margin)) {
+		return std::unexpected(
+				PipelineFailure<Real>{{.stage = PipelineStage::norm, .index = 0},
+				                      PipelineFailureCode::convergence_failure,
+				                      weiss::Error::InsufficientContractivityMargin});
+	}
+	return PipelineRequestFactory::admitted<Real, Route>(target,
+	                                                     std::move(options));
+}
+}  // namespace detail
+/** @endcond */
+
+/** Reuse a phase target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_phase_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::phases>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::phases>(
+			target, std::move(options));
+}
+
+/** Reuse a control target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_control_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::controls>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::controls>(
+			target, std::move(options));
 }
 
 template <typename Request>

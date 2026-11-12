@@ -1298,7 +1298,9 @@ template <complex_number Scalar>
 		real_t<Scalar> tol,
 		Options config,
 		NormOptions norm_policy,
-		std::optional<real_t<Scalar>> required_margin = {})
+		std::optional<real_t<Scalar>> required_margin = {},
+		std::optional<polynomial::SupNormEnclosure<real_t<Scalar>>>
+				admitted_enclosure = {})
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using state_type = CompletionGraphState<Scalar>;
@@ -1344,24 +1346,31 @@ template <complex_number Scalar>
 		return std::unexpected(Error::NonAnalyticPolynomial);
 	}
 
-	auto certified_input = polynomial::make_certified_disc_norm_input(
-			state->poly_b, Scalar{}, real_type{1});
-	if (!certified_input) {
-		return std::unexpected(map_sup_norm_failure(certified_input.error()));
+	// Internal callers may supply only evidence owned with this exact polynomial.
+	// Reuse avoids both a new immutable norm snapshot and a norm submission.
+	if (admitted_enclosure) {
+		state->enclosure.emplace(std::move(*admitted_enclosure));
+	} else {
+		auto certified_input = polynomial::make_certified_disc_norm_input(
+				state->poly_b, Scalar{}, real_type{1});
+		if (!certified_input) {
+			return std::unexpected(map_sup_norm_failure(certified_input.error()));
+		}
+		auto norm_options = polynomial::SupNormOptions<real_type>{};
+		norm_options.tail_policy = polynomial::CoefficientTailPolicy::ExactZero;
+		norm_options.coefficient_threshold = real_type{};
+		norm_options.maximum_grid_size = state->norm_policy.max_grid_size;
+		norm_options.maximum_workspace_bytes =
+				state->norm_policy.max_workspace_bytes;
+		norm_options.maximum_adaptive_work = state->norm_policy.max_work;
+		auto norm_config =
+				polynomial::SupNormConfig<real_type>::create(std::move(norm_options));
+		if (!norm_config) {
+			return std::unexpected(map_sup_norm_failure(norm_config.error()));
+		}
+		state->norm_input.emplace(std::move(*certified_input));
+		state->norm_config.emplace(std::move(*norm_config));
 	}
-	auto norm_options = polynomial::SupNormOptions<real_type>{};
-	norm_options.tail_policy = polynomial::CoefficientTailPolicy::ExactZero;
-	norm_options.coefficient_threshold = real_type{};
-	norm_options.maximum_grid_size = state->norm_policy.max_grid_size;
-	norm_options.maximum_workspace_bytes = state->norm_policy.max_workspace_bytes;
-	norm_options.maximum_adaptive_work = state->norm_policy.max_work;
-	auto norm_config =
-			polynomial::SupNormConfig<real_type>::create(std::move(norm_options));
-	if (!norm_config) {
-		return std::unexpected(map_sup_norm_failure(norm_config.error()));
-	}
-	state->norm_input.emplace(std::move(*certified_input));
-	state->norm_config.emplace(std::move(*norm_config));
 	state->working_b.emplace(state->poly_b.trimmed(real_type{}));
 	if (!state->first_nonzero) {
 		state->working_b.emplace(polynomial::Laurent<Scalar>({Scalar{}}, 0));
@@ -1378,6 +1387,13 @@ template <graph::GraphExecutor Executor,
 		graph::NodeId root_node,
 		completion_state_pointer<Scalar> state)
 		-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error> {
+	if (state->enclosure) {
+		auto const attached = graph::NodeId{.stage = graph::StageId::completion,
+		                                    .index = root_node.index + 2};
+		using Result = graph::NodeResult<completion_state_pointer<Scalar>, Error>;
+		return {attached, hpx::make_ready_future(Result{std::move(state)})};
+	}
+
 	auto const norm_node =
 			graph::NodeId{.stage = graph::StageId::norm, .index = root_node.index};
 	auto submitted = polynomial::detail::submit_certify_sup_norm(
@@ -2170,7 +2186,9 @@ template <graph::GraphExecutor Executor,
 		Options config,
 		NormOptions norm_policy,
 		AdmissionSink admission_sink = {},
-		std::optional<real_t<Scalar>> required_margin = {})
+		std::optional<real_t<Scalar>> required_margin = {},
+		std::optional<polynomial::SupNormEnclosure<real_t<Scalar>>>
+				admitted_enclosure = {})
 		-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error> {
 	if (root_node.index > std::numeric_limits<std::size_t>::max() -
 	                          completion_exact_constant_offset) {
@@ -2178,10 +2196,11 @@ template <graph::GraphExecutor Executor,
 	}
 	auto validation = graph::submit_leaf(
 			context, root_node, graph::SemanticNode::request_validation, 0,
-			[poly_b = std::move(poly_b), tol, config, norm_policy,
-			 required_margin]() mutable {
+			[poly_b = std::move(poly_b), tol, config, norm_policy, required_margin,
+			 admitted_enclosure = std::move(admitted_enclosure)]() mutable {
 				return validate_completion_request(std::move(poly_b), tol, config,
-				                                   norm_policy, required_margin);
+				                                   norm_policy, required_margin,
+				                                   std::move(admitted_enclosure));
 			});
 	auto validation_task =
 			graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>{

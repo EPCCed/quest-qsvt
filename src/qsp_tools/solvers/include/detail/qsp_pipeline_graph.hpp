@@ -706,7 +706,9 @@ template <graph::GraphExecutor Executor,
 					state->retention.evidence->admitted_gap_lower_bound = gap;
 				}
 			},
-			std::optional<Real>{state->options.required_contractivity_margin});
+			std::optional<Real>{state->options.required_contractivity_margin},
+			state->admitted ? std::optional{state->admitted->norm_enclosure()}
+			                : std::nullopt);
 	auto mapped = graph::map_indexed_error(
 			context, std::move(submitted), [state](weiss::Error cause) {
 				auto failure = map_weiss_failure<Real>(cause);
@@ -1781,6 +1783,40 @@ struct PolynomialPipelineBuilder {
 					context, {preparation_node, std::move(preparation)},
 					*completion_attachment);
 		}
+	}
+};
+
+template <PipelineReal Real, PipelineRoute Route>
+struct PipelineBuilder<AdmittedSynthesisRequest<Real, Route>> final {
+	using Request = AdmittedSynthesisRequest<Real, Route>;
+	using value_type = PipelineReport<Real>;
+	[[nodiscard]] static auto instance(Request const& request) noexcept
+			-> std::size_t {
+		return static_cast<std::size_t>(request.target().polynomial().size());
+	}
+	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
+	[[nodiscard]] static auto submit(
+			graph::GraphContext<Executor, Observer> const& context,
+			Request request,
+			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
+			-> PipelineNodeTask<Real> {
+		auto attachment =
+				completion_attachment_node<Real>(request.options().completion);
+		if (!attachment) {
+			return body_failure_task<value_type>(
+					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+					std::move(attachment.error()));
+		}
+		auto const node =
+				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
+		auto prepared = graph::submit_leaf(
+				context, node, graph::SemanticNode::target_prepare, 0,
+				[request = std::move(request), publication = std::move(publication)]() {
+					return PipelineAdmittedTargetFactory::prepare(
+							request.target(), request.options(), publication);
+				});
+		return submit_prepared_tail<Executor, Observer, Real, Route>(
+				context, {node, std::move(prepared)}, *attachment);
 	}
 };
 
