@@ -44,6 +44,15 @@ struct State final {
 	std::vector<BlockObservation> observations;
 };
 
+// The pinned value-returning bulk API owns a detached operation. Its result
+// futures can become ready before that operation destroys its callable. Keep
+// the graph activity alive with every callable copy, including queued work;
+// destroy its state reference before releasing the activity lease.
+struct BulkOwnership final {
+	graph::implementation::GraphActivityCounter::Lease activity;
+	std::shared_ptr<State> state;
+};
+
 struct FloatingObservation final {
 	int rounding;
 	int flags;
@@ -194,7 +203,7 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 		std::ranges::transform(state->blocks, std::back_inserter(state->observations),
 		                       [](auto block) { return BlockObservation{.block = block}; });
 	}
-	auto result = [&]() -> Result {
+	auto execute = [&]() -> Result {
 		if constexpr (mode == Mode::individual) {
 			auto future = graph::submit_block_specs(
 					*context, stage, 825, graph::SemanticNode::weiss_pointwise,
@@ -218,9 +227,11 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 			if constexpr (mode == Mode::bulk) {
 				// Value-returning bulk retains the existing indexed join. The void
 				// aggregate fast path is a different experiment and is not measured.
+				auto ownership = std::make_shared<BulkOwnership>(
+						BulkOwnership{context->begin_activity(), state});
 				auto futures = executor.bulk_async_execute(
-						[state](std::size_t index) {
-							return scoped_evaluate<Observe>(*state, index);
+						[ownership = std::move(ownership)](std::size_t index) {
+							return scoped_evaluate<Observe>(*ownership->state, index);
 						}, indices);
 #if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
 				fault_probe::after_bulk_launch();
@@ -254,10 +265,20 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 			}
 			return fold(*state);
 		}
-	}();
-	// This synchronous supplementary boundary keeps owners until completion;
-	// it makes no claim that bulk launch failure is integrated with the public
-	// asynchronous root's publication protocol.
+	};
+	auto result = Result{};
+	try {
+		result = execute();
+	} catch (...) {
+		// The launch temporary has unwound here. A retained bulk callable owns
+		// the activity until its accepted work and captures are destroyed, even
+		// when later reserve/join bookkeeping or submission throws.
+		context->when_idle().get();
+		state.reset();
+		throw;
+	}
+	// This is a synchronous supplementary boundary, not integration with the
+	// public asynchronous root's failure/publication protocol.
 	context->when_idle().get();
 	if constexpr (Observe) *observations = std::move(state->observations);
 	state.reset();
