@@ -3,13 +3,19 @@
 #include "detail/remez_resources.hpp"
 #include "qsp_approximation.hpp"
 
+#include <variant>
+
 namespace qsp_tools::approximation {
 
 /** Accuracy of the stored polynomial against output_scale * target. */
 enum class FittingNorm : std::uint8_t { scaled_absolute_maximum };
 
 /** Evidence required to accept a tolerance-driven approximation. */
-enum class AcceptanceEvidence : std::uint8_t { uniform_bound };
+enum class AcceptanceEvidence : std::uint8_t {
+	uniform_bound,
+	/** Closed equispaced grid on each physical fitting interval. */
+	equispaced_samples
+};
 
 /** Fitting set and normalization are those of the construction request. */
 template <critical_point::interval_real Real>
@@ -17,7 +23,15 @@ struct AcceptanceCriterion final {
 	Real tolerance{Real{1e-10}};
 	AcceptanceEvidence evidence{AcceptanceEvidence::uniform_bound};
 	FittingNorm norm{FittingNorm::scaled_absolute_maximum};
+	/** Used only by equispaced_samples; includes both interval endpoints. */
+	std::size_t samples_per_interval{129};
 };
+
+/** The criterion observation keeps sampled and established evidence distinct.
+ */
+template <critical_point::interval_real Real>
+using CriterionObservation =
+		std::variant<SampledMaximum<Real>, UniformUpperBound<Real>>;
 
 /** Independent degree, prepaid logical-work and modeled live-payload caps. */
 struct SearchLimits final {
@@ -49,7 +63,11 @@ class ToleranceRequest final {
 		    options.criterion.tolerance < Real{} || options.degree_step <= 0 ||
 		    options.limits.max_degree < 0 ||
 		    options.limits.max_degree == std::numeric_limits<int>::max() ||
-		    options.criterion.evidence != AcceptanceEvidence::uniform_bound ||
+		    (options.criterion.evidence != AcceptanceEvidence::uniform_bound &&
+		     options.criterion.evidence !=
+		         AcceptanceEvidence::equispaced_samples) ||
+		    (options.criterion.evidence == AcceptanceEvidence::equispaced_samples &&
+		     options.criterion.samples_per_interval < 2) ||
 		    options.criterion.norm != FittingNorm::scaled_absolute_maximum ||
 		    (options.retention != CandidateRetention::none &&
 		     options.retention != CandidateRetention::last_complete)) {
@@ -104,8 +122,13 @@ class ToleranceRequest final {
 template <critical_point::interval_real Real>
 struct ToleranceResult final {
 	std::optional<ChebyshevApproximation<Real>> result;
+	/** Classified observation for result, under the recorded criterion. */
+	std::optional<CriterionObservation<Real>> accepted_error;
 	/** Present only when requested and a complete candidate was committed. */
 	std::optional<ChebyshevApproximation<Real>> last;
+	/** Observation for last; absent if its criterion evaluation did not finish.
+	 */
+	std::optional<CriterionObservation<Real>> last_error;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
@@ -130,12 +153,68 @@ namespace detail {
 	}
 	return failure;
 }
+
+template <critical_point::interval_real Real, typename Function>
+[[nodiscard]] auto observe_criterion(
+		ChebyshevApproximation<Real> const& candidate,
+		Function const& function,
+		AcceptanceCriterion<Real> const& criterion)
+		-> std::expected<CriterionObservation<Real>, Failure> {
+	if (criterion.evidence == AcceptanceEvidence::uniform_bound) {
+		auto const& bound = candidate.error().uniform_upper_bound;
+		if (!bound) {
+			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+		}
+		return CriterionObservation<Real>{*bound};
+	}
+	// The sample count/work were checked before the candidate producer. Stream
+	// the grid without allocating points or changing the immutable candidate.
+	auto observation = remez::detail::with_nearest_rounding(
+			[&]() -> std::expected<SampledMaximum<Real>, remez::RemezFailure> {
+				auto target =
+						ScaledTarget<Function, Real>{function, candidate.output_scale()};
+				auto maximum = Real{};
+				auto samples = std::size_t{};
+				auto const count = criterion.samples_per_interval;
+				for (auto const& interval : candidate.fitting_set()) {
+					for (std::size_t index = 0; index < count; ++index) {
+						auto const fraction =
+								static_cast<Real>(index) / static_cast<Real>(count - 1U);
+						auto const point =
+								index == 0 ? interval.lower_unchecked()
+								: index + 1U == count
+						        ? interval.upper_unchecked()
+						        : std::lerp(interval.lower_unchecked(),
+						                    interval.upper_unchecked(), fraction);
+						auto value = remez::detail::point_value<Real>(target, point);
+						if (!value) {
+							return std::unexpected(value.error());
+						}
+						auto const polynomial_value = candidate.evaluate(point);
+						auto const error = std::abs(polynomial_value - *value);
+						if (!std::isfinite(polynomial_value) || !std::isfinite(error)) {
+							return std::unexpected(remez::RemezFailure::NonFiniteIterate);
+						}
+						maximum = std::max(maximum, error);
+						++samples;
+					}
+				}
+				return SampledMaximum<Real>{maximum, samples};
+			});
+	if (!observation) {
+		return std::unexpected(Failure{.code = FailureCode::construction_failure,
+		                               .remez_cause = observation.error()});
+	}
+	return CriterionObservation<Real>{*observation};
+}
 }  // namespace detail
 /** @endcond */
 
 /**
- * Return the first visited degree whose established fitting bound meets the
- * criterion, without promising a smallest possible degree. Each attempt is
+ * Return the first visited degree meeting the declared evidence criterion,
+ * without promising a smallest possible degree. Numerical sampling uses
+ * lerp(lower, upper, i/(N-1)) in round-to-nearest, including exact endpoints;
+ * sampled acceptance never establishes a uniform bound. Each attempt is
  * admitted before allocating its request/output or invoking Remez. Requested
  * last-candidate retention includes its overlap with the next producer/output;
  * later failures share this owner without reconstructing its polynomial.
@@ -201,6 +280,26 @@ template <typename Executor,
 					        .remez_cause = plan.error()});
 		}
 		using Size = remez::detail::ResourceSize;
+		auto const sampled =
+				request.criterion().evidence == AcceptanceEvidence::equispaced_samples;
+		auto const sample_count = sampled
+		                              ? Size{original.fitting_set().size()} *
+		                                    request.criterion().samples_per_interval
+		                              : Size{0};
+		// Each point pays one dispatch, degree+1 Clenshaw advances, and one
+		// fixed-arity visit (mapping, scaling, error, comparison and count).
+		auto const sample_work = sample_count * (Size{degree} + 3U);
+		// Scalar state, target view, three loop counters, point/result envelopes
+		// and the classified observation. No grid-sized storage is allocated.
+		auto const sample_bytes =
+				sampled ? Size{5} * sizeof(Real) + Size{3} * sizeof(std::size_t) +
+											sizeof(detail::ScaledTarget<std::remove_cvref_t<Function>,
+											                            Real>) +
+											sizeof(std::expected<Real, remez::RemezFailure>) +
+											sizeof(std::expected<SampledMaximum<Real>,
+											                     remez::RemezFailure>) +
+											sizeof(CriterionObservation<Real>)
+				        : Size{0};
 		auto const fitting = Size{original.fitting_set().size()} *
 		                     sizeof(critical_point::interval_t<Real>);
 		auto const result_bytes = Size{sizeof(detail::Storage<Real>)} + fitting +
@@ -210,10 +309,11 @@ template <typename Executor,
 		auto const retained =
 				outcome.last ? outcome.last->modeled_storage_bytes() : 0U;
 		auto const peak = Size{retained} + plan->producer_peak_payload_bytes +
-		                  result_bytes + fitting + sizeof(FixedDegreeRequest<Real>);
+		                  result_bytes + fitting +
+		                  sizeof(FixedDegreeRequest<Real>) + sample_bytes;
 		// Validation of the final coefficients and criterion is also prepaid.
 		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
-		                  Size{2} * (Size{degree} + 1U) + 1U;
+		                  Size{2} * (Size{degree} + 1U) + 1U + sample_work;
 		if (!result_bytes.value || !peak.value || !work.value) {
 			return fail(Failure{.code = FailureCode::resource_overflow});
 		}
@@ -249,10 +349,21 @@ template <typename Executor,
 			}
 			if (request.retention() == CandidateRetention::last_complete) {
 				outcome.last = *candidate;
+				outcome.last_error.reset();
 			}
-			auto const& bound = candidate->error().uniform_upper_bound;
-			if (bound && bound->value <= request.criterion().tolerance) {
+			auto observation =
+					detail::observe_criterion(*candidate, function, request.criterion());
+			if (!observation) {
+				return fail(std::move(observation.error()));
+			}
+			if (request.retention() == CandidateRetention::last_complete) {
+				outcome.last_error = *observation;
+			}
+			auto const error = std::visit(
+					[](auto const& value) { return value.value; }, *observation);
+			if (error <= request.criterion().tolerance) {
 				outcome.result = std::move(*candidate);
+				outcome.accepted_error = std::move(*observation);
 				return outcome;
 			}
 		} catch (std::bad_alloc const&) {
