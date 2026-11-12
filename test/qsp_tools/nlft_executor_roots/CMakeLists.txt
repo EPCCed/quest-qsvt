@@ -2,6 +2,7 @@ add_executable(unit_tests_nlft_executor_roots)
 target_sources(
 	unit_tests_nlft_executor_roots
 	PRIVATE contract_tests.cpp
+			publication_tests.cpp
 			resource_tests.cpp
 			scheduled_tests.cpp
 			topology_tests.cpp
