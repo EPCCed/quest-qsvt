@@ -21,6 +21,9 @@ target_sources(
 			reuse_policy_tests.cpp
 			reuse_preparation_tests.cpp
 			reuse_retention_tests.cpp
+			reuse_retention_runtime_tests.cpp
+			reuse_retention_allocation_tests.cpp
+			reuse_retention_test_support.hpp
 			test_support.hpp
 )
 target_link_libraries(
