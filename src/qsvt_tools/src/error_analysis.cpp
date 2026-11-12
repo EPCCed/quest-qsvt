@@ -2,6 +2,7 @@
 #include <gqsvt.hpp>
 #include <standard_qsvt.hpp>
 
+#include "circuit/numeric_bounds.hpp"
 #include "standard_premise_classifier.hpp"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <complex>
 #include <Eigen/SVD>
 #include <expected>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -53,13 +55,37 @@ namespace {
 	auto const error_fraction = std::frexp(block_error, &error_exponent);
 	auto const alpha_fraction = std::frexp(alpha, &alpha_exponent);
 	auto exponent = error_exponent - alpha_exponent;
+	auto const infinity = std::numeric_limits<double>::infinity();
 	auto ratio = error_fraction / alpha_fraction;
+	// These residuals involve normal, bounded significands, so their signs
+	// survive rounding. Correct only downward rounding, preserving exact cases.
+	if (std::fma(-ratio, alpha_fraction, error_fraction) > 0.0) {
+		ratio = std::nextafter(ratio, infinity);
+	}
 	if (exponent % 2 != 0) {
 		ratio *= 2.0;
 		--exponent;
 	}
-	auto const scaled = 4.0 * static_cast<double>(degree) * std::sqrt(ratio);
-	auto const result = std::ldexp(scaled, exponent / 2);
+	auto root = std::sqrt(ratio);
+	if (std::fma(-root, root, ratio) > 0.0) {
+		root = std::nextafter(root, infinity);
+	}
+	auto const degree_bound = circuit::size_to_up(degree);
+	if (!degree_bound) {
+		return std::unexpected(GuaranteeError::ArithmeticOverflow);
+	}
+	auto const multiplier = 4.0 * *degree_bound;
+	auto scaled = multiplier * root;
+	if (std::fma(multiplier, root, -scaled) > 0.0) {
+		scaled = std::nextafter(scaled, infinity);
+	}
+	auto const scale = exponent / 2;
+	auto result = std::ldexp(scaled, scale);
+	// Scaling a normal result back is exact; a subnormal result may have lost
+	// low bits. Raise it by one representable step if those bits rounded down.
+	if (std::isfinite(result) && std::ldexp(result, -scale) < scaled) {
+		result = std::nextafter(result, infinity);
+	}
 	if (!std::isfinite(result)) {
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
