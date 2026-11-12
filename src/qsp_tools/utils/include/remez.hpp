@@ -452,6 +452,11 @@ class RemezPolynomial {
 	[[nodiscard]] auto coefficients() const noexcept -> vector_type const& {
 		return coefficients_;
 	}
+	/** Consume the owned standard-variable coefficients, without the domain map.
+	 */
+	[[nodiscard]] auto into_coefficients() && noexcept -> vector_type {
+		return std::move(coefficients_);
+	}
 	[[nodiscard]] auto domain() const noexcept
 			-> critical_point::interval_t<Real> const& {
 		return domain_map_.domain();
@@ -732,6 +737,10 @@ class RemezReport final {
 	[[nodiscard]] auto polynomial() const noexcept
 			-> RemezPolynomial<Real> const& {
 		return polynomial_;
+	}
+	/** Consume the polynomial without copying its coefficient storage. */
+	[[nodiscard]] auto into_polynomial() && noexcept -> RemezPolynomial<Real> {
+		return std::move(polynomial_);
 	}
 	[[nodiscard]] auto alternation() const noexcept
 			-> std::vector<AlternationWitness<Real>> const& {
