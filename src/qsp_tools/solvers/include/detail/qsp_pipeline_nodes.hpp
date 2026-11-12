@@ -203,6 +203,25 @@ struct PreparedPipelineTarget final {
 			target_owner;
 };
 
+struct PipelineAdmittedTargetFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto create(
+			PipelineRoute route,
+			PreparedPipelineTarget<Real> const& prepared,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			polynomial::SupNormEnclosure<Real> enclosure,
+			Real gap) -> AdmittedSynthesisTarget<Real> {
+		return {route,
+		        prepared.source,
+		        std::move(target),
+		        std::move(enclosure),
+		        gap,
+		        prepared.projection_upper_bound,
+		        prepared.original_support_shift,
+		        prepared.outward_total_available};
+	}
+};
+
 template <PipelineReal Real, typename Polynomial>
 [[nodiscard]] auto admit_preparation(Polynomial const& input,
                                      PipelinePreparationOptions const& options,

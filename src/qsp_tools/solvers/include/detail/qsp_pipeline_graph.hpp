@@ -574,6 +574,72 @@ template <PipelineReal Real>
 	                     .index = *attachment};
 }
 
+template <PipelineRoute Route, PipelineReal Real>
+[[nodiscard]] auto admit_normalized_target(
+		PreparedPipelineTarget<Real> const& prepared)
+		-> std::expected<AdmittedSynthesisTarget<Real>,
+		                 PipelineStageFailure<Real>> {
+	using Target = polynomial::Laurent<std::complex<Real>>;
+	auto target = prepared.target_owner
+	                  ? std::shared_ptr<Target const>{prepared.target_owner,
+	                                                  &**prepared.target_owner}
+	                  : std::make_shared<Target const>(prepared.target);
+	auto input = polynomial::make_certified_disc_norm_input(
+			*target, std::complex<Real>{}, Real{1});
+	if (!input) {
+		auto failure = map_weiss_failure<Real>(
+				weiss::details::map_sup_norm_failure(input.error()));
+		failure.evidence = prepared_partial(prepared);
+		return std::unexpected(std::move(failure));
+	}
+	auto options = polynomial::SupNormOptions<Real>{};
+	options.maximum_grid_size = prepared.options.norm.max_grid_size;
+	options.maximum_workspace_bytes = prepared.options.norm.max_workspace_bytes;
+	// The mandatory coefficient baseline is rigorous even when no adaptive
+	// work is admitted. Only an inconclusive baseline reaches refinement.
+	options.maximum_adaptive_work = 0;
+	auto config = polynomial::SupNormConfig<Real>::create(options);
+	if (!config) {
+		auto failure = map_weiss_failure<Real>(
+				weiss::details::map_sup_norm_failure(config.error()));
+		failure.evidence = prepared_partial(prepared);
+		return std::unexpected(std::move(failure));
+	}
+	auto enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
+	for (auto refinement = false;; refinement = true) {
+		if (!enclosure) {
+			auto failure = map_weiss_failure<Real>(
+					weiss::details::map_sup_norm_failure(enclosure.error()));
+			failure.evidence = prepared_partial(prepared);
+			return std::unexpected(std::move(failure));
+		}
+		auto reject = [&](weiss::Error cause) {
+			auto failure = map_weiss_failure<Real>(cause);
+			failure.evidence = prepared_partial(prepared);
+			return std::unexpected(std::move(failure));
+		};
+		if (enclosure->lower_bound() >= Real{1}) {
+			return reject(weiss::Error::InvalidPolynomial);
+		}
+		auto gap = weiss::details::contractivity_gap_lower_bound(*enclosure);
+		if (!gap)
+			return reject(gap.error());
+		if (*gap > prepared.options.completion_tolerance) {
+			return PipelineAdmittedTargetFactory::create(
+					Route, prepared, std::move(target), std::move(*enclosure), *gap);
+		}
+		if (refinement || !enclosure->resource_evidence()) {
+			return reject(enclosure->resource_evidence()
+												? weiss::details::map_sup_norm_resource(
+															enclosure->resource_evidence()->kind())
+												: weiss::Error::InsufficientContractivityMargin);
+		}
+		options.maximum_adaptive_work = prepared.options.norm.max_work;
+		config = polynomial::SupNormConfig<Real>::create(options);
+		enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
+	}
+}
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real>
@@ -610,8 +676,7 @@ template <graph::GraphExecutor Executor,
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
-			norm_policy,
-			[state](auto const&, Real gap) noexcept {
+			norm_policy, [state](auto const&, Real gap) noexcept {
 				if (state->retention.evidence) {
 					state->retention.evidence->admitted_gap_lower_bound = gap;
 				}

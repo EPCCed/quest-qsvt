@@ -40,6 +40,7 @@ namespace detail {
 namespace graph = qsp_tools::detail::graph_execution;
 struct PipelineReportFactory;
 struct PipelineRequestFactory;
+struct PipelineAdmittedTargetFactory;
 template <typename Request>
 struct PipelineBuilder;
 }  // namespace detail
@@ -234,6 +235,79 @@ struct FunctionSourceEvidence final {
 template <PipelineReal Real>
 using PipelineSourceEvidence =
 		std::variant<FunctionSourceEvidence<Real>, PolynomialSourceSnapshot<Real>>;
+
+/**
+ * Immutable prepared analytic polynomial and its established unit-disc gap.
+ * The route records the phase lift or analytic control interpretation. Copies
+ * and moves share the exact source, prepared coefficients and bound evidence.
+ */
+template <PipelineReal Real>
+class AdmittedSynthesisTarget final {
+ public:
+	using real_type = Real;
+	using polynomial_type = qsp_tools::polynomial::Laurent<std::complex<Real>>;
+
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget const&) noexcept = default;
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget&& other) noexcept
+			: AdmittedSynthesisTarget{other} {}
+	auto operator=(AdmittedSynthesisTarget const&)
+			-> AdmittedSynthesisTarget& = delete;
+	auto operator=(AdmittedSynthesisTarget&&)
+			-> AdmittedSynthesisTarget& = delete;
+
+	[[nodiscard]] auto route() const noexcept -> PipelineRoute { return route_; }
+	[[nodiscard]] auto polynomial() const noexcept -> polynomial_type const& {
+		return *target_;
+	}
+	[[nodiscard]] auto source() const noexcept
+			-> PipelineSourceEvidence<Real> const& {
+		return *source_;
+	}
+	[[nodiscard]] auto norm_enclosure() const noexcept
+			-> qsp_tools::polynomial::SupNormEnclosure<Real> const& {
+		return enclosure_;
+	}
+	/** Outward lower bound on one minus the closed-unit-disc supremum. */
+	[[nodiscard]] auto gap_lower_bound() const noexcept -> Real { return gap_; }
+	[[nodiscard]] auto covers_margin(Real margin) const noexcept -> bool {
+		return std::isfinite(margin) && margin > Real{} && margin <= gap_;
+	}
+	[[nodiscard]] auto original_support_shift() const noexcept -> int {
+		return original_support_shift_;
+	}
+	[[nodiscard]] auto projection_upper_bound() const noexcept -> Real {
+		return projection_upper_bound_;
+	}
+
+ private:
+	friend struct detail::PipelineAdmittedTargetFactory;
+	AdmittedSynthesisTarget(
+			PipelineRoute route,
+			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
+			std::shared_ptr<polynomial_type const> target,
+			qsp_tools::polynomial::SupNormEnclosure<Real> enclosure,
+			Real gap,
+			Real projection,
+			int shift,
+			bool outward_total_available)
+			: route_{route},
+				source_{std::move(source)},
+				target_{std::move(target)},
+				enclosure_{std::move(enclosure)},
+				gap_{gap},
+				projection_upper_bound_{projection},
+				original_support_shift_{shift},
+				outward_total_available_{outward_total_available} {}
+
+	PipelineRoute route_;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source_;
+	std::shared_ptr<polynomial_type const> target_;
+	qsp_tools::polynomial::SupNormEnclosure<Real> enclosure_;
+	Real gap_;
+	Real projection_upper_bound_;
+	int original_support_shift_;
+	bool outward_total_available_;
+};
 
 /** Public summary of the admitted gamma-only NLFT plan and workspace. */
 enum class PipelineNlftOperation : std::uint8_t { gamma };
