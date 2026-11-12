@@ -3,6 +3,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <hpx/modules/executors.hpp>
 
+#include <variant>
+
 using namespace qsp_tools;
 
 namespace {
@@ -216,5 +218,90 @@ TEST_CASE(
 		REQUIRE(result.failure->exhausted);
 		CHECK(result.failure->exhausted->resource ==
 		      approximation::Resource::logical_work);
+	}
+}
+
+TEST_CASE(
+		"Numerical endpoint acceptance does not claim uniform fitting accuracy",
+		"[unit][remez][tolerance_search][search_numerical_criterion]") {
+	auto remez_options = remez::RemezOptions<double>{};
+	remez_options.max_iterations = 1;
+	auto config = remez::RemezConfig<double>::create(remez_options);
+	REQUIRE(config);
+	auto method = approximation::CertifiedRemez<double>{*config};
+	auto evaluations = std::size_t{};
+	auto function = [&evaluations]<typename Scalar>(Scalar const& x) -> Scalar {
+		++evaluations;
+		return x * x / Scalar{4};
+	};
+	auto options = approximation::ToleranceOptions<double>{
+			.construction = {.degree = 0},
+			.criterion = {.tolerance = 1e-10},
+			.limits = {.max_degree = 0},
+			.retention = approximation::CandidateRetention::last_complete};
+	auto uniform_request =
+			approximation::ToleranceRequest<double>::create(options);
+	REQUIRE(uniform_request);
+	auto uniform = approximation::approximate_tolerance(
+			hpx::execution::sequenced_executor{}, method, function, *uniform_request);
+	CHECK_FALSE(uniform.result);
+	CHECK_FALSE(uniform.accepted_error);
+	REQUIRE(uniform.last);
+	REQUIRE(uniform.last->error().uniform_upper_bound);
+	CHECK(uniform.last->error().uniform_upper_bound->value > 0.2);
+
+	options.criterion.evidence =
+			approximation::AcceptanceEvidence::equispaced_samples;
+	options.criterion.samples_per_interval = 2;
+	evaluations = 0;
+	SECTION(
+			"the two endpoint observations accept only the declared numerical grid") {
+		auto request = approximation::ToleranceRequest<double>::create(options);
+		REQUIRE(request);
+		auto result = approximation::approximate_tolerance(
+				hpx::execution::sequenced_executor{}, method, function, *request);
+		REQUIRE(result.result);
+		CHECK_FALSE(result.failure);
+		CHECK(result.attempts == 1);
+		CHECK(result.criterion.evidence ==
+		      approximation::AcceptanceEvidence::equispaced_samples);
+		CHECK(result.criterion.norm ==
+		      approximation::FittingNorm::scaled_absolute_maximum);
+		CHECK(result.criterion.samples_per_interval == 2);
+		REQUIRE(result.accepted_error);
+		auto const* sampled = std::get_if<approximation::SampledMaximum<double>>(
+				&*result.accepted_error);
+		REQUIRE(sampled != nullptr);
+		CHECK(sampled->samples == 2);
+		CHECK(sampled->value <= options.criterion.tolerance);
+		REQUIRE(result.result->error().uniform_upper_bound);
+		CHECK(result.result->error().uniform_upper_bound->value > 0.2);
+		CHECK(std::abs(result.result->evaluate(0.0) - 0.25) < 1e-12);
+		CHECK(result.result->optimizer_termination() ==
+		      remez::RemezTermination::IterationLimit);
+		CHECK_FALSE(result.result->minimax_proof_kind());
+		REQUIRE(result.last);
+		CHECK(result.last->coefficients().data() ==
+		      result.result->coefficients().data());
+		CHECK(result.charged_work > uniform.charged_work);
+	}
+	SECTION("the sampling work is admitted before producing the candidate") {
+		options.limits.max_work = uniform.charged_work;
+		auto request = approximation::ToleranceRequest<double>::create(options);
+		REQUIRE(request);
+		auto result = approximation::approximate_tolerance(
+				hpx::execution::sequenced_executor{}, method, function, *request);
+		CHECK_FALSE(result.result);
+		CHECK_FALSE(result.last);
+		CHECK_FALSE(result.accepted_error);
+		CHECK(result.attempts == 0);
+		CHECK(evaluations == 0);
+		CHECK(result.charged_work == 0);
+		REQUIRE(result.failure);
+		REQUIRE(result.failure->exhausted);
+		CHECK(result.failure->exhausted->resource ==
+		      approximation::Resource::logical_work);
+		CHECK(result.failure->exhausted->requested > uniform.charged_work);
+		CHECK(result.failure->exhausted->available == uniform.charged_work);
 	}
 }
