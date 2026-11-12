@@ -26,6 +26,9 @@ struct SearchLimits final {
 	std::size_t max_resident_bytes{std::size_t{1} << 30U};
 };
 
+/** Retain completed immutable candidates within the shared search byte cap. */
+enum class CandidateRetention : std::uint8_t { none, last_complete };
+
 /** Deterministic progression from construction.degree in degree_step steps. */
 template <critical_point::interval_real Real>
 struct ToleranceOptions final {
@@ -33,6 +36,7 @@ struct ToleranceOptions final {
 	AcceptanceCriterion<Real> criterion;
 	SearchLimits limits;
 	int degree_step{1};
+	CandidateRetention retention{CandidateRetention::none};
 };
 
 /** Validated fitting problem and an independent accuracy stopping criterion. */
@@ -46,7 +50,9 @@ class ToleranceRequest final {
 		    options.limits.max_degree < 0 ||
 		    options.limits.max_degree == std::numeric_limits<int>::max() ||
 		    options.criterion.evidence != AcceptanceEvidence::uniform_bound ||
-		    options.criterion.norm != FittingNorm::scaled_absolute_maximum) {
+		    options.criterion.norm != FittingNorm::scaled_absolute_maximum ||
+		    (options.retention != CandidateRetention::none &&
+		     options.retention != CandidateRetention::last_complete)) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
 		auto fixed =
@@ -55,7 +61,8 @@ class ToleranceRequest final {
 			return std::unexpected(fixed.error());
 		}
 		return ToleranceRequest{std::move(*fixed), options.criterion,
-		                        options.limits, options.degree_step};
+		                        options.limits, options.degree_step,
+		                        options.retention};
 	}
 	[[nodiscard]] auto construction() const noexcept
 			-> FixedDegreeRequest<Real> const& {
@@ -71,26 +78,34 @@ class ToleranceRequest final {
 	[[nodiscard]] auto degree_step() const noexcept -> int {
 		return degree_step_;
 	}
+	[[nodiscard]] auto retention() const noexcept -> CandidateRetention {
+		return retention_;
+	}
 
  private:
 	ToleranceRequest(FixedDegreeRequest<Real> construction,
 	                 AcceptanceCriterion<Real> criterion,
 	                 SearchLimits limits,
-	                 int degree_step)
+	                 int degree_step,
+	                 CandidateRetention retention)
 			: construction_{std::move(construction)},
 				criterion_{criterion},
 				limits_{limits},
-				degree_step_{degree_step} {}
+				degree_step_{degree_step},
+				retention_{retention} {}
 	FixedDegreeRequest<Real> construction_;
 	AcceptanceCriterion<Real> criterion_;
 	SearchLimits limits_;
 	int degree_step_{};
+	CandidateRetention retention_{};
 };
 
 /** A search succeeds only when result is present and failure is absent. */
 template <critical_point::interval_real Real>
 struct ToleranceResult final {
 	std::optional<ChebyshevApproximation<Real>> result;
+	/** Present only when requested and a complete candidate was committed. */
+	std::optional<ChebyshevApproximation<Real>> last;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
@@ -121,7 +136,9 @@ namespace detail {
 /**
  * Return the first visited degree whose established fitting bound meets the
  * criterion, without promising a smallest possible degree. Each attempt is
- * admitted before allocating its request/output or invoking Remez.
+ * admitted before allocating its request/output or invoking Remez. Requested
+ * last-candidate retention includes its overlap with the next producer/output;
+ * later failures share this owner without reconstructing its polynomial.
  *
  * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
  * and collection visits, with dimension-cubed QR, dimension-squared backsolve
@@ -188,9 +205,12 @@ template <typename Executor,
 		                     sizeof(critical_point::interval_t<Real>);
 		auto const result_bytes = Size{sizeof(detail::Storage<Real>)} + fitting +
 		                          (Size{degree} + 1U) * sizeof(Real);
-		// The temporary degree-specific request and stored request coexist.
-		auto const peak = Size{plan->producer_peak_payload_bytes} + result_bytes +
-		                  fitting + sizeof(FixedDegreeRequest<Real>);
+		// Old last stays alive until the new immutable candidate is committed.
+		// The temporary degree-specific request and stored request also coexist.
+		auto const retained =
+				outcome.last ? outcome.last->modeled_storage_bytes() : 0U;
+		auto const peak = Size{retained} + plan->producer_peak_payload_bytes +
+		                  result_bytes + fitting + sizeof(FixedDegreeRequest<Real>);
 		// Validation of the final coefficients and criterion is also prepaid.
 		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
 		                  Size{2} * (Size{degree} + 1U) + 1U;
@@ -222,9 +242,13 @@ template <typename Executor,
 				return fail(fixed.error());
 			}
 			++outcome.attempts;
-			auto candidate = approximate(executor, method, function, *fixed);
+			auto candidate = detail::construct_approximation<false>(executor, method,
+			                                                        function, *fixed);
 			if (!candidate) {
 				return fail(std::move(candidate.error()));
+			}
+			if (request.retention() == CandidateRetention::last_complete) {
+				outcome.last = *candidate;
 			}
 			auto const& bound = candidate->error().uniform_upper_bound;
 			if (bound && bound->value <= request.criterion().tolerance) {

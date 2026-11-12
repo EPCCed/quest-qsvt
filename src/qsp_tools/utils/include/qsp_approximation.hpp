@@ -202,6 +202,8 @@ struct Storage final {
 			polynomial;
 	FittingError<Real> error;
 	std::optional<OptimizerStopping<Real>> stopping;
+	std::optional<remez::RemezTermination> termination;
+	std::optional<remez::RemezProofKind> proof_kind;
 	std::size_t bytes{};
 };
 
@@ -286,6 +288,16 @@ class ChebyshevApproximation final {
 			-> std::optional<OptimizerStopping<Real>> const& {
 		return storage_->stopping;
 	}
+	/** The constructor's stopping outcome, independent of fitting accuracy. */
+	[[nodiscard]] auto optimizer_termination() const noexcept
+			-> std::optional<remez::RemezTermination> const& {
+		return storage_->termination;
+	}
+	/** Minimax proof, when produced; absence does not erase a fitting bound. */
+	[[nodiscard]] auto minimax_proof_kind() const noexcept
+			-> std::optional<remez::RemezProofKind> const& {
+		return storage_->proof_kind;
+	}
 	/** Deterministic retained payload/owner accounting, not measured RSS. */
 	[[nodiscard]] auto modeled_storage_bytes() const noexcept -> std::size_t {
 		return storage_->bytes;
@@ -328,12 +340,14 @@ struct CertifiedRemez final {
 		       fitting.front().upper_unchecked() == domain.upper_unchecked();
 	}
 
+	/** Produce a complete report without requiring optimizer convergence. */
 	template <typename Executor, typename Function>
 		requires hpx::traits::is_two_way_executor_v<Executor> &&
 		         remez::CertifyingRemezFunction<Function, Real>
-	[[nodiscard]] auto operator()(Executor const& executor,
-	                              Function const& function,
-	                              FixedDegreeRequest<Real> const& request) const
+	[[nodiscard]] auto construct_candidate(
+			Executor const& executor,
+			Function const& function,
+			FixedDegreeRequest<Real> const& request) const
 			-> std::expected<remez::RemezReport<Real>, Failure> {
 		if (!supports(request)) {
 			return std::unexpected(Failure{.code = FailureCode::unsupported_request});
@@ -346,6 +360,20 @@ struct CertifiedRemez final {
 		if (!report) {
 			return std::unexpected(Failure{.code = FailureCode::construction_failure,
 			                               .remez_cause = report.error()});
+		}
+		return std::move(*report);
+	}
+
+	template <typename Executor, typename Function>
+		requires hpx::traits::is_two_way_executor_v<Executor> &&
+		         remez::CertifyingRemezFunction<Function, Real>
+	[[nodiscard]] auto operator()(Executor const& executor,
+	                              Function const& function,
+	                              FixedDegreeRequest<Real> const& request) const
+			-> std::expected<remez::RemezReport<Real>, Failure> {
+		auto report = construct_candidate(executor, function, request);
+		if (!report) {
+			return std::unexpected(std::move(report.error()));
 		}
 		if (report->termination() != remez::RemezTermination::Certified) {
 			return std::unexpected(Failure{.code = FailureCode::nonconvergence,
@@ -415,8 +443,12 @@ concept FixedDegreeConstructor =
 											 std::expected<remez::RemezReport<Real>, Failure>>;
 		};
 
-/** Construct at the requested degree without promising application accuracy. */
-template <typename Executor,
+/** @cond INTERNAL */
+namespace detail {
+// Both fixed construction and search reserve the same immutable owner before
+// production. Consuming a complete report never allocates a failure snapshot.
+template <bool RequireConvergence,
+          typename Executor,
           typename Algorithm,
           critical_point::interval_real Real,
           typename Function>
@@ -424,10 +456,11 @@ template <typename Executor,
 	                                Executor,
 	                                std::remove_cvref_t<Function>,
 	                                Real>
-[[nodiscard]] auto approximate(Executor executor,
-                               Algorithm const& algorithm,
-                               Function&& function,
-                               FixedDegreeRequest<Real> const& request)
+[[nodiscard]] auto construct_approximation(
+		Executor executor,
+		Algorithm const& algorithm,
+		Function&& function,
+		FixedDegreeRequest<Real> const& request)
 		-> std::expected<ChebyshevApproximation<Real>, Failure> {
 	constexpr std::string_view method{Algorithm::name};
 	auto bytes = result_storage_bytes(request, method);
@@ -446,16 +479,24 @@ template <typename Executor,
 						.request = request, .method = method, .bytes = *bytes});
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};
-		auto report = algorithm(executor, target, request);
+		auto report = [&] {
+			if constexpr (RequireConvergence) {
+				return algorithm(executor, target, request);
+			} else {
+				return algorithm.construct_candidate(executor, target, request);
+			}
+		}();
 		if (!report) {
 			return std::unexpected(std::move(report.error()));
 		}
 		auto coefficients = Eigen::VectorX<Real>{};
 		if constexpr (std::same_as<typename decltype(report)::value_type,
 		                           remez::RemezReport<Real>>) {
-			if (report->termination() != remez::RemezTermination::Certified) {
-				return std::unexpected(Failure{.code = FailureCode::nonconvergence,
-				                               .termination = report->termination()});
+			if constexpr (RequireConvergence) {
+				if (report->termination() != remez::RemezTermination::Certified) {
+					return std::unexpected(Failure{.code = FailureCode::nonconvergence,
+					                               .termination = report->termination()});
+				}
 			}
 			auto const& map = report->polynomial().domain_map();
 			if (map.center() != request.domain_map().center() ||
@@ -473,6 +514,8 @@ template <typename Executor,
 			storage->stopping =
 					OptimizerStopping<Real>{report->config().absolute_tolerance(),
 					                        report->config().relative_tolerance()};
+			storage->termination = report->termination();
+			storage->proof_kind = report->proof_kind();
 			coefficients = std::move(*report).into_polynomial().into_coefficients();
 		} else {
 			storage->error.sampled_maximum = report->sampled_maximum;
@@ -511,6 +554,27 @@ template <typename Executor,
 	} catch (...) {
 		return std::unexpected(Failure{.code = FailureCode::construction_failure});
 	}
+}
+}  // namespace detail
+/** @endcond */
+
+/** Construct at the requested degree without promising application accuracy. */
+template <typename Executor,
+          typename Algorithm,
+          critical_point::interval_real Real,
+          typename Function>
+	requires FixedDegreeConstructor<Algorithm,
+	                                Executor,
+	                                std::remove_cvref_t<Function>,
+	                                Real>
+[[nodiscard]] auto approximate(Executor executor,
+                               Algorithm const& algorithm,
+                               Function&& function,
+                               FixedDegreeRequest<Real> const& request)
+		-> std::expected<ChebyshevApproximation<Real>, Failure> {
+	return detail::construct_approximation<true>(std::move(executor), algorithm,
+	                                             std::forward<Function>(function),
+	                                             request);
 }
 
 }  // namespace qsp_tools::approximation
