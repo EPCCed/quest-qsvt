@@ -1,7 +1,8 @@
 add_executable(unit_tests_qsp_pipeline)
 target_sources(
 	unit_tests_qsp_pipeline
-	PRIVATE admitted_target_tests.cpp
+	PRIVATE admission_policy_tests.cpp
+			admitted_target_tests.cpp
 			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
 			late_inverse_evidence_tests.cpp
@@ -13,6 +14,8 @@ target_sources(
 			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
+			reuse_policy_tests.cpp
+			reuse_preparation_tests.cpp
 			test_support.hpp
 )
 target_link_libraries(
