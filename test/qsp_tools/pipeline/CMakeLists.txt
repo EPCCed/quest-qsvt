@@ -20,6 +20,7 @@ target_sources(
 			numerical_evidence_tests.cpp
 			reuse_policy_tests.cpp
 			reuse_preparation_tests.cpp
+			reuse_retention_tests.cpp
 			test_support.hpp
 )
 target_link_libraries(
