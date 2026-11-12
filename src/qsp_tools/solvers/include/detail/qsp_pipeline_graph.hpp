@@ -1241,6 +1241,11 @@ template <graph::GraphExecutor Executor,
 						    .task;
 					target.retention = std::move(owner->state);
 					target.norm_owner = std::move(owner->owner);
+					// Reuse already has a completed bound. Preserve it before a later
+					// ownership reservation can reject; raw targets have no report yet.
+					if (target.admitted)
+						retain_completed_norm_bound(target,
+						                            target.admitted->norm_enclosure());
 				}
 				if (target.options.retention.admitted_target) {
 					auto owner = reserve_pipeline_artifact<AdmittedSynthesisTarget<Real>>(
@@ -1254,8 +1259,6 @@ template <graph::GraphExecutor Executor,
 				}
 				if (target.admitted) {
 					retain_admitted_target(target);
-					retain_completed_norm_bound(target,
-					                            target.admitted->norm_enclosure());
 					return hpx::make_ready_future(
 							graph::NodeResult<Value, Failure>{std::move(target)});
 				}
