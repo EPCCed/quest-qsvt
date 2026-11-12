@@ -23,6 +23,7 @@
 #include "nlft.hpp"
 
 #include "detail/graph_execution.hpp"
+#include "detail/graph_publication.hpp"
 #include "detail/nlft_plan.hpp"
 #include "detail/nlft_structured_convolution.hpp"
 #include "detail/nlft_workspace.hpp"
@@ -1475,6 +1476,69 @@ struct InverseAuxiliary final {
 	Laurent<Scalar> eta;
 };
 
+// The caller owns the reflection destination and every input/output buffer.
+// Keep recursion, source retirement and workspace accounting at the call sites.
+template <NlftFftScalar Scalar>
+[[nodiscard]] auto factor_inverse_singleton(Scalar a00,
+                                            Scalar b00,
+                                            Scalar& reflection)
+		-> std::expected<InverseAuxiliary<Scalar>, Error> {
+	using real_type = real_t<Scalar>;
+	if (a00 == Scalar{}) {
+		return std::unexpected(Error::InvalidInput);
+	}
+	auto const coefficient = b00 / a00;
+	if (!finite_scalar(coefficient)) {
+		return std::unexpected(Error::InvalidInput);
+	}
+	auto const inverse_norm = inverse_scattering_norm(coefficient);
+	if (!inverse_norm) {
+		return std::unexpected(Error::InvalidInput);
+	}
+	reflection = coefficient;
+	return InverseAuxiliary<Scalar>{
+			.xi = Laurent<Scalar>({coefficient * *inverse_norm}),
+			.eta = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}})};
+}
+
+template <NlftFftScalar Scalar, typename Lane>
+[[nodiscard]] auto compose_inverse_midpoint(
+		Lane& lane,
+		std::array<LaurentCoefficientView<Scalar>, 4> const& inputs,
+		std::size_t upper_count,
+		std::size_t lower_count)
+		-> std::expected<StructuredConvolutionResult<Scalar>, Error> {
+	auto midpoint = structured_convolution<InverseMidpoint>(
+			lane, inputs,
+			CroppedOutputSupport{
+					.outputs =
+							std::array{OutputWindow{0, static_cast<int>(lower_count - 1U), 0},
+							           OutputWindow{0, static_cast<int>(lower_count - 1U),
+							                        -static_cast<int>(upper_count)}}});
+	if (!midpoint) {
+		return std::unexpected(map_error(midpoint.error()));
+	}
+	return std::move(*midpoint);
+}
+
+template <NlftFftScalar Scalar, typename Lane>
+[[nodiscard]] auto compose_inverse_output(
+		Lane& lane,
+		std::array<Laurent<Scalar>, 4> const& inputs,
+		std::size_t count) -> std::expected<InverseAuxiliary<Scalar>, Error> {
+	auto output = structured_convolution<InverseOutput>(
+			lane, inputs,
+			CroppedOutputSupport{
+					.outputs =
+							std::array{OutputWindow{0, static_cast<int>(count - 1U), 0},
+							           OutputWindow{0, static_cast<int>(count - 1U), 0}}});
+	if (!output) {
+		return std::unexpected(map_error(output.error()));
+	}
+	return InverseAuxiliary<Scalar>{.xi = std::move(output->outputs[0]),
+	                                .eta = std::move(output->outputs[1])};
+}
+
 template <NlftFftScalar Scalar>
 using ResidentInverseAuxiliary =
 		ResidentValue<Scalar, InverseAuxiliary<Scalar>>;
@@ -1492,27 +1556,12 @@ template <NlftFftScalar Scalar, typename Lane>
                                   bool omit_output,
                                   Lane& lane)
 		-> std::expected<InverseAuxiliary<Scalar>, Error> {
-	using real_type = real_t<Scalar>;
 	auto source = std::optional<InverseProblem<Scalar>>{std::move(problem)};
 	auto const count = source->a_star.size();
 	if (count == 1) {
-		auto const a00 = source->a_star.coeffs_dense().front();
-		auto const b00 = source->b.coeffs_dense().front();
-		if (a00 == Scalar{}) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		auto const coefficient = b00 / a00;
-		if (!finite_scalar(coefficient)) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		auto const inverse_norm = inverse_scattering_norm(coefficient);
-		if (!inverse_norm) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		gamma[begin] = coefficient;
-		return InverseAuxiliary<Scalar>{
-				.xi = Laurent<Scalar>({coefficient * *inverse_norm}),
-				.eta = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}})};
+		return factor_inverse_singleton(source->a_star.coeffs_dense().front(),
+		                                source->b.coeffs_dense().front(),
+		                                gamma[begin]);
 	}
 
 	auto const upper_count = count - count / 2U;
@@ -1535,15 +1584,10 @@ template <NlftFftScalar Scalar, typename Lane>
 	auto midpoint_inputs = std::array<LaurentCoefficientView<Scalar>, 4>{
 			std::move(*upper_eta), std::move(*upper_xi), source->a_star, source->b};
 	auto lower_problem = [&]() -> std::expected<InverseProblem<Scalar>, Error> {
-		auto midpoint = structured_convolution<InverseMidpoint>(
-				lane, midpoint_inputs,
-				CroppedOutputSupport{
-						.outputs = std::array{
-								OutputWindow{0, static_cast<int>(lower_count - 1U), 0},
-								OutputWindow{0, static_cast<int>(lower_count - 1U),
-								             -static_cast<int>(upper_count)}}});
+		auto midpoint = compose_inverse_midpoint(lane, midpoint_inputs, upper_count,
+		                                         lower_count);
 		if (!midpoint) {
-			return std::unexpected(map_error(midpoint.error()));
+			return std::unexpected(midpoint.error());
 		}
 		return make_inverse_problem(std::move(midpoint->outputs[0]),
 		                            std::move(midpoint->outputs[1]));
@@ -1566,17 +1610,7 @@ template <NlftFftScalar Scalar, typename Lane>
 	auto output_inputs = std::array<Laurent<Scalar>, 4>{
 			std::move(upper->eta), std::move(upper->xi), std::move(lower->xi),
 			std::move(lower->eta)};
-	auto output = structured_convolution<InverseOutput>(
-			lane, output_inputs,
-			CroppedOutputSupport{
-					.outputs =
-							std::array{OutputWindow{0, static_cast<int>(count - 1U), 0},
-							           OutputWindow{0, static_cast<int>(count - 1U), 0}}});
-	if (!output) {
-		return std::unexpected(map_error(output.error()));
-	}
-	return InverseAuxiliary<Scalar>{.xi = std::move(output->outputs[0]),
-	                                .eta = std::move(output->outputs[1])};
+	return compose_inverse_output(lane, output_inputs, count);
 }
 
 template <graph::GraphExecutor Executor,
@@ -1786,26 +1820,14 @@ template <graph::GraphExecutor Executor,
 					[problem = std::move(problem), gamma,
 					 begin](std::shared_ptr<CoefficientLease<Scalar>> const&) mutable
 							-> std::expected<InverseAuxiliary<Scalar>, Error> {
-						using real_type = real_t<Scalar>;
 						auto source =
 								std::optional<InverseProblem<Scalar>>{std::move(problem)};
-						auto const a00 = source->a_star.coeffs_dense().front();
-						auto const b00 = source->b.coeffs_dense().front();
-						if (a00 == Scalar{}) {
-							return std::unexpected(Error::InvalidInput);
+						auto result = factor_inverse_singleton(
+								source->a_star.coeffs_dense().front(),
+								source->b.coeffs_dense().front(), (*gamma)[begin]);
+						if (!result) {
+							return std::unexpected(result.error());
 						}
-						auto const coefficient = b00 / a00;
-						if (!finite_scalar(coefficient)) {
-							return std::unexpected(Error::InvalidInput);
-						}
-						auto const inverse_norm = inverse_scattering_norm(coefficient);
-						if (!inverse_norm) {
-							return std::unexpected(Error::InvalidInput);
-						}
-						(*gamma)[begin] = coefficient;
-						auto result = InverseAuxiliary<Scalar>{
-								.xi = Laurent<Scalar>({coefficient * *inverse_norm}),
-								.eta = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}})};
 						source.reset();
 						return result;
 					},
@@ -1896,15 +1918,10 @@ template <graph::GraphExecutor Executor,
 				auto inputs = std::array<LaurentCoefficientView<Scalar>, 4>{
 						std::move(*upper_eta), std::move(*upper_xi), source->a_star,
 						source->b};
-				auto composed = structured_convolution<InverseMidpoint>(
-						lane, inputs,
-						CroppedOutputSupport{
-								.outputs = std::array{
-										OutputWindow{0, static_cast<int>(lower_count - 1U), 0},
-										OutputWindow{0, static_cast<int>(lower_count - 1U),
-										             -static_cast<int>(upper_count)}}});
+				auto composed =
+						compose_inverse_midpoint(lane, inputs, upper_count, lower_count);
 				if (!composed) {
-					return std::unexpected(map_error(composed.error()));
+					return std::unexpected(composed.error());
 				}
 				auto lower = make_inverse_problem(std::move(composed->outputs[0]),
 				                                  std::move(composed->outputs[1]));
@@ -1989,19 +2006,7 @@ template <graph::GraphExecutor Executor,
 											std::move((*upper_for_output)->value.xi),
 											std::move(lower_result.value.xi),
 											std::move(lower_result.value.eta)};
-									auto composed = structured_convolution<InverseOutput>(
-											lane, inputs,
-											CroppedOutputSupport{
-													.outputs = std::array{
-															OutputWindow{0, static_cast<int>(count - 1U), 0},
-															OutputWindow{0, static_cast<int>(count - 1U),
-															             0}}});
-									if (!composed) {
-										return std::unexpected(map_error(composed.error()));
-									}
-									return InverseAuxiliary<Scalar>{
-											.xi = std::move(composed->outputs[0]),
-											.eta = std::move(composed->outputs[1])};
+									return compose_inverse_output(lane, inputs, count);
 								},
 								ResidentFinalizer<Scalar, InverseAuxiliary<Scalar>>{
 										.retained_bytes = *output_bytes},
@@ -2011,42 +2016,42 @@ template <graph::GraphExecutor Executor,
 	return {terminal_id, std::move(continued)};
 }
 
-template <typename Result>
-struct RootSealState final {
-	static_assert(std::same_as<typename Result::error_type, Error>);
+struct NlftPublication {
+	[[nodiscard]] static constexpr auto quiescence_failure_root(
+			graph::NodeId,
+			graph::NodeId recorded) noexcept -> graph::NodeId {
+		return recorded;
+	}
 
-	auto record(graph::NodeId value_root,
-	            graph::GraphEventOutcome value_outcome,
-	            Result value_result) -> void {
-		auto lock = std::scoped_lock{mutex};
-		if (result) {
-			return;
+	[[nodiscard]] auto failure(graph::NodeId,
+	                           graph::InfrastructureFailure cause) const noexcept
+			-> Error {
+		return map_infrastructure_failure(cause.kind);
+	}
+
+	[[nodiscard]] auto failure(graph::NodeId, Error cause) const noexcept
+			-> Error {
+		return cause;
+	}
+
+	[[nodiscard]] auto failure(graph::IndexedFailure<Error> cause) const noexcept
+			-> Error {
+		if (auto const* body = cause.body_error(); body != nullptr) {
+			return *body;
 		}
-		root = value_root;
-		outcome = value_outcome;
-		result.emplace(std::move(value_result));
+		return map_infrastructure_failure(cause.infrastructure_error()->kind);
 	}
 
-	std::mutex mutex;
-	graph::NodeId root{.stage = graph::StageId::validation, .index = 0};
-	graph::GraphEventOutcome outcome{
-			graph::GraphEventOutcome::infrastructure_failure};
-	std::optional<Result> result;
+	template <typename Result>
+	auto after_drain(Result&) const noexcept -> void {}
 };
 
 template <typename Result>
-struct PendingRootSeal final {
-	hpx::future<Result> public_result;
-	std::shared_ptr<RootSealState<Result>> state;
-	graph::implementation::GraphActivityCounter::Lease construction;
+using RootSealState = graph::publication::RootState<Result, NlftPublication>;
 
-	auto record_failure(graph::NodeId root,
-	                    Error error,
-	                    graph::GraphEventOutcome outcome) -> void {
-		[[maybe_unused]] auto construction_completion = std::move(construction);
-		state->record(root, outcome, Result{std::unexpected(error)});
-	}
-};
+template <typename Result>
+using PendingRootSeal =
+		graph::publication::PendingRootSeal<Result, NlftPublication>;
 
 template <typename Result,
           graph::GraphExecutor Executor,
@@ -2055,203 +2060,87 @@ template <typename Result,
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId fallback_root) -> PendingRootSeal<Result> {
 	static_assert(std::same_as<typename Result::error_type, Error>);
-	auto state = std::make_shared<RootSealState<Result>>();
-	auto construction = context.begin_activity();
-	auto idle = context.when_idle();
-	try {
-		auto public_result = hpx::dataflow(
-				context.executor(),
-				[context, state,
-				 fallback_root](hpx::shared_future<void> quiescent) mutable -> Result {
-					auto quiescence_failure = std::optional<Error>{};
-					try {
-						quiescent.get();
-					} catch (...) {
-						quiescence_failure = map_current_exception();
-					}
-
-					auto lock = std::unique_lock{state->mutex};
-					auto root = state->root;
-					auto outcome = state->outcome;
-					if (quiescence_failure || !state->result) {
-						root = state->result ? root : fallback_root;
-						outcome = graph::GraphEventOutcome::infrastructure_failure;
-						auto const error =
-								quiescence_failure.value_or(Error::MultiplyFailed);
-						lock.unlock();
-						context.finish(root, outcome);
-						return std::unexpected(error);
-					}
-					auto result = std::move(*state->result);
-					lock.unlock();
-					context.finish(root, outcome);
-					return result;
-				},
-				std::move(idle));
-		return PendingRootSeal<Result>{.public_result = std::move(public_result),
-		                               .state = std::move(state),
-		                               .construction = std::move(construction)};
-	} catch (...) {
-		construction.complete();
-		context.finish(fallback_root,
-		               graph::GraphEventOutcome::infrastructure_failure);
-		throw;
-	}
+	return graph::publication::make_root_seal<Result>(context, fallback_root,
+	                                                  NlftPublication{});
 }
+
+using RootContinuationRegistration =
+		graph::publication::RootContinuationRegistration;
 
 template <typename Value,
           graph::GraphExecutor Executor,
-          graph::GraphObserver Observer>
+          graph::GraphObserver Observer,
+          typename Registration = RootContinuationRegistration>
 auto bind_graph_root(
-		graph::GraphContext<Executor, Observer> const& context,
+		graph::GraphContext<Executor, Observer> const&,
 		graph::IndexedNodeTask<Value, Error> root,
 		std::shared_ptr<RootSealState<std::expected<Value, Error>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
-	using Result = std::expected<Value, Error>;
-	auto const root_node = root.node;
-	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
-	auto sink = hpx::dataflow(
-			context.executor(),
-			[weak_state, root_node, construction = std::move(construction)](
-					graph::NodeTask<Value, Error> completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
-				auto outcome = graph::GraphEventOutcome::success;
-				auto result = [&]() -> Result {
-					try {
-						auto ready = completed.get();
-						if (ready) {
-							if constexpr (std::is_void_v<Value>) {
-								return {};
-							} else {
-								return std::move(*ready);
-							}
-						}
-						auto const body = ready.error().body_error();
-						outcome = body != nullptr
-						              ? graph::GraphEventOutcome::body_failure
-						              : graph::GraphEventOutcome::infrastructure_failure;
-						return std::unexpected(
-								body != nullptr
-										? std::move(*ready.error().body_error())
-										: map_infrastructure_failure(
-													ready.error().infrastructure_error()->kind));
-					} catch (...) {
-						outcome = graph::GraphEventOutcome::infrastructure_failure;
-						return std::unexpected(map_current_exception());
-					}
-				}();
-				if (auto shared = weak_state.lock(); shared != nullptr) {
-					shared->record(root_node, outcome, std::move(result));
-				}
-			},
-			std::move(root.task));
-	static_cast<void>(sink);
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction,
+		Registration registration = {}) -> void {
+	graph::publication::bind_root(
+			std::move(root), state, construction,
+			graph::publication::ValueProjection<Value, Error>{},
+			std::move(registration));
 }
+
+template <NlftFftScalar Scalar, typename Value>
+struct ResidentRootProjection final : graph::publication::NoRootRelease {
+	[[nodiscard]] auto operator()(ResidentValue<Scalar, Value> ready) const
+			-> std::expected<Value, Error> {
+		// The residence owner dies here, before the common binder records success.
+		return std::move(ready.value);
+	}
+};
 
 template <NlftFftScalar Scalar,
           typename Value,
           graph::GraphExecutor Executor,
           graph::GraphObserver Observer>
 auto bind_graph_root(
-		graph::GraphContext<Executor, Observer> const& context,
+		graph::GraphContext<Executor, Observer> const&,
 		graph::IndexedNodeTask<ResidentValue<Scalar, Value>, Error> root,
 		std::shared_ptr<RootSealState<std::expected<Value, Error>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
-	using Result = std::expected<Value, Error>;
-	auto const root_node = root.node;
-	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
-	auto sink = hpx::dataflow(
-			context.executor(),
-			[weak_state, root_node, construction = std::move(construction)](
-					graph::NodeTask<ResidentValue<Scalar, Value>, Error>
-							completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
-				auto outcome = graph::GraphEventOutcome::success;
-				auto result = [&]() -> Result {
-					try {
-						auto ready = completed.get();
-						if (ready) {
-							return std::move(ready->value);
-						}
-						auto const body = ready.error().body_error();
-						outcome = body != nullptr
-						              ? graph::GraphEventOutcome::body_failure
-						              : graph::GraphEventOutcome::infrastructure_failure;
-						return std::unexpected(
-								body != nullptr
-										? std::move(*ready.error().body_error())
-										: map_infrastructure_failure(
-													ready.error().infrastructure_error()->kind));
-					} catch (...) {
-						outcome = graph::GraphEventOutcome::infrastructure_failure;
-						return std::unexpected(map_current_exception());
-					}
-				}();
-				if (auto shared = weak_state.lock(); shared != nullptr) {
-					shared->record(root_node, outcome, std::move(result));
-				}
-			},
-			std::move(root.task));
-	static_cast<void>(sink);
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction)
+		-> void {
+	graph::publication::bind_root(std::move(root), state, construction,
+	                              ResidentRootProjection<Scalar, Value>{});
 }
+
+template <NlftFftScalar Scalar>
+struct InverseRootProjection final {
+	std::shared_ptr<std::vector<Scalar>> gamma;
+
+	[[nodiscard]] auto operator()(ResidentInverseAuxiliary<Scalar> ready) const
+			-> InverseResult<Scalar> {
+		auto factorization =
+				Factorization<Scalar>{.reflection_coefficients = std::move(*gamma),
+				                      .xi = std::move(ready.value.xi),
+				                      .eta = std::move(ready.value.eta)};
+		if (!finite_inverse_state(factorization)) {
+			return std::unexpected(Error::InvalidInput);
+		}
+		return factorization;
+	}
+
+	auto release() noexcept -> void {
+		// Moving the vector alone does not release its aliasing accounting owner.
+		gamma.reset();
+	}
+};
 
 template <NlftFftScalar Scalar,
           graph::GraphExecutor Executor,
           graph::GraphObserver Observer>
 auto bind_inverse_root(
-		graph::GraphContext<Executor, Observer> const& context,
+		graph::GraphContext<Executor, Observer> const&,
 		graph::IndexedNodeTask<ResidentInverseAuxiliary<Scalar>, Error> root,
 		std::shared_ptr<std::vector<Scalar>> gamma,
 		std::shared_ptr<RootSealState<InverseResult<Scalar>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
-	using Result = InverseResult<Scalar>;
-	auto const root_node = root.node;
-	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
-	auto sink = hpx::dataflow(
-			context.executor(),
-			[weak_state, root_node, gamma = std::move(gamma),
-			 construction = std::move(construction)](
-					graph::NodeTask<ResidentInverseAuxiliary<Scalar>, Error>
-							completed) mutable {
-				[[maybe_unused]] auto construction_completion = std::move(construction);
-				auto outcome = graph::GraphEventOutcome::success;
-				auto result = [&]() -> Result {
-					try {
-						auto ready = completed.get();
-						if (!ready) {
-							auto const body = ready.error().body_error();
-							outcome = body != nullptr
-							              ? graph::GraphEventOutcome::body_failure
-							              : graph::GraphEventOutcome::infrastructure_failure;
-							return std::unexpected(
-									body != nullptr
-											? std::move(*ready.error().body_error())
-											: map_infrastructure_failure(
-														ready.error().infrastructure_error()->kind));
-						}
-						auto factorization = Factorization<Scalar>{
-								.reflection_coefficients = std::move(*gamma),
-								.xi = std::move(ready->value.xi),
-								.eta = std::move(ready->value.eta)};
-						if (!finite_inverse_state(factorization)) {
-							outcome = graph::GraphEventOutcome::body_failure;
-							return std::unexpected(Error::InvalidInput);
-						}
-						return factorization;
-					} catch (...) {
-						outcome = graph::GraphEventOutcome::infrastructure_failure;
-						return std::unexpected(map_current_exception());
-					}
-				}();
-				// Moving the vector does not destroy its aliasing owner. Release the
-				// gamma accounting lease before publishing the sealed result.
-				gamma.reset();
-				if (auto shared = weak_state.lock(); shared != nullptr) {
-					shared->record(root_node, outcome, std::move(result));
-				}
-			},
-			std::move(root.task));
-	static_cast<void>(sink);
+		std::shared_ptr<graph::publication::ConstructionGuard> const& construction)
+		-> void {
+	graph::publication::bind_root(
+			std::move(root), state, construction,
+			InverseRootProjection<Scalar>{.gamma = std::move(gamma)});
 }
 
 template <typename Value,
@@ -2265,13 +2154,9 @@ template <typename Value,
 	auto const root_node = root.node;
 	auto seal = make_root_seal<Result>(context, root_node);
 	try {
-		bind_graph_root(context, std::move(root), seal.state,
-		                std::move(seal.construction));
+		bind_graph_root(context, std::move(root), seal.state, seal.construction);
 	} catch (...) {
-		seal.state->record(root_node,
-		                   graph::GraphEventOutcome::infrastructure_failure,
-		                   Result{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.record_failure(root_node, map_current_exception());
 	}
 	return std::move(seal.public_result);
 }
@@ -2288,13 +2173,9 @@ template <NlftFftScalar Scalar,
 	auto const root_node = root.node;
 	auto seal = make_root_seal<Result>(context, root_node);
 	try {
-		bind_graph_root(context, std::move(root), seal.state,
-		                std::move(seal.construction));
+		bind_graph_root(context, std::move(root), seal.state, seal.construction);
 	} catch (...) {
-		seal.state->record(root_node,
-		                   graph::GraphEventOutcome::infrastructure_failure,
-		                   Result{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.record_failure(root_node, map_current_exception());
 	}
 	return std::move(seal.public_result);
 }
@@ -2311,12 +2192,9 @@ template <NlftFftScalar Scalar,
 	auto seal = make_root_seal<InverseResult<Scalar>>(context, root_node);
 	try {
 		bind_inverse_root(context, std::move(root), std::move(gamma), seal.state,
-		                  std::move(seal.construction));
+		                  seal.construction);
 	} catch (...) {
-		seal.state->record(
-				root_node, graph::GraphEventOutcome::infrastructure_failure,
-				InverseResult<Scalar>{std::unexpected(map_current_exception())});
-		seal.construction.complete();
+		seal.record_failure(root_node, map_current_exception());
 	}
 	return std::move(seal.public_result);
 }
@@ -2611,7 +2489,7 @@ template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
 		}
 		failure_root = submitted->root.node;
 		bind_graph_root(*context, std::move(submitted->root), seal.state,
-		                std::move(seal.construction));
+		                seal.construction);
 	} catch (...) {
 		seal.record_failure(failure_root, map_current_exception(),
 		                    graph::GraphEventOutcome::infrastructure_failure);
@@ -2654,7 +2532,7 @@ template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
 		failure_root = submitted->root.node;
 		bind_inverse_root(*context, std::move(submitted->root),
 		                  std::move(submitted->reflection_coefficients), seal.state,
-		                  std::move(seal.construction));
+		                  seal.construction);
 	} catch (...) {
 		seal.record_failure(failure_root, map_current_exception(),
 		                    graph::GraphEventOutcome::infrastructure_failure);
