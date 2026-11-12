@@ -3,6 +3,7 @@ target_sources(
 	unit_tests_qsp_pipeline
 	PRIVATE admission_policy_tests.cpp
 			admission_retention_tests.cpp
+			admission_sharing_tests.cpp
 			admission_threshold_tests.cpp
 			admitted_target_tests.cpp
 			api_contract_tests.cpp
