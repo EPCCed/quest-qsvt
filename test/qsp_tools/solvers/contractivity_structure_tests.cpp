@@ -12,11 +12,8 @@ using namespace test::qsp_solvers;
 
 namespace {
 
-template <typename Policy>
-auto with_requested_margin(Policy options, Real margin) -> Policy {
-	if constexpr (requires { options.required_contractivity_margin = margin; }) {
-		options.required_contractivity_margin = margin;
-	}
+auto with_requested_margin(Options options, Real margin) -> Options {
+	options.required_contractivity_margin = margin;
 	return options;
 }
 
@@ -133,7 +130,7 @@ TEST_CASE("NLFT solver does not mislabel an uncertified contractivity margin",
           "[unit][qsp_solver][invalid][contractivity]") {
 	auto const near_boundary = Laurent{{Scalar{0.9995, 0.0}}, 0};
 	auto options = Options{};
-	options.completion_tolerance = 1e-3;
+	options.required_contractivity_margin = 1e-3;
 
 	auto result = run_control(near_boundary, options);
 

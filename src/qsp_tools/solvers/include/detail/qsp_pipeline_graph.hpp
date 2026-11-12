@@ -646,7 +646,7 @@ template <PipelineRoute Route, PipelineReal Real>
 		auto gap = weiss::details::contractivity_gap_lower_bound(*enclosure);
 		if (!gap)
 			return reject(gap.error());
-		if (*gap > prepared.options.completion_tolerance) {
+		if (*gap >= prepared.options.required_contractivity_margin) {
 			return PipelineAdmittedTargetFactory::create(
 					Route, prepared, std::move(target), std::move(*enclosure), *gap);
 		}
@@ -700,11 +700,13 @@ template <graph::GraphExecutor Executor,
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
-			norm_policy, [state](auto const&, Real gap) noexcept {
+			norm_policy,
+			[state](auto const&, Real gap) noexcept {
 				if (state->retention.evidence) {
 					state->retention.evidence->admitted_gap_lower_bound = gap;
 				}
-			});
+			},
+			std::optional<Real>{state->options.required_contractivity_margin});
 	auto mapped = graph::map_indexed_error(
 			context, std::move(submitted), [state](weiss::Error cause) {
 				auto failure = map_weiss_failure<Real>(cause);

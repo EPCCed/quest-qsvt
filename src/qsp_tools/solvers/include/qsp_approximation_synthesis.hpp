@@ -3,6 +3,7 @@
 #include "qsp_approximation.hpp"
 #include "qsp_solver.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <optional>
@@ -16,16 +17,6 @@ namespace qsp_tools::solvers {
 namespace detail {
 struct ApproximationRequestFactory;
 
-template <PipelineReal Real>
-[[nodiscard]] auto valid_approximation_phase_options(
-		approximation::FixedDegreeRequest<Real> const& request,
-		PipelineOptions<Real> const& options) -> bool {
-	// The current completion tolerance also gates admission. Keep the requested
-	// margin explicit and reject incompatible policy instead of changing either.
-	return valid_phase_options(options) &&
-	       options.completion_tolerance >=
-	           request.options().required_contractivity_margin;
-}
 }  // namespace detail
 /** @endcond */
 
@@ -87,11 +78,14 @@ template <PipelineReal Real>
 		approximation::ChebyshevApproximation<Real> const& source,
 		PipelineOptions<Real> options = {})
 		-> std::expected<ApproximationPhaseRequest<Real>, PipelineFailure<Real>> {
-	if (!detail::valid_approximation_phase_options(source.request(), options)) {
+	if (!detail::valid_phase_options(options)) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));
 	}
+	options.required_contractivity_margin =
+			std::max(options.required_contractivity_margin,
+			         source.request().options().required_contractivity_margin);
 	return detail::ApproximationRequestFactory::create(source,
 	                                                   std::move(options));
 }
@@ -208,7 +202,7 @@ template <execution::QSPExecutor Executor,
 		approximation::FixedDegreeRequest<Real> const& request,
 		ApproximationSynthesisOptions<Real> options = {})
 		-> ApproximationSynthesisResult<Real> {
-	if (!detail::valid_approximation_phase_options(request, options.pipeline)) {
+	if (!detail::valid_phase_options(options.pipeline)) {
 		return detail::approximation_synthesis_failure<Real>(
 				detail::request_failure<Real>(
 						PipelineRequestFailure::invalid_stage_policy,

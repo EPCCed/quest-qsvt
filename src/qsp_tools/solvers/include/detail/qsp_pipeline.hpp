@@ -194,6 +194,9 @@ struct PipelineOptions final {
 	// Intermediate certified Weiss stopping budget for the committed catalog;
 	// final reflection/phase response is independently certified below.
 	Real completion_tolerance{static_cast<Real>(2e-12)};
+	/** Positive required gap on the actual stored target, independent of residual
+	 * stopping. */
+	Real required_contractivity_margin{static_cast<Real>(2e-12)};
 	// These are fixed direct-certificate acceptance budgets, separate from the
 	// approximation and completion tolerances. Reports retain the actual
 	// outward bounds, and the exported phase bound enters the application total.
@@ -551,6 +554,7 @@ template <PipelineReal Real>
 [[nodiscard]] auto valid_common_options(PipelineOptions<Real> const& options)
 		-> bool {
 	return valid_tolerance(options.completion_tolerance) &&
+	       valid_tolerance(options.required_contractivity_margin) &&
 	       valid_tolerance(options.gamma_reconstruction_tolerance) &&
 	       valid_tolerance(options.gamma_response_tolerance) &&
 	       options.preparation.max_coefficients != 0 &&
