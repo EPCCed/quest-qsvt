@@ -692,6 +692,26 @@ TEST_CASE("standard robustness rounds the smallest positive bound outward",
 	CHECK(report->budget.encoding == *report->qsvt_robustness_bound);
 }
 
+TEST_CASE("standard robustness accepts the largest finite upper bound",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 0x1p-1074;
+	guarantee.block_error = 0x1.c71c71c71c71ap+966;
+	guarantee.full_oracle_error = 0.0;
+	auto const report = qsvt_tools::analysis::estimate_standard(
+			standard_transform(guarantee));
+	REQUIRE(report.has_value());
+
+	// In units of 2^971, the exact degree-three bound is sqrt(T), where
+	// N = 0x1c71c71c71c71a and T = 9*N*2^50. Exact integer comparisons give
+	// T - (2^53 - 2)^2 = 11258999068426236 > 0 and
+	// (2^53 - 1)^2 - T = 6755399441055745 > 0.
+	// Thus DBL_MAX is the smallest representable upper bound; an intermediate
+	// outward rounding to infinity must not discard this finite result.
+	CHECK(report->qsvt_robustness_bound == std::numeric_limits<double>::max());
+	CHECK(report->budget.encoding == std::numeric_limits<double>::max());
+}
+
 TEST_CASE("standard estimates enumerate every missing theorem premise",
           "[error-analysis][standard]") {
 	using Premise = qsvt_tools::analysis::StandardPremise;
