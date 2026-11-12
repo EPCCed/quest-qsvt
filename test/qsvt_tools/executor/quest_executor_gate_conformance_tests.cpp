@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <Eigen/Core>
 #include <initializer_list>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <string>
@@ -910,6 +911,47 @@ TEST_CASE("QuEST primitives accept open and closed controls",
 	                                                  payloads.dense_projector}));
 	exercise(circuit::gate(
 			gates::MultiQubitPhaseShift{{Qubit{0U}, Qubit{1U}}, Radians{0.24}}));
+}
+
+TEST_CASE("large GQSVT phases retain controlled rotation action",
+          "[quest_executor][gate_conformance][real_quest][reference][large_angle]") {
+	struct RotationCase {
+		std::string_view name;
+		double theta;
+		double phi;
+		double lambda;
+	};
+	constexpr auto largest = std::numeric_limits<double>::max();
+	std::array const samples{
+			RotationCase{"large phi and quarter-turn lambda", 0.0, 1e20,
+			             std::numbers::pi / 2.0},
+			RotationCase{"quarter-turn phi and large lambda", 0.31,
+			             std::numbers::pi / 2.0, 1e20},
+			RotationCase{"finite factors whose phase sum overflows", 0.31, largest,
+			             largest},
+	};
+	for (auto const& sample : samples) {
+		DYNAMIC_SECTION(sample.name) {
+			auto const phi_phase =
+					complex_t{std::cos(sample.phi), std::sin(sample.phi)};
+			auto const lambda_phase =
+					complex_t{std::cos(sample.lambda), std::sin(sample.lambda)};
+			auto const left =
+					(Eigen::Matrix2cd{} << phi_phase, 0.0, 0.0, 1.0).finished();
+			auto const right =
+					(Eigen::Matrix2cd{} << lambda_phase, 0.0, 0.0, 1.0).finished();
+			auto const mixing =
+					(Eigen::Matrix2cd{} << std::cos(sample.theta), std::sin(sample.theta),
+					 std::sin(sample.theta), -std::cos(sample.theta))
+							.finished();
+			auto const expected = (left * mixing * right).eval();
+			check_all_public_references(
+					sample.name,
+					gates::GQSVTRotation{Qubit{0U}, Radians{sample.theta},
+					                     Radians{sample.phi}, Radians{sample.lambda}},
+					expected, {0});
+		}
+	}
 }
 
 TEST_CASE("QuEST gates match independent state and density references",
