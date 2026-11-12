@@ -35,7 +35,10 @@ if(NOT "HPX::hpx" IN_LIST quest_qsvt_qsp_utils_links)
 endif()
 
 add_executable(qsp_graph_consumer
-	main.cpp phase_admission.cpp control_admission.cpp admission.hpp
+	main.cpp
+	phase_admission.cpp phase_admission_runtime.cpp phase_admission_check.hpp
+	control_admission.cpp control_admission_runtime.cpp control_admission_check.hpp
+	admission.hpp
 )
 target_compile_features(qsp_graph_consumer PRIVATE cxx_std_23)
 target_link_libraries(qsp_graph_consumer PRIVATE quest_qsvt::qsp_solver)
