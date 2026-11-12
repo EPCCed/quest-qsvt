@@ -87,5 +87,30 @@ int main() {
 	    recording->instructions().front().gate != "pauli_x") {
 		return 6;
 	}
+	auto shared =
+			circuit::share(circuit::gate(gates::PauliX{circuit::Qubit{0U}}));
+	auto const* shared_identity = shared.identity();
+	auto moved = decltype(shared){std::move(shared)};
+	auto assigned =
+			circuit::share(circuit::gate(gates::PauliX{circuit::Qubit{1U}}));
+	assigned = std::move(shared);
+	if (!shared_identity || shared.identity() != shared_identity ||
+	    moved.identity() != shared_identity ||
+	    assigned.identity() != shared_identity) {
+		return 10;
+	}
+	for (auto const* value : {&shared, &moved, &assigned}) {
+		auto shared_circuit = circuit::freeze(*value, circuit::RegisterShape{1U});
+		if (!shared_circuit) {
+			return 11;
+		}
+		auto shared_recording = circuit::record(*shared_circuit);
+		if (!shared_recording || shared_recording->instructions().size() != 1U ||
+		    shared_recording->instructions().front().gate != "pauli_x" ||
+		    shared_recording->instructions().front().targets !=
+		        std::vector{circuit::Qubit{0U}}) {
+			return 12;
+		}
+	}
 	return 0;
 }

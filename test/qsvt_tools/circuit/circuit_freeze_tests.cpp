@@ -4,6 +4,8 @@
 
 #include <circuit/circuit.hpp>
 #include <circuit/freeze.hpp>
+#include <circuit/inspection.hpp>
+#include <circuit/recording.hpp>
 
 #include "freeze_inspector.hpp"
 
@@ -20,6 +22,7 @@
 #include <ranges>
 #include <span>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -117,6 +120,80 @@ TEST_CASE("Freeze preserves an exact weakened capability container",
 	STATIC_REQUIRE(
 			std::same_as<typename decltype(frozen)::value_type, Circuit<caps>>);
 	STATIC_REQUIRE(std::same_as<capabilities_t<Circuit<caps>>, caps>);
+}
+
+TEST_CASE(
+		"Shared expression moves preserve both values for inspection and freeze",
+		"[circuit][freeze][shared-move]") {
+	auto source = share(gate(PauliX{Qubit{1U}}));
+	auto const* identity = source.identity();
+	REQUIRE(identity != nullptr);
+	auto check_values = [&](auto const& destination) {
+		// Check before dereferencing or freezing so the regression fails safely.
+		REQUIRE(source.identity() == identity);
+		REQUIRE(destination.identity() == identity);
+		CHECK(source.expression().value().targets().front() == Qubit{1U});
+		CHECK(destination.expression().value().targets().front() == Qubit{1U});
+		for (auto const* expression :
+		     std::array<decltype(source) const*, 2U>{&source, &destination}) {
+			auto frozen = freeze(*expression, RegisterShape{2U});
+			REQUIRE(frozen);
+			CHECK_FALSE(frozen->empty());
+			CHECK(required_qubits(*frozen) == 2U);
+		}
+		CHECK(source.identity() == identity);
+		CHECK(destination.identity() == identity);
+	};
+	SECTION("move construction") {
+		auto destination = decltype(source){std::move(source)};
+		check_values(destination);
+		check_values(destination);
+	}
+	SECTION("move assignment replaces a distinct existing expression") {
+		auto destination = share(gate(PauliX{Qubit{0U}}));
+		REQUIRE(destination.identity() != identity);
+		destination = std::move(source);
+		check_values(destination);
+		check_values(destination);
+	}
+	SECTION("self-move assignment") {
+		auto& alias = source;
+		source = std::move(alias);
+		check_values(source);
+	}
+	SECTION("copy construction and assignment retain shared identity") {
+		auto copied = source;
+		check_values(copied);
+		auto assigned = share(gate(PauliX{Qubit{0U}}));
+		assigned = source;
+		check_values(assigned);
+	}
+}
+
+TEST_CASE("Moved nested shared expressions retain their inner expression",
+          "[circuit][freeze][shared-move]") {
+	auto leaf = share(gate(PauliX{Qubit{0U}}));
+	auto const* leaf_identity = leaf.identity();
+	auto source = share(sequence(leaf, shift(leaf, QubitOffset{1})));
+	auto const* identity = source.identity();
+	auto destination = decltype(source){std::move(source)};
+	REQUIRE(source.identity() == identity);
+	REQUIRE(destination.identity() == identity);
+	REQUIRE(leaf.identity() == leaf_identity);
+	for (auto const* expression :
+	     std::array<decltype(source) const*, 2U>{&source, &destination}) {
+		CHECK(std::get<0>(expression->expression().expressions()).identity() ==
+		      leaf_identity);
+		auto frozen = freeze(*expression, RegisterShape{2U});
+		REQUIRE(frozen);
+		auto recording = record(*frozen);
+		REQUIRE(recording);
+		REQUIRE(recording->instructions().size() == 2U);
+		CHECK(recording->instructions()[0].gate == "pauli_x");
+		CHECK(recording->instructions()[0].targets == std::vector{Qubit{0U}});
+		CHECK(recording->instructions()[1].gate == "pauli_x");
+		CHECK(recording->instructions()[1].targets == std::vector{Qubit{1U}});
+	}
 }
 
 TEST_CASE("Canonical freeze removes identities in local topological order",
