@@ -68,3 +68,66 @@ TEST_CASE("NLFT publication preserves move-only and void roots after drainage",
 		       event.subject == root;
 	}) == 1);
 }
+
+TEST_CASE("NLFT registration failure is recorded before construction release",
+          "[unit][nlft][graph][root][publication][registration]") {
+	using namespace nlft_executor_root_test;
+	using Result = std::expected<int, nlft::Error>;
+	auto observations = std::make_shared<ObserverState>();
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::RootDescriptor{.domain = 0x524547U, .instance = 1}, 1, 1,
+			graph::GraphOptions{.transient_workspace_capacity = 1},
+			RecordingObserver{observations});
+	REQUIRE(context.has_value());
+	auto held = context->gate().acquire(1).get();
+	REQUIRE(held.has_value());
+	auto const root = graph::NodeId{.stage = graph::StageId::inverse_nlft,
+	                                .index = 23};
+	auto const child = graph::NodeId{.stage = graph::StageId::inverse_nlft,
+	                                 .index = 24};
+	auto seal = nlft_graph::make_root_seal<Result>(*context, root);
+	auto child_ran = false;
+	auto child_task = graph::submit_leaf(
+			*context, child, graph::SemanticNode::nlft_forward, 1,
+			[&child_ran]() noexcept -> Result {
+				child_ran = true;
+				return 7;
+			});
+	auto reject_registration = [&](auto const&, auto continuation,
+	                               auto) -> hpx::future<void> {
+		// A rejected registration destroys its owned callable before the caller's
+		// catch can record the failure. Finish the already submitted sibling in
+		// this interval; the root's construction guard must still prevent idle.
+		auto rejected = std::optional{std::move(continuation)};
+		rejected.reset();
+		held->release();
+		throw std::bad_alloc{};
+	};
+	auto rejected = false;
+	try {
+		nlft_graph::bind_graph_root(
+				*context,
+				nlft_graph::body_failure_task<int>(root, nlft::Error::InvalidInput),
+				seal.state, std::move(seal.construction), reject_registration);
+	} catch (std::bad_alloc const&) {
+		rejected = true;
+		CHECK_FALSE(seal.public_result.is_ready());
+		seal.record_failure(root, nlft::Error::ResourceLimit,
+		                    graph::GraphEventOutcome::infrastructure_failure);
+	}
+	REQUIRE(rejected);
+	auto ready = seal.public_result.get();
+	REQUIRE_FALSE(ready.has_value());
+	CHECK(ready.error() == nlft::Error::ResourceLimit);
+	CHECK(child_ran);
+	CHECK(child_task.get().has_value());
+	auto const events = snapshot(observations);
+	auto const child_finish = event_position(events, graph::GraphEventKind::task_finish,
+	                                         child, graph::SemanticNode::nlft_forward);
+	auto const graph_finish = event_position(events, graph::GraphEventKind::graph_finish,
+	                                         root, graph::SemanticNode::report_seal);
+	REQUIRE(child_finish.has_value());
+	REQUIRE(graph_finish.has_value());
+	CHECK(*child_finish < *graph_finish);
+}

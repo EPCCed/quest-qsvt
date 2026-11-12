@@ -2099,18 +2099,30 @@ template <typename Result,
 	}
 }
 
+struct RootContinuationRegistration final {
+	template <typename Executor, typename Continuation, typename Task>
+	[[nodiscard]] auto operator()(Executor const& executor,
+	                              Continuation&& continuation,
+	                              Task&& task) const {
+		return hpx::dataflow(executor, std::forward<Continuation>(continuation),
+		                     std::forward<Task>(task));
+	}
+};
+
 template <typename Value,
           graph::GraphExecutor Executor,
-          graph::GraphObserver Observer>
+          graph::GraphObserver Observer,
+          typename Registration = RootContinuationRegistration>
 auto bind_graph_root(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::IndexedNodeTask<Value, Error> root,
 		std::shared_ptr<RootSealState<std::expected<Value, Error>>> const& state,
-		graph::implementation::GraphActivityCounter::Lease construction) -> void {
+		graph::implementation::GraphActivityCounter::Lease construction,
+		Registration registration = {}) -> void {
 	using Result = std::expected<Value, Error>;
 	auto const root_node = root.node;
 	auto weak_state = std::weak_ptr<RootSealState<Result>>{state};
-	auto sink = hpx::dataflow(
+	auto sink = registration(
 			context.executor(),
 			[weak_state, root_node, construction = std::move(construction)](
 					graph::NodeTask<Value, Error> completed) mutable {
