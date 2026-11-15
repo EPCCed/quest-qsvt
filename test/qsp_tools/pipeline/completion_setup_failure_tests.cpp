@@ -13,7 +13,7 @@ using namespace qsp_pipeline_test;
 using namespace qsp_tools::solvers;
 namespace graph = qsp_tools::detail::graph_execution;
 using Failure = detail::PipelineStageFailure<Real>;
-using Report = PipelineReport<Real>;
+using Report = PhaseSynthesisResult<Real>;
 
 struct RejectedCompletionStateAllocation final {
 	template <typename Value, typename... Arguments>

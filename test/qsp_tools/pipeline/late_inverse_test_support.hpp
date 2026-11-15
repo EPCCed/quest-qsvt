@@ -102,7 +102,7 @@ auto publish_inverse_failure(
 					{.stage = graph::StageId::reconstruction, .index = 1},
 					std::move(inverse)},
 			[](detail::ReflectionReady<Real>&&)
-					-> std::expected<PipelineReport<Real>, Failure> {
+					-> std::expected<PhaseSynthesisResult<Real>, Failure> {
 				// A successful inverse is not an outcome of these fault cases.
 				return std::unexpected(detail::map_nlft_failure<Real>(
 						qsp_tools::nlft::Error::InvalidInput));

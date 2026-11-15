@@ -108,7 +108,7 @@ struct RejectedInverseSubmission final {
 
 TEST_CASE("Exceptional inverse root retains committed evidence after drainage",
           "[unit][qsp][pipeline][evidence][inverse-late][infrastructure]") {
-	using Report = PipelineReport<Real>;
+	using Report = PhaseSynthesisResult<Real>;
 	using Failure = detail::PipelineStageFailure<Real>;
 	auto input = completed_input();
 	auto retained = input->prepared.retention.evidence;

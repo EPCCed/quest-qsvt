@@ -7,7 +7,7 @@
 
 namespace test::qsp_solvers {
 
-auto run_control(Laurent polynomial, Options options) -> Result {
+auto run_control(Laurent polynomial, Options options) -> ControlResult {
 	auto request = qsp_tools::solvers::make_polynomial_control_request(
 			std::move(polynomial), std::move(options));
 	if (!request) {

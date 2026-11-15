@@ -4,7 +4,10 @@
 
 namespace qsvt::driver::impl::control_detail {
 
-using PipelineResult = driver_common::qsp_solvers::PipelineResult<double>;
+using PhaseResult = driver_common::qsp_solvers::
+		PipelineResult<double, driver_common::qsp_solvers::PipelineRoute::phases>;
+using ControlResult = driver_common::qsp_solvers::
+		PipelineResult<double, driver_common::qsp_solvers::PipelineRoute::controls>;
 
 [[nodiscard]] inline auto catalog_attempt(inverse_family const& family,
                                           std::size_t retry_tier)
@@ -25,15 +28,15 @@ template <typename Execution>
 		Execution& execution,
 		driver_common::PolyVariant polynomial,
 		std::optional<driver_common::QspCatalogAttempt> catalog = std::nullopt)
-		-> std::expected<PipelineResult, std::string> {
+		-> std::expected<ControlResult, std::string> {
 	return std::visit(
 			[&]<typename Polynomial>(
-					Polynomial&& value) -> std::expected<PipelineResult, std::string> {
+					Polynomial&& value) -> std::expected<ControlResult, std::string> {
 				auto request =
 						driver_common::qsp_solvers::make_polynomial_control_request(
 								std::forward<Polynomial>(value));
 				if (!request) {
-					return PipelineResult{std::unexpected(std::move(request.error()))};
+					return ControlResult{std::unexpected(std::move(request.error()))};
 				}
 				return execution.run(std::move(*request), catalog);
 			},
@@ -45,15 +48,15 @@ template <typename Execution>
 		Execution& execution,
 		driver_common::PolyVariant polynomial,
 		std::optional<driver_common::QspCatalogAttempt> catalog = std::nullopt)
-		-> std::expected<PipelineResult, std::string> {
+		-> std::expected<PhaseResult, std::string> {
 	return std::visit(
 			[&]<typename Polynomial>(
-					Polynomial&& value) -> std::expected<PipelineResult, std::string> {
+					Polynomial&& value) -> std::expected<PhaseResult, std::string> {
 				auto request =
 						driver_common::qsp_solvers::make_polynomial_phase_request(
 								std::forward<Polynomial>(value));
 				if (!request) {
-					return PipelineResult{std::unexpected(std::move(request.error()))};
+					return PhaseResult{std::unexpected(std::move(request.error()))};
 				}
 				return execution.run(std::move(*request), catalog);
 			},
@@ -111,17 +114,11 @@ template <typename Execution>
 		return std::unexpected(std::string{"Generalized phase solving failed"});
 	}
 
-	auto outcome = std::move(*report_expected).into_outcome();
-	auto* control_outcome =
-			std::get_if<driver_common::qsp_solvers::ControlPipelineOutcome<double>>(
-					&outcome);
-	if (control_outcome == nullptr) {
-		return std::unexpected("QSP pipeline returned the wrong route outcome");
-	}
-	if (control_outcome->controls.gates.empty()) {
+	auto const& controls = report_expected->numerical->controls;
+	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return std::move(control_outcome->controls);
+	return controls;
 }
 
 template <typename Execution>
@@ -180,16 +177,7 @@ template <typename Execution>
 		}
 		return std::unexpected(std::string{"Classic angle synthesis failed"});
 	}
-	auto outcome = std::move(*report_expected).into_outcome();
-	auto* phase_outcome =
-			std::get_if<driver_common::qsp_solvers::PhasePipelineOutcome<double>>(
-					&outcome);
-	if (phase_outcome == nullptr) {
-		return std::unexpected("QSP pipeline returned the wrong route outcome");
-	}
-	return ClassicPayload{
-			.phases = std::move(phase_outcome->phases),
-	};
+	return ClassicPayload{.phases = report_expected->numerical->phases};
 }
 
 template <typename Execution>

@@ -54,7 +54,8 @@ class ObservedQspExecution final {
 	[[nodiscard]] auto run(
 			Request request,
 			std::optional<QspCatalogAttempt> catalog = std::nullopt)
-			-> std::expected<qsp_solvers::PipelineResult<typename Request::real_type>,
+			-> std::expected<qsp_solvers::PipelineResult<typename Request::real_type,
+			                                             Request::route>,
 			                 std::string> {
 		auto const attempt = next_attempt_++;
 		auto const root = qsp_graph::RootDescriptor{
