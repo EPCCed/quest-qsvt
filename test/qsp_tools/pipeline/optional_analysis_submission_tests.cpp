@@ -45,7 +45,12 @@ TEST_CASE(
 			run_qsp(qsp_tools::execution::SequencedExecutor{}, std::move(*request));
 	REQUIRE(numerical);
 	REQUIRE(numerical->retained->admitted_target);
-	with_executor(true, [&](auto executor) {
+	{
+		auto runtime = RuntimeOwner{};
+		auto executor = hpx::run_as_hpx_thread([] {
+			return qsp_tools::execution::make_scheduled_executor(
+					hpx::resource::get_thread_pool("default"));
+		});
 		auto context = graph::make_graph_context(
 				executor, graph::GraphDescriptor{.graph_id = graph::GraphId{0xa81U}});
 		REQUIRE(context);
@@ -100,6 +105,6 @@ TEST_CASE(
 		      numerical->numerical);
 		CHECK(result->analysis.phase_certificate->value().target().coeffs_dense() ==
 		      numerical->retained->admitted_target->polynomial().coeffs_dense());
-	});
+	}
 }
 }  // namespace
