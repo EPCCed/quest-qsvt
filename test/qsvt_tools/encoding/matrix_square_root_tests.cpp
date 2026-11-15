@@ -7,6 +7,7 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <cmath>
 #include <Eigen/Dense>
 #include <limits>
 #include <random>
@@ -20,6 +21,73 @@ constexpr auto matrix_dim() -> int {
 
 static constexpr double TOL = 1e-12;
 static constexpr bool VERBOSE = false;
+
+TEMPLATE_TEST_CASE("PSD square root preserves admitted eigenvalues",
+                   "[unit][matrix][matrix_sqrt][psd_endpoint]",
+                   double,
+                   std::complex<double>) {
+	using Matrix = Eigen::Matrix<TestType, 2, 2>;
+	auto matrix = Matrix::Identity().eval();
+
+	SECTION("positive eigenvalues below tolerance retain their square root") {
+		matrix(0, 0) = 1e-16;
+		auto const root = qsvt_tools::block_encoding::matrix_sqrt(matrix, TOL);
+		REQUIRE(root.has_value());
+		REQUIRE(root->allFinite());
+		CHECK(std::abs((*root)(0, 0) - TestType{1e-8}) < 1e-22);
+		CHECK((*root)(1, 1) == TestType{1});
+	}
+
+	SECTION("the admitted negative endpoint clips to finite zero") {
+		matrix(0, 0) = -TOL;
+		auto const root = qsvt_tools::block_encoding::matrix_sqrt(matrix, TOL);
+		REQUIRE(root.has_value());
+		REQUIRE(root->allFinite());
+		CHECK((*root)(0, 0) == TestType{0});
+		CHECK((*root)(1, 1) == TestType{1});
+	}
+
+	SECTION("negative roundoff inside tolerance clips to zero") {
+		matrix(0, 0) = -TOL / 2.0;
+		auto const root = qsvt_tools::block_encoding::matrix_sqrt(matrix, TOL);
+		REQUIRE(root.has_value());
+		CHECK((*root)(0, 0) == TestType{0});
+		CHECK((*root)(1, 1) == TestType{1});
+	}
+
+	SECTION("the value immediately below the negative endpoint is rejected") {
+		matrix(0, 0) =
+				std::nextafter(-TOL, -std::numeric_limits<double>::infinity());
+		CHECK_FALSE(qsvt_tools::block_encoding::matrix_sqrt(matrix, TOL));
+	}
+
+	SECTION("zero tolerance admits exact zero and positive eigenvalues") {
+		matrix.setZero();
+		auto const zero_root =
+				qsvt_tools::block_encoding::matrix_sqrt(matrix, 0.0);
+		REQUIRE(zero_root.has_value());
+		CHECK(zero_root->isZero(0.0));
+
+		matrix(1, 1) = 0.25;
+		auto const root = qsvt_tools::block_encoding::matrix_sqrt(matrix, 0.0);
+		REQUIRE(root.has_value());
+		CHECK((*root)(0, 0) == TestType{0});
+		CHECK((*root)(1, 1) == TestType{0.5});
+
+		matrix(0, 0) = -TOL;
+		CHECK_FALSE(qsvt_tools::block_encoding::matrix_sqrt(matrix, 0.0));
+	}
+
+	SECTION("tolerance must be finite and nonnegative") {
+		for (auto const tolerance :
+		     {-TOL, std::numeric_limits<double>::infinity(),
+		      -std::numeric_limits<double>::infinity(),
+		      std::numeric_limits<double>::quiet_NaN()}) {
+			CAPTURE(tolerance);
+			CHECK_FALSE(qsvt_tools::block_encoding::matrix_sqrt(matrix, tolerance));
+		}
+	}
+}
 
 TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
                        "[unit][matrix]",
