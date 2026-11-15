@@ -1,5 +1,5 @@
 flowchart LR
-    P["Owned function, phase,<br/>or control request"]
+    P["Owned function, polynomial,<br/>or admitted request"]
 
     subgraph G["One caller-executor HPX future/dataflow graph"]
         direction LR
@@ -7,15 +7,18 @@ flowchart LR
         V["Validate request and<br/>stage policies"]
         A["Remez approximation<br/>concrete callable type"]
         M["Materialize, prepare,<br/>and normalize target"]
+        RP["Admit dense execution copy<br/>of the existing target"]
 
-        subgraph N["Certified disc-norm admission"]
+        subgraph N["Mandatory admission"]
             direction TB
-            NF["Adaptive interval frontier"]
-            NB["Independent interval blocks"]
-            NJ["Join fixed slots and<br/>commit in index order"]
-            NF --> NB --> NJ
-            NJ -. "refine if undecided" .-> NF
+            NC["Rigorous coefficient bound"]
+            NR["Bounded deterministic refinement"]
+            NA["Seal exact target,<br/>interpretation and gap"]
+            NC -- "sufficient" --> NA
+            NC -- "needs refinement" --> NR
+            NR -- "sufficient" --> NA
         end
+        AR["Return immutable<br/>admitted target"]
 
         subgraph W["Weiss completion"]
             direction TB
@@ -45,8 +48,11 @@ flowchart LR
         V -. "function request" .-> A
         V -. "polynomial request" .-> M
         A --> M
-        M --> NF
-        NJ --> WP
+        M --> NC
+        V -. "admitted request" .-> RP
+        RP -- "reuse sufficient evidence" --> NA
+        NA -. "admit_qsp endpoint" .-> AR
+        NA -- "synthesis" --> WP
         WC --> IU
         IO --> D
         IO -. "diagnostic requested" .-> F
@@ -62,6 +68,6 @@ flowchart LR
     classDef ordered fill:#eaf6ec,stroke:#377a42,color:#234a28
     classDef boundary fill:#f8efe2,stroke:#99611f,color:#4d3217
     class P entry
-    class A,NB,WP,WR,IU,IL,F task
-    class V,M,NF,NJ,WF,WC,IM,IO,D,J,L ordered
-    class E,R boundary
+    class A,WP,WR,IU,IL,F task
+    class V,M,RP,NC,NR,NA,WF,WC,IM,IO,D,J,L ordered
+    class E,R,AR boundary

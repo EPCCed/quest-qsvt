@@ -1,3 +1,5 @@
+#include "admission.hpp"
+
 #include <polynomial.hpp>
 #include <qsp_approximation_synthesis.hpp>
 #include <qsp_executor.hpp>
@@ -131,6 +133,8 @@ struct EndpointLine final {
 int main() {
 	if (hpx::get_runtime_ptr() != nullptr ||
 	    !run_small_pipeline(qsp_execution::SequencedExecutor{}) ||
+	    !qsp_admission_consumer::phases(qsp_execution::SequencedExecutor{}) ||
+	    !qsp_admission_consumer::controls(qsp_execution::SequencedExecutor{}) ||
 	    !run_small_approximation(qsp_execution::SequencedExecutor{}) ||
 	    hpx::get_runtime_ptr() != nullptr) {
 		return 1;
@@ -153,6 +157,8 @@ int main() {
 			return qsp_execution::make_scheduled_executor(pool);
 		});
 		return run_small_pipeline(executor) &&
+		               qsp_admission_consumer::phases(executor) &&
+		               qsp_admission_consumer::controls(executor) &&
 		               run_small_approximation(std::move(executor))
 							 ? 0
 							 : 3;
