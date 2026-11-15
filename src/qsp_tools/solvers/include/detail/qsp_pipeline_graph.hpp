@@ -1309,6 +1309,140 @@ template <graph::GraphExecutor Executor,
 	return {root, std::move(projected)};
 }
 
+struct PipelineCertificateFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto phase(
+			direct_certificate::Report<Real> report,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			std::shared_ptr<NumericalPhaseResult<Real> const> numerical)
+			-> PhaseResponseCertificate<Real> {
+		return {std::move(report), std::move(target), std::move(numerical)};
+	}
+};
+
+template <PipelineReal Real, PipelineRoute Route>
+struct PipelineNumericalState final {
+	std::shared_ptr<ReflectionData<Real>> reflection;
+	PipelineSynthesisValue<Real, Route> value;
+};
+
+template <PipelineReal Real>
+auto record_phase_analysis_failure(
+		PipelineNumericalState<Real, PipelineRoute::phases>& state,
+		PipelineAnalysisFailure<Real> failure) -> void {
+	auto& evidence = *state.reflection->input->prepared.retention.evidence;
+	// A producer may have committed its completed certificate before a later
+	// infrastructure error. Preserve that established result if it is present.
+	if (!evidence.phase_certificate)
+		evidence.phase_certificate.emplace(std::unexpected(std::move(failure)));
+	state.value.analysis.phase_certificate.emplace(*evidence.phase_certificate);
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real>
+[[nodiscard]] auto submit_phase_analysis(
+		graph::GraphContext<Executor, Observer> const& context,
+		PipelineNumericalState<Real, PipelineRoute::phases> state)
+		-> PipelineNodeTask<Real,
+		                    PipelineNumericalState<Real, PipelineRoute::phases>> {
+	using State = PipelineNumericalState<Real, PipelineRoute::phases>;
+	using Failure = PipelineStageFailure<Real>;
+	using Result = graph::NodeResult<State, Failure>;
+	auto const node =
+			graph::NodeId{.stage = graph::StageId::lowering, .index = 1};
+	if (!state.reflection->input->prepared.options.analysis.phase_certificate)
+		return {node, hpx::make_ready_future(Result{std::move(state)})};
+	auto record = [node](State& fallback, auto failure) {
+		auto mapped = public_failure<Real>(
+				graph::IndexedFailure<Failure>{node, std::move(failure)});
+		record_phase_analysis_failure(
+				fallback, PipelineAnalysisFailure<Real>{mapped.location(),
+				                                        mapped.code(), mapped.cause()});
+	};
+	try {
+		auto task = graph::submit_leaf_with_completion_metrics(
+				context, node, graph::SemanticNode::reconstruction_certified,
+				graph::transient_resource_metrics(0),
+				[](auto const& result) noexcept -> graph::GraphEventMetrics {
+					if (!result || !result->value.analysis.phase_certificate ||
+					    !*result->value.analysis.phase_certificate)
+						return {};
+					return {
+							.logical_work = result->value.analysis.phase_certificate->value()
+							                    .report()
+							                    .plan()
+							                    .work(),
+							.has_logical_work = true};
+				},
+				[state]() mutable -> std::expected<State, Failure> {
+					auto& input = *state.reflection->input;
+					auto const& options = input.prepared.options.analysis;
+					auto target = PipelineAdmittedTargetFactory::target_handle(
+							*input.prepared.admitted);
+					auto bytes =
+							checked_multiply(static_cast<std::size_t>(target->size()),
+							                 sizeof(std::complex<Real>));
+					bytes = bytes ? checked_add(*bytes,
+					                            sizeof(PhaseResponseCertificate<Real>))
+					              : std::nullopt;
+					if (!bytes || *bytes > options.max_owned_bytes) {
+						record_phase_analysis_failure(
+								state,
+								{.location = {PipelineStage::lowering, 1},
+								 .code = PipelineFailureCode::resource_limit,
+								 .cause = PipelineInfrastructureFailure{
+										 .kind = PipelineInfrastructureFailureKind::workspace_limit,
+										 .requested = bytes.value_or(
+												 std::numeric_limits<std::size_t>::max()),
+										 .available = options.max_owned_bytes}});
+						return std::move(state);
+					}
+					auto report = direct_certificate::certify_phases<Real>(
+							state.value.numerical->phases.values(), *target,
+							options.direct_certificate);
+					if (!report) {
+						auto failure = map_direct_failure<Real>(report.error());
+						record_phase_analysis_failure(
+								state, {.location = {PipelineStage::lowering, 1},
+								        .code = failure.code,
+								        .cause = std::move(failure.cause)});
+					} else {
+						auto certificate = PipelineCertificateFactory::phase(
+								std::move(*report), std::move(target), state.value.numerical);
+						input.prepared.retention.evidence->phase_certificate.emplace(
+								std::move(certificate));
+						state.value.analysis.phase_certificate.emplace(
+								*input.prepared.retention.evidence->phase_certificate);
+					}
+					return std::move(state);
+				});
+		auto activity = context.begin_activity();
+		auto recovered = hpx::dataflow(
+				context.executor(),
+				[state, record, activity = std::move(activity)](
+						graph::NodeTask<State, Failure> completed) mutable -> Result {
+					[[maybe_unused]] auto finished = std::move(activity);
+					try {
+						auto result = completed.get();
+						if (result)
+							return std::move(*result);
+						auto mapped = public_failure<Real>(std::move(result.error()));
+						record_phase_analysis_failure(
+								state, {mapped.location(), mapped.code(), mapped.cause()});
+					} catch (...) {
+						record(state, graph::implementation::classify_current_exception());
+					}
+					return std::move(state);
+				},
+				std::move(task));
+		return {node, std::move(recovered)};
+	} catch (...) {
+		record(state, graph::implementation::classify_current_exception());
+		return {node, hpx::make_ready_future(Result{std::move(state)})};
+	}
+}
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
@@ -1346,6 +1480,7 @@ template <graph::GraphExecutor Executor,
 	                                     NumericalPhaseResult<Real>,
 	                                     NumericalControlResult<Real>>;
 	using Value = PipelineSynthesisValue<Real, Route>;
+	using State = PipelineNumericalState<Real, Route>;
 	auto lowered = graph::dataflow_leaf_with_completion_metrics(
 			context, lowering_node,
 			Route == PipelineRoute::phases ? graph::SemanticNode::phase_lowering
@@ -1358,9 +1493,9 @@ template <graph::GraphExecutor Executor,
 					return {};
 				auto count = std::size_t{};
 				if constexpr (Route == PipelineRoute::phases)
-					count = result->numerical->phases.values().size();
+					count = result->value.numerical->phases.values().size();
 				else
-					count = result->numerical->controls.gates.size();
+					count = result->value.numerical->controls.gates.size();
 				auto work =
 						checked_multiply(count, Route == PipelineRoute::phases ? 3U : 5U);
 				return work ? graph::GraphEventMetrics{.logical_work = *work,
@@ -1368,7 +1503,7 @@ template <graph::GraphExecutor Executor,
 				            : graph::GraphEventMetrics{};
 			},
 			[](ReflectionReady<Real>&& ready)
-					-> std::expected<Value, PipelineStageFailure<Real>> {
+					-> std::expected<State, PipelineStageFailure<Real>> {
 				auto& data = *ready.data;
 				auto& input = *data.input;
 				auto const count = data.reflection_coefficients->size();
@@ -1427,17 +1562,32 @@ template <graph::GraphExecutor Executor,
 					evidence.numerical_controls = numerical;
 					evidence.lowered_controls = {numerical, &numerical->controls};
 				}
-				return Value{.numerical = std::move(numerical),
-				             .retained = owner->state.evidence};
+				return State{.reflection = std::move(ready.data),
+				             .value = Value{.numerical = std::move(numerical),
+				                            .retained = owner->state.evidence}};
+			});
+	auto const analysis_node =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 2};
+	auto analyzed = graph::dataflow_subgraph(
+			context, analysis_node, graph::SemanticNode::reconstruction_join,
+			graph::IndexedNodeTask<State, PipelineStageFailure<Real>>{
+					lowering_node, std::move(lowered)},
+			[context](State&& state) {
+				if constexpr (Route == PipelineRoute::phases)
+					return submit_phase_analysis(context, std::move(state)).task;
+				else
+					return hpx::make_ready_future(
+							graph::NodeResult<State, PipelineStageFailure<Real>>{
+									std::move(state)});
 			});
 	auto const report_node =
 			graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
 	auto report = graph::dataflow_leaf(
 			context, report_node, graph::SemanticNode::report_seal, 0,
-			graph::IndexedNodeTask<Value, PipelineStageFailure<Real>>{
-					lowering_node, std::move(lowered)},
-			[](Value&& value) -> std::expected<Value, PipelineStageFailure<Real>> {
-				return std::move(value);
+			graph::IndexedNodeTask<State, PipelineStageFailure<Real>>{
+					analysis_node, std::move(analyzed)},
+			[](State&& state) -> std::expected<Value, PipelineStageFailure<Real>> {
+				return std::move(state.value);
 			});
 	return {report_node, std::move(report)};
 }

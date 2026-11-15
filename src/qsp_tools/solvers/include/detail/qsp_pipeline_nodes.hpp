@@ -257,6 +257,13 @@ auto retain_admitted_target(
 
 struct PipelineAdmittedTargetFactory final {
 	template <PipelineReal Real>
+	[[nodiscard]] static auto target_handle(
+			AdmittedSynthesisTarget<Real> const& target)
+			-> std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> {
+		return target.target_;
+	}
+
+	template <PipelineReal Real>
 	[[nodiscard]] static auto admission_work(
 			AdmittedSynthesisTarget<Real> const& target) noexcept -> std::size_t {
 		return target.admission_work_;
