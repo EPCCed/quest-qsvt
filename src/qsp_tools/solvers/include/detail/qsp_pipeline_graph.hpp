@@ -1879,16 +1879,7 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				[publication = std::move(publication)](Request&& owned)
 						-> std::expected<FunctionApproximationState<Request>,
 						                 PipelineStageFailure<Real>> {
-					// No selected flags preserve the legacy artifact selection, while
-					// any explicit selection remains selective. Both honor the byte cap.
-					auto policy = owned.options().retention;
-					if (!policy.source && !policy.normalized_target &&
-					    !policy.norm_bound && !policy.admitted_target &&
-					    !policy.completion) {
-						policy.source = true;
-						policy.normalized_target = true;
-						policy.completion = true;
-					}
+					auto const policy = owned.options().retention;
 					auto const retain_source = policy.source || policy.admitted_target;
 					// Includes coefficient, alternation, root-isolation and provenance
 					// payloads. The reservation adds its owner and evidence envelope;

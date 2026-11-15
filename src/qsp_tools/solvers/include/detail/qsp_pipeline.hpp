@@ -197,8 +197,8 @@ struct PipelineLoweringOptions final {
 	std::size_t max_output_bytes{std::size_t{1} << 30U};
 };
 
-/** Bounded upstream failure evidence. Function requests with no selected flag
- * retain the legacy source/target/completion selection under max_bytes. */
+/** Explicitly selected upstream failure evidence, bounded independently of
+ * required numerical output and selected additional analysis. */
 struct PipelineRetentionOptions final {
 	bool source{false};
 	bool normalized_target{false};
