@@ -162,6 +162,7 @@ manifest_path=write('manifest.json',manifest)
 contract._validate_manifest(manifest,manifest_path)
 identity_hash=runner.build_identity_sha256(manifest,implementation,build)
 configure=[str(cmake),'--preset','system-release','-S',str(source),'-B',str(build_dir),
+    '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_PREFIX_PATH='+';'.join(map(str,prefixes)), '-DCMAKE_MAKE_PROGRAM='+str(ninja),
     '-DCMAKE_CXX_COMPILER='+str(cxx),'-DCMAKE_C_COMPILER='+str(cc),
     '-DCMAKE_CXX_COMPILER_LAUNCHER=','-DCMAKE_C_COMPILER_LAUNCHER=',

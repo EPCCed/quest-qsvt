@@ -33,6 +33,7 @@ def execute(argv,**kwargs):
 
 cmake=Path(shutil.which('cmake')).resolve()
 configure=[str(cmake),'--preset','system-release','-B',str(build),
+    '-DCMAKE_BUILD_TYPE=Release','-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG',
     '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-Dquest_qsvt_ENABLE_QUEST=OFF',
     '-DCMAKE_DISABLE_FIND_PACKAGE_QuEST=ON','-DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON',
     '-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON','-Dquest_qsvt_ENABLE_CACHE=OFF',
