@@ -223,13 +223,14 @@ cmake --build out/build/unix-clang-release \
 
 This harness is a one-shot structural profile, not a timing benchmark. It runs
 the verified degree-one `FunctionPhaseRequest` fixture through the complete
-certified function-to-phase graph with the concrete `CaliperObserver`. One
+numerical function-to-phase graph with the concrete `CaliperObserver`. One
 requested worker uses the sequenced executor without starting HPX; larger
 counts use a caller-owned stock local HPX runtime, its `default` pool, and the
 `local-priority-fifo` scheduler. Before accepting the artifact, the harness
-checks certified Remez and Weiss termination, every modeled Weiss and NLFT
-resource limit, the direct reflection certificate, and the lowered phase
-certificate.
+checks the completed numerical phases, mandatory contractivity and Weiss
+stopping facts, modeled Weiss and NLFT resource limits, and captured inverse
+workspace telemetry. Additional response certificates and fast reconstruction
+diagnostics remain disabled; no response bound is inferred from this profile.
 
 The successful summary prints the resolved artifact path, byte count, SHA-256,
 worker count, scheduler, and pool. Caliper point events identify graph nodes,
@@ -262,6 +263,23 @@ correctness metrics, resource evidence, build stamp, and provenance identity.
 Validation runs after each stop timestamp. RSS uses alternating fresh control
 and case processes and publishes paired canonical sidecars; it is not inferred
 from timing-process RSS.
+
+The candidate's `full_pipeline_numerical` scope times request construction and
+one numerical QSP graph, with additional analysis and extensive retention
+unselected. Its scope contract names `numerical_qsp_graph` as the timed stage
+and `sampled_phase_or_control_action` as validation after timing. The action
+check uses the original input and reports `solver_response_linf`; it is a
+sampled numerical observation. Completion/inverse reconstruction metrics remain
+null because that scope does not retain or reconstruct those artifacts.
+Compact completion work still supplies the resource-policy facts.
+
+This scope replaces the earlier certified `full_pipeline` measurement contract.
+The active campaign schema and validator reject that older scope identifier;
+its historical records must not be renamed or pooled with numerical-default
+measurements. Neutral input readers and frozen adapters retain their historical
+encoding support. The `completion_inverse` timing and validation contract is
+unchanged. New input bundles, build stamps and manifests must record the new
+scope before measuring a numerical pipeline.
 
 Successful `forward_only` rows retain the finite `forward_error_linf`
 comparison for both permitted reference roles. The retained
@@ -356,9 +374,10 @@ must distinguish cold preparation from warm execution where both are relevant.
 Report medians and normalized MAD, paired target/reference ratios with 95%
 bootstrap intervals, and HPX speedup, scaling efficiency, and crossover. Report
 peak RSS and retained workspace or cache capacity beside timing results; never
-infer memory behavior from timing alone. The report must include all correctness
-comparisons, residual and certificate evidence, termination state, phase count,
-and modeled resource evidence for every measured case.
+infer memory behavior from timing alone. The report must include the correctness comparisons, residual and certificate
+evidence actually produced, termination state, output count, and modeled
+resource evidence for every measured case. Unavailable analysis remains absent
+and must be interpreted using the recorded scope contract.
 
 State the limitations of the historical reference, especially that
 `plan/result.gcc.xml` lacks the identities needed for a regression ratio. Give
