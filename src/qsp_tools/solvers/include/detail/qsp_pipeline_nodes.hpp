@@ -2,6 +2,9 @@
 
 #include "qsp_pipeline.hpp"
 
+#include <detail/remez_resources.hpp>
+#include <detail/shared_owner_allocator.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -127,12 +130,7 @@ struct PipelineRetentionState final {
 	std::shared_ptr<PipelineEvidenceState<Real>> publication;
 };
 
-struct PipelineRetentionAllocator final {
-	template <typename Value, typename... Arguments>
-	[[nodiscard]] auto operator()(Arguments&&... arguments) const {
-		return std::make_shared<Value>(std::forward<Arguments>(arguments)...);
-	}
-};
+using PipelineRetentionAllocator = qsp_tools::detail::SharedOwnerAllocator;
 
 template <typename Artifact, PipelineReal Real>
 struct PipelineArtifactReservation final {
@@ -283,17 +281,27 @@ struct PipelineAdmittedTargetFactory final {
 		auto retention = PipelineRetentionState<Real>{
 				.policy = options.retention, .publication = std::move(publication)};
 		if (options.retention.source || options.retention.admitted_target) {
-			auto const count = std::visit(
-					[](auto const& source) -> std::size_t {
+			auto bytes = std::visit(
+					[](auto const& source) -> std::optional<std::size_t> {
 						if constexpr (requires { source.coefficients; }) {
-							return static_cast<std::size_t>(source.coefficients.size());
+							return checked_multiply(
+									static_cast<std::size_t>(source.coefficients.size()),
+									sizeof(std::complex<Real>));
 						} else {
-							return static_cast<std::size_t>(
-									source.approximation.polynomial().coefficients().size());
+							// Sharing retains the full report, including its root histories.
+							// Reuse the original bounded payload model, not allocation cost.
+							auto const& report = source.approximation;
+							auto const count = report.polynomial().coefficients().size();
+							if (count <= 0 || !std::in_range<int>(count - 1)) {
+								return std::nullopt;
+							}
+							auto plan = remez::detail::plan_remez_report_resources<Real>(
+									static_cast<int>(count - 1), report.config());
+							return plan ? std::optional{plan->report_payload_bytes}
+							            : std::nullopt;
 						}
 					},
 					*target.source_);
-			auto bytes = checked_multiply(count, sizeof(std::complex<Real>));
 			bytes = bytes ? checked_add(*bytes, sizeof(std::optional<Source>))
 			              : std::nullopt;
 			auto reserved = reserve_pipeline_artifact<std::shared_ptr<Source const>>(

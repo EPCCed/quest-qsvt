@@ -128,7 +128,11 @@ struct PipelineInfrastructureFailure final {
 template <PipelineReal Real>
 struct PipelineApproximationFailure final {
 	std::optional<remez::RemezFailure> cause;
-	std::optional<remez::RemezReport<Real>> report;
+	/** Complete report sharing its preallocated source owner, when available. */
+	std::shared_ptr<remez::RemezReport<Real> const> report;
+	/** Actual completed constructor stopping status, even without full retention.
+	 */
+	std::optional<remez::RemezTermination> termination;
 };
 
 enum class PipelineToleranceKind : std::uint8_t {
@@ -193,7 +197,8 @@ struct PipelineLoweringOptions final {
 	std::size_t max_output_bytes{std::size_t{1} << 30U};
 };
 
-/** Opt-in bounded upstream failure evidence for polynomial requests. */
+/** Bounded upstream failure evidence. Function requests with no selected flag
+ * retain the legacy source/target/completion selection under max_bytes. */
 struct PipelineRetentionOptions final {
 	bool source{false};
 	bool normalized_target{false};
@@ -1181,9 +1186,7 @@ template <PipelineReal Real, typename Function>
 		return std::unexpected(
 				detail::request_failure<Real>(PipelineRequestFailure::invalid_degree));
 	}
-	if (!detail::valid_phase_options(options) || options.retention.source ||
-	    options.retention.normalized_target || options.retention.norm_bound ||
-	    options.retention.admitted_target || options.retention.completion) {
+	if (!detail::valid_phase_options(options)) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));

@@ -16,6 +16,10 @@ target_sources(
 		control_request_test_support.cpp
 		convention_error_promotion_tests.cpp
 		convention_oracle_tests.cpp
+		function_admission_retention_tests.cpp
+		function_admitted_reuse_tests.cpp
+		function_retention_policy_tests.cpp
+		function_retention_tests.cpp
 		inverse_catalog_resource_tests.cpp
 		inverse_request_test_support.cpp
 		lowering_norm_resource_tests.cpp
@@ -26,6 +30,7 @@ target_sources(
 		reflection_completion_evidence_tests.cpp
 		remez_request_evidence_tests.cpp
 		request_validation_resource_tests.cpp
+		retained_search_submission_tests.cpp
 		solver_test_support.cpp
 		solver_test_support.hpp
 )

@@ -173,6 +173,15 @@ target_link_libraries(
 	PRIVATE quest_qsvt::transforms qsp_solver
 )
 
+add_executable(
+	documentation_example_qsp_tolerance_search
+	"${CMAKE_SOURCE_DIR}/docs/examples/qsp_tolerance_search.cpp"
+)
+target_link_libraries(
+	documentation_example_qsp_tolerance_search
+	PRIVATE qsp_utils
+)
+
 if(quest_qsvt_ENABLE_QUEST)
 	add_executable(
 		documentation_example_quest_executor
