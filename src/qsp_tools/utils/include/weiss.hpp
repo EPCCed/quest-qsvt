@@ -1542,11 +1542,19 @@ template <complex_number Scalar,
 	return state;
 }
 
-template <complex_number Scalar>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+template <complex_number Scalar,
+          typename ProgressSink = IgnoreCompletionProgress>
+	requires quest_qsvt::intervals::production_interval_endpoint<
+							 real_t<Scalar>> &&
+	         std::is_nothrow_invocable_v<
+							 ProgressSink const&,
+							 CompletionProgress<real_t<Scalar>> const&>
 [[nodiscard]] auto complete_exact_constant(
-		completion_state_pointer<Scalar> state) -> CompletionResult<Scalar> {
+		completion_state_pointer<Scalar> state,
+		ProgressSink const& progress_sink = {}) -> CompletionResult<Scalar> {
 	using real_type = real_t<Scalar>;
+	state->progress.modeled_workspace_bytes = 0;
+	std::invoke(progress_sink, state->progress);
 	auto const coefficient =
 			state->first_nonzero ? state->working_b->at(0) : Scalar{};
 	auto const radicand = real_type{1} - std::norm(coefficient);
@@ -1555,13 +1563,24 @@ template <complex_number Scalar>
 	}
 	polynomial::Laurent<Scalar> a({Scalar{std::sqrt(radicand), real_type{}}}, 0);
 	if (exact_constant_work > state->config.max_work) {
+		state->progress.resource =
+				CompletionResource{.kind = CompletionResourceKind::logical_work,
+				                   .requested = exact_constant_work,
+				                   .available = state->config.max_work};
+		std::invoke(progress_sink, state->progress);
 		return std::unexpected(Error::WorkLimit);
 	}
+	state->progress.charged_logical_work = exact_constant_work;
+	std::invoke(progress_sink, state->progress);
 	auto residual =
 			exact_constant_residual_upper_bound(a.at(0), state->working_b->at(0));
 	if (!residual) {
 		return std::unexpected(residual.error());
 	}
+	state->progress.residual_upper_bound = *residual;
+	state->progress.completed_iteration = 0;
+	state->progress.completed_grid_size = 0;
+	std::invoke(progress_sink, state->progress);
 	if (!std::isfinite(*residual) || *residual > state->tol) {
 		return std::unexpected(Error::NotConverged);
 	}
@@ -2365,8 +2384,8 @@ template <graph::GraphExecutor Executor,
 							context, exact_node, graph::SemanticNode::weiss_certify,
 							graph::GraphEventMetrics{.logical_work = exact_constant_work,
 							                         .has_logical_work = true},
-							[ready = std::move(ready)]() mutable {
-								return complete_exact_constant(std::move(ready));
+							[ready = std::move(ready), progress_sink]() mutable {
+								return complete_exact_constant(std::move(ready), progress_sink);
 							});
 				}
 				auto submitted = submit_completion_iteration(
