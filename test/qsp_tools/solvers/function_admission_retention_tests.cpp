@@ -62,6 +62,40 @@ TEST_CASE("Function norm retention owns its target without unrelated artifacts",
 	CHECK_FALSE(evidence->nlft);
 }
 
+TEST_CASE("Failed function admission retains no admitted claim",
+          "[unit][qsp_solver][remez][function_admission_retention]") {
+	auto evaluations = std::size_t{};
+	auto options = PipelineOptions<double>{};
+	options.collect_fast_diagnostic = false;
+	options.retention.admitted_target = true;
+	options.required_contractivity_margin = 0.9;
+	// Bounded function retention is supported at request construction; admission
+	// must still reject a polynomial whose established gap misses the margin.
+	auto request = make_function_phase_request<double>(
+			CountedAdmissionFunction{&evaluations}, 1,
+			critical_point::interval_t<double>{-1.0, 1.0}, options);
+	REQUIRE(request);
+	auto result =
+			run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	REQUIRE_FALSE(result);
+	CHECK(evaluations > 0);
+	CHECK(result.error().location().stage == PipelineStage::norm);
+	CHECK(result.error().code() == PipelineFailureCode::convergence_failure);
+	CHECK(std::get<weiss::Error>(result.error().cause()) ==
+	      weiss::Error::InsufficientContractivityMargin);
+	auto const& evidence = result.error().available_evidence();
+	REQUIRE(evidence);
+	REQUIRE(evidence->source);
+	REQUIRE(evidence->normalized_target);
+	REQUIRE(evidence->norm_bound);
+	CHECK_THAT(evidence->norm_bound->upper_bound(),
+	           Catch::Matchers::WithinAbs(0.25, 1e-12));
+	CHECK_FALSE(evidence->admitted_target);
+	CHECK_FALSE(evidence->admitted_gap_lower_bound);
+	CHECK_FALSE(evidence->completion);
+	CHECK_FALSE(evidence->nlft);
+}
+
 TEST_CASE("Function admission retention prepays and preserves its full source",
           "[unit][qsp_solver][remez][function_admission_retention]") {
 	auto evaluations = std::size_t{};
