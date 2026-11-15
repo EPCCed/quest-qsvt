@@ -40,8 +40,8 @@ auto check_retained_target(Options options) -> void {
 					run_qsp(execution::SequencedExecutor{}, std::move(*request));
 			REQUIRE_FALSE(result);
 			CHECK(result.error().location().stage == PipelineStage::completion);
-			CHECK(std::get<weiss::Error>(result.error().cause()) ==
-			      weiss::Error::GridLimit);
+			CHECK(std::get<PipelineCompletionFailure<double>>(result.error().cause())
+			          .cause == weiss::Error::GridLimit);
 			auto const& evidence = result.error().available_evidence();
 			REQUIRE(evidence);
 			REQUIRE(evidence->admitted_target);
@@ -72,8 +72,8 @@ auto check_retained_target(Options options) -> void {
 						.get();
 		REQUIRE_FALSE(result);
 		CHECK(result.error().location().stage == PipelineStage::completion);
-		CHECK(std::get<weiss::Error>(result.error().cause()) ==
-		      weiss::Error::GridLimit);
+		CHECK(std::get<PipelineCompletionFailure<double>>(result.error().cause())
+		          .cause == weiss::Error::GridLimit);
 		CHECK(starts->load() == 0);
 		REQUIRE(result.error().available_evidence());
 		REQUIRE(result.error().available_evidence()->admitted_target);
