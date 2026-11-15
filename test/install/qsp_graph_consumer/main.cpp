@@ -105,9 +105,8 @@ struct EndpointLine final {
 	    result.approximation->error().uniform_upper_bound) {
 		return false;
 	}
-	auto const* outcome = std::get_if<qsp_solvers::PhasePipelineOutcome<double>>(
-			&result.synthesis->outcome());
-	return outcome != nullptr && !outcome->phases.values().empty();
+	return result.synthesis->numerical &&
+	       !result.synthesis->numerical->phases.values().empty();
 }
 
 [[nodiscard]] auto run_small_pipeline(qsp_execution::QSPExecutor auto executor)
@@ -123,9 +122,7 @@ struct EndpointLine final {
 	if (!result) {
 		return false;
 	}
-	auto const* outcome = std::get_if<qsp_solvers::PhasePipelineOutcome<double>>(
-			&result->outcome());
-	return outcome != nullptr && !outcome->phases.values().empty();
+	return result->numerical && !result->numerical->phases.values().empty();
 }
 
 }  // namespace

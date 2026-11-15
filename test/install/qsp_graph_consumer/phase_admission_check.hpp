@@ -35,10 +35,8 @@ auto check(execution::QSPExecutor auto executor) -> bool {
 	auto result = run_qsp(std::move(executor), std::move(*reuse));
 	if (!result)
 		return false;
-	auto const* outcome =
-			std::get_if<PhasePipelineOutcome<double>>(&result->outcome());
-	return outcome && !outcome->phases.values().empty() &&
-	       result->reflection().completion.admission().gap_lower_bound() ==
+	return result->numerical && !result->numerical->phases.values().empty() &&
+	       result->numerical->facts.admitted_gap_lower_bound ==
 	           shared.gap_lower_bound();
 }
 }  // namespace qsp_admission_consumer::phase_detail
