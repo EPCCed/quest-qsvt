@@ -208,6 +208,7 @@ struct PipelineRetentionOptions final {
 /** Independent, opt-in response-analysis selection and resource policy. */
 struct PipelineAnalysisOptions final {
 	bool phase_certificate{false};
+	bool reflection_certificate{false};
 	direct_certificate::Options direct_certificate{};
 	/** Retained exact target association and analysis values, excluding allocator
 	 * metadata. */
@@ -580,6 +581,63 @@ class PhaseResponseCertificate final {
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_;
 };
 
+/** Reflection-response bound whose mathematical scope ends before lowering.
+ * Exact target, completed factor, and reflection coefficients remain owned;
+ * numerical() associates this analysis with its originating control result. */
+template <PipelineReal Real>
+class ReflectionResponseCertificate final {
+ public:
+	[[nodiscard]] auto report() const noexcept
+			-> direct_certificate::Report<Real> const& {
+		return report_;
+	}
+	[[nodiscard]] auto target() const noexcept
+			-> polynomial::Laurent<std::complex<Real>> const& {
+		return *target_;
+	}
+	[[nodiscard]] auto reflection_coefficients() const noexcept
+			-> std::span<std::complex<Real> const> {
+		return *reflection_;
+	}
+	[[nodiscard]] auto completion() const noexcept
+			-> weiss::CompletionReport<std::complex<Real>> const& {
+		return *completion_;
+	}
+	[[nodiscard]] auto numerical() const noexcept
+			-> std::shared_ptr<NumericalControlResult<Real> const> const& {
+		return numerical_;
+	}
+
+ private:
+	friend struct detail::PipelineCertificateFactory;
+	ReflectionResponseCertificate(
+			direct_certificate::Report<Real> report,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			std::shared_ptr<std::vector<std::complex<Real>> const> reflection,
+			std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
+					completion,
+			std::shared_ptr<NumericalControlResult<Real> const> numerical)
+			: report_{std::move(report)},
+				target_{std::move(target)},
+				reflection_{std::move(reflection)},
+				completion_{std::move(completion)},
+				numerical_{std::move(numerical)} {}
+	direct_certificate::Report<Real> report_;
+	std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target_;
+	std::shared_ptr<std::vector<std::complex<Real>> const> reflection_;
+	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
+			completion_;
+	std::shared_ptr<NumericalControlResult<Real> const> numerical_;
+};
+
+template <PipelineReal Real>
+struct ControlAnalysis final {
+	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
+			reflection_certificate;
+	/** Recoverable execution failure, even when a certificate completed. */
+	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
+};
+
 template <PipelineReal Real>
 struct PhaseAnalysis final {
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
@@ -599,6 +657,7 @@ struct PhaseSynthesisResult final {
 template <PipelineReal Real>
 struct ControlSynthesisResult final {
 	std::shared_ptr<NumericalControlResult<Real> const> numerical;
+	ControlAnalysis<Real> analysis;
 	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
 };
 
@@ -631,6 +690,8 @@ struct PipelinePartialEvidence final {
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
 	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
+			reflection_certificate;
 	std::optional<PipelineAnalysisFailure<Real>> analysis_execution_failure;
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
 	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
@@ -642,6 +703,7 @@ enum class CertifiedAcceptanceFailure : std::uint8_t {
 	invalid_requirement,
 	analysis_unrequested,
 	analysis_unavailable,
+	output_mismatch,
 	bound_exceeded,
 };
 
@@ -684,10 +746,60 @@ template <PipelineReal Real>
 		return reject(CertifiedAcceptanceFailure::analysis_unrequested);
 	if (!*analysis)
 		return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+	if (!result.numerical || analysis->value().numerical() != result.numerical)
+		return reject(CertifiedAcceptanceFailure::output_mismatch);
 	auto bound = analysis->value().report().response_upper_bound();
 	if (bound > requirements.max_response_error)
 		return reject(CertifiedAcceptanceFailure::bound_exceeded, bound);
 	return CertifiedPhaseResult<Real>{std::move(result)};
+}
+
+/** Acceptance of the recovered reflection response, without a gate-response
+ * claim. */
+template <PipelineReal Real>
+struct ReflectionRequirements final {
+	Real max_response_error{static_cast<Real>(1e-11)};
+};
+template <PipelineReal Real>
+struct CertifiedReflectionResult final {
+	ControlSynthesisResult<Real> result;
+};
+template <PipelineReal Real>
+struct ReflectionAcceptanceFailure final {
+	CertifiedAcceptanceFailure reason;
+	ControlSynthesisResult<Real> result;
+	std::optional<Real> established_upper_bound;
+};
+
+/** Accept a reflection bound while preserving the supplied controls on
+ * rejection. */
+template <PipelineReal Real>
+[[nodiscard]] auto require_certified(
+		ControlSynthesisResult<Real> result,
+		ReflectionRequirements<Real> requirements = {})
+		-> std::expected<CertifiedReflectionResult<Real>,
+		                 ReflectionAcceptanceFailure<Real>> {
+	auto reject = [&](CertifiedAcceptanceFailure reason,
+	                  std::optional<Real> bound = std::nullopt)
+			-> std::expected<CertifiedReflectionResult<Real>,
+			                 ReflectionAcceptanceFailure<Real>> {
+		return std::unexpected(
+				ReflectionAcceptanceFailure<Real>{reason, std::move(result), bound});
+	};
+	if (!std::isfinite(requirements.max_response_error) ||
+	    requirements.max_response_error < Real{})
+		return reject(CertifiedAcceptanceFailure::invalid_requirement);
+	auto const& analysis = result.analysis.reflection_certificate;
+	if (!analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unrequested);
+	if (!*analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+	if (!result.numerical || analysis->value().numerical() != result.numerical)
+		return reject(CertifiedAcceptanceFailure::output_mismatch);
+	auto bound = analysis->value().report().response_upper_bound();
+	if (bound > requirements.max_response_error)
+		return reject(CertifiedAcceptanceFailure::bound_exceeded, bound);
+	return CertifiedReflectionResult<Real>{std::move(result)};
 }
 
 /** Deterministic typed failure from one unified QSP graph. */
