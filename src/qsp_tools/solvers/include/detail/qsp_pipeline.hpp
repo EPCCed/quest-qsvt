@@ -861,8 +861,7 @@ template <PipelineReal Real, typename Function>
 		return std::unexpected(
 				detail::request_failure<Real>(PipelineRequestFailure::invalid_degree));
 	}
-	if (!detail::valid_phase_options(options) || options.retention.norm_bound ||
-	    options.retention.admitted_target) {
+	if (!detail::valid_phase_options(options)) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));
