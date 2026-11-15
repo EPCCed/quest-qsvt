@@ -55,6 +55,7 @@ target_sources(
 				 include/interval_derivative.hpp
 				 include/detail/graph_execution.hpp
 				 include/detail/remez_resources.hpp
+				 include/detail/shared_owner_allocator.hpp
 				 include/detail/graph_publication.hpp
 				 include/detail/nlft_graph.hpp
 				 include/detail/nlft_plan.hpp

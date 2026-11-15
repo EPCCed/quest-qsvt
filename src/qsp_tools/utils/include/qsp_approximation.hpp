@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/shared_owner_allocator.hpp"
 #include "polynomial/core.hpp"
 #include "remez.hpp"
 
@@ -451,7 +452,8 @@ template <bool RequireConvergence,
           typename Executor,
           typename Algorithm,
           critical_point::interval_real Real,
-          typename Function>
+          typename Function,
+          typename Allocator = qsp_tools::detail::SharedOwnerAllocator>
 	requires FixedDegreeConstructor<Algorithm,
 	                                Executor,
 	                                std::remove_cvref_t<Function>,
@@ -460,7 +462,8 @@ template <bool RequireConvergence,
 		Executor executor,
 		Algorithm const& algorithm,
 		Function&& function,
-		FixedDegreeRequest<Real> const& request)
+		FixedDegreeRequest<Real> const& request,
+		Allocator const& allocate = {})
 		-> std::expected<ChebyshevApproximation<Real>, Failure> {
 	constexpr std::string_view method{Algorithm::name};
 	auto bytes = result_storage_bytes(request, method);
@@ -474,8 +477,8 @@ template <bool RequireConvergence,
 				        .available_bytes = request.options().max_result_bytes});
 	}
 	try {
-		auto storage =
-				std::make_shared<detail::Storage<Real>>(detail::Storage<Real>{
+		auto storage = allocate.template operator()<detail::Storage<Real>>(
+				detail::Storage<Real>{
 						.request = request, .method = method, .bytes = *bytes});
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};

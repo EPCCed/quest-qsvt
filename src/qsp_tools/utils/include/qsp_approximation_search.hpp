@@ -245,40 +245,20 @@ template <critical_point::interval_real Real, typename Function>
 	}
 	return CriterionObservation<Real>{*observation};
 }
-}  // namespace detail
-/** @endcond */
 
-/**
- * Return the first visited degree meeting the declared evidence criterion,
- * without promising a smallest possible degree. Numerical sampling uses
- * lerp(lower, upper, i/(N-1)) in round-to-nearest, including exact endpoints;
- * sampled acceptance never establishes a uniform bound. Each attempt is
- * admitted before allocating its request/output or invoking Remez. Requested
- * last/best retention includes overlap with the next producer/output, counting
- * an identical owner once. Later failures share these owners without copying
- * their polynomials; an unobserved candidate cannot replace the best candidate.
- * Optional history reserves the entire finite degree schedule before its first
- * producer. Its record buffer/descriptor and fixed-arity recording work share
- * the same payload and work caps; publishing failure moves the existing buffer.
- *
- * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
- * and collection visits, with dimension-cubed QR, dimension-squared backsolve
- * and size-squared ordering tariffs. Payload includes explicit numerical and
- * record storage, owner descriptors and old/new element overlap during growth.
- * Unused capacity, allocator/control-block bytes, runtime/callback internals
- * and additional opaque backend scratch are excluded. Neither limit bounds RSS
- * or elapsed time. The concrete audited adapter is required; arbitrary one-shot
- * FixedDegreeConstructor implementations have no such resource contract.
- */
+// Shared-owner allocation is statically selected before candidate production.
+// Failure publication only transfers the previously committed owners.
 template <typename Executor,
           critical_point::interval_real Real,
-          typename Function>
+          typename Function,
+          typename Allocator>
 	requires hpx::traits::is_two_way_executor_v<Executor> &&
 	         remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
 [[nodiscard]] auto approximate_tolerance(Executor executor,
                                          CertifiedRemez<Real> const& method,
                                          Function&& function,
-                                         ToleranceRequest<Real> const& request)
+                                         ToleranceRequest<Real> const& request,
+                                         Allocator const& allocate)
 		-> ToleranceResult<Real> {
 	auto outcome = ToleranceResult<Real>{.criterion = request.criterion()};
 	auto fail = [&](Failure failure) {
@@ -408,8 +388,8 @@ template <typename Executor,
 				return fail(fixed.error());
 			}
 			++outcome.attempts;
-			auto candidate = detail::construct_approximation<false>(executor, method,
-			                                                        function, *fixed);
+			auto candidate = detail::construct_approximation<false>(
+					executor, method, function, *fixed, allocate);
 			if (!candidate) {
 				return fail(std::move(candidate.error()));
 			}
@@ -467,6 +447,45 @@ template <typename Executor,
 		}
 		degree = *next;
 	}
+}
+}  // namespace detail
+/** @endcond */
+
+/**
+ * Return the first visited degree meeting the declared evidence criterion,
+ * without promising a smallest possible degree. Numerical sampling uses
+ * lerp(lower, upper, i/(N-1)) in round-to-nearest, including exact endpoints;
+ * sampled acceptance never establishes a uniform bound. Each attempt is
+ * admitted before allocating its request/output or invoking Remez. Requested
+ * last/best retention includes overlap with the next producer/output, counting
+ * an identical owner once. Later failures share these owners without copying
+ * their polynomials; an unobserved candidate cannot replace the best candidate.
+ * Optional history reserves the entire finite degree schedule before its first
+ * producer. Its record buffer/descriptor and fixed-arity recording work share
+ * the same payload and work caps; publishing failure moves the existing buffer.
+ *
+ * Work is a prepaid logical tariff: target dispatches, coefficient recurrences
+ * and collection visits, with dimension-cubed QR, dimension-squared backsolve
+ * and size-squared ordering tariffs. Payload includes explicit numerical and
+ * record storage, owner descriptors and old/new element overlap during growth.
+ * Unused capacity, allocator/control-block bytes, runtime/callback internals
+ * and additional opaque backend scratch are excluded. Neither limit bounds RSS
+ * or elapsed time. The concrete audited adapter is required; arbitrary one-shot
+ * FixedDegreeConstructor implementations have no such resource contract.
+ */
+template <typename Executor,
+          critical_point::interval_real Real,
+          typename Function>
+	requires hpx::traits::is_two_way_executor_v<Executor> &&
+	         remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
+[[nodiscard]] auto approximate_tolerance(Executor executor,
+                                         CertifiedRemez<Real> const& method,
+                                         Function&& function,
+                                         ToleranceRequest<Real> const& request)
+		-> ToleranceResult<Real> {
+	return detail::approximate_tolerance(
+			std::move(executor), method, std::forward<Function>(function), request,
+			qsp_tools::detail::SharedOwnerAllocator{});
 }
 
 }  // namespace qsp_tools::approximation

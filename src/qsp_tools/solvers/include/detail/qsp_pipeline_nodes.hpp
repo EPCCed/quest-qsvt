@@ -2,6 +2,8 @@
 
 #include "qsp_pipeline.hpp"
 
+#include <detail/shared_owner_allocator.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -125,12 +127,7 @@ struct PipelineRetentionState final {
 	std::shared_ptr<PipelineEvidenceState<Real>> publication;
 };
 
-struct PipelineRetentionAllocator final {
-	template <typename Value, typename... Arguments>
-	[[nodiscard]] auto operator()(Arguments&&... arguments) const {
-		return std::make_shared<Value>(std::forward<Arguments>(arguments)...);
-	}
-};
+using PipelineRetentionAllocator = qsp_tools::detail::SharedOwnerAllocator;
 
 template <typename Artifact, PipelineReal Real>
 struct PipelineArtifactReservation final {
