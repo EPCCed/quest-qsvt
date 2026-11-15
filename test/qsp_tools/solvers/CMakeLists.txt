@@ -16,6 +16,7 @@ target_sources(
 		control_request_test_support.cpp
 		convention_error_promotion_tests.cpp
 		convention_oracle_tests.cpp
+		function_admission_retention_tests.cpp
 		function_retention_policy_tests.cpp
 		function_retention_tests.cpp
 		inverse_catalog_resource_tests.cpp
