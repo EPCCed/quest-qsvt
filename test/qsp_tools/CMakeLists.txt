@@ -916,6 +916,12 @@ target_link_libraries(
 					qsp_weiss_task_test_access
 )
 qsp_limit_template_test_compilation(unit_tests_weiss_tasks)
+# Collect compiler garbage more often for this large task-graph test TU.
+# Keep full Debug information, optimization and numerical flags unchanged.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(unit_tests_weiss_tasks PRIVATE
+		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
+endif()
 catch_discover_tests(
 	unit_tests_weiss_tasks
 	TEST_PREFIX
