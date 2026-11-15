@@ -634,22 +634,38 @@ a measured value of zero. The other NLFT fields describe an admitted plan,
 including its estimated resource requirements, rather than measured execution.
 
 Legacy `make_function_phase_request()` supports selective `source`,
-`normalized_target`, and `completion` retention. Source retention admits a
-conservative bound for the full Remez report, including nested root histories,
-and reserves its owner before Remez runs. A complete report is sealed even when
-the optimizer terminates without certification; requested source evidence and
-the approximation failure share that report. Later stages retain earlier
-completed evidence without reconstructing it.
+`normalized_target`, `norm_bound`, `admitted_target`, and `completion` retention
+with the prerequisites listed above. Selecting `admitted_target` includes the
+full function source even when `source` is false. Selecting only `norm_bound`
+retains its normalized target without selecting source or completion evidence.
+Source retention admits a conservative bound for the full Remez report,
+including nested root histories, and reserves its owner before Remez runs. A
+complete report is sealed even when the optimizer terminates without
+certification; requested source evidence and the approximation failure share
+that report. Later stages retain earlier completed evidence without
+reconstructing it.
 
 The declared `retention.max_bytes` applies to this report and all selected
-pipeline artifacts. When all three flags are false, the legacy API preserves
-its existing selection of all three artifacts, while honoring that cap
-(default: 1 GiB). Thus all-false flags do not express disabling every artifact
-on this legacy route. Select individual flags for selective retention, or use
-the standalone approximation and explicit composition APIs for compact
-approximation ownership. When source retention is disabled, approximation
-failure records actual completed optimizer termination without retaining the
-full report; preproduction failure has neither report nor termination.
+pipeline artifacts. When all five flags are false, the legacy API preserves
+its existing selection of source, normalized target, and completion, while
+honoring that cap (default: 1 GiB). Thus all-false flags do not express disabling
+every artifact on this legacy route. Select individual flags for selective
+retention, or use the standalone approximation and explicit composition APIs
+for compact approximation ownership. Under an explicit policy selecting neither
+`source` nor `admitted_target`, approximation failure records actual completed
+optimizer termination without retaining the full report; preproduction failure
+has neither report nor termination.
+
+Reusing a retained function-derived target through
+`make_admitted_phase_request()` applies the new request's retention cap to the
+full source report and selected downstream evidence. The source charge uses
+the same conservative report bound and source owner as the initial function
+request, plus its reuse ownership slot and evidence envelope. Sharing the
+report avoids copying its payload but still keeps that payload alive. An
+insufficient source cap
+rejects at preparation before publishing the source under the new request.
+The function retention and reuse tests in `test/qsp_tools/solvers/` check these
+caps and the shared source identity.
 
 Infrastructure acquisition remains a distinct outer driver error, so an HPX
 life-cycle failure is not converted into a numerical failure or an
