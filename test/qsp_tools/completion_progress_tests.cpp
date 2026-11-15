@@ -22,11 +22,10 @@ struct CaptureCompletionProgress final {
 	}
 };
 
-TEST_CASE("Initial completion grid rejection has no completed residual",
-          "[unit][weiss][completion][progress][initial-grid]") {
-	auto options = weiss::Options{};
-	options.max_grid_size = 1;
-	auto progress = weiss::CompletionProgress<double>{};
+[[nodiscard]] auto complete_with_progress(
+		weiss::Options options,
+		weiss::CompletionProgress<double>& progress)
+		-> weiss::CompletionResult<Scalar> {
 	auto context = graph::make_graph_context(
 			hpx::execution::sequenced_executor{},
 			graph::RootDescriptor{.domain = 0x574549535350524fULL,
@@ -42,8 +41,16 @@ TEST_CASE("Initial completion grid rejection has no completed residual",
 			weiss::details::IgnoreCompletionAdmission{}, std::optional<double>{},
 			std::optional<qsp_tools::polynomial::SupNormEnclosure<double>>{},
 			CaptureCompletionProgress{&progress});
-	auto result =
-			weiss::details::project_graph_root(*context, std::move(submitted)).get();
+	return weiss::details::project_graph_root(*context, std::move(submitted))
+	    .get();
+}
+
+TEST_CASE("Initial completion grid rejection has no completed residual",
+          "[unit][weiss][completion][progress][initial-grid]") {
+	auto options = weiss::Options{};
+	options.max_grid_size = 1;
+	auto progress = weiss::CompletionProgress<double>{};
+	auto result = complete_with_progress(options, progress);
 
 	REQUIRE_FALSE(result);
 	CHECK(result.error() == weiss::Error::GridLimit);
@@ -57,6 +64,41 @@ TEST_CASE("Initial completion grid rejection has no completed residual",
 	CHECK(progress.charged_logical_work == 0);
 	CHECK_FALSE(progress.modeled_workspace_bytes);
 	CHECK(progress.peak_admitted_workspace_bytes == 0);
+}
+
+TEST_CASE(
+		"Completion preflight rejection retains its uncharged resource request",
+		"[unit][weiss][completion][progress][preflight]") {
+	auto options = weiss::Options{};
+	auto cause = weiss::Error::WorkLimit;
+	auto resource_kind = weiss::CompletionResourceKind::logical_work;
+	SECTION("workspace limit") {
+		options.max_workspace_bytes = 1;
+		cause = weiss::Error::WorkspaceLimit;
+		resource_kind = weiss::CompletionResourceKind::workspace_bytes;
+	}
+	SECTION("logical work limit") {
+		options.max_work = 1;
+	}
+	auto progress = weiss::CompletionProgress<double>{};
+	auto result = complete_with_progress(options, progress);
+
+	REQUIRE_FALSE(result);
+	CHECK(result.error() == cause);
+	REQUIRE(progress.resource);
+	CHECK(progress.resource->kind == resource_kind);
+	CHECK(progress.resource->requested > 1);
+	CHECK(progress.resource->available == 1);
+	REQUIRE(progress.modeled_workspace_bytes);
+	CHECK(*progress.modeled_workspace_bytes > 0);
+	if (resource_kind == weiss::CompletionResourceKind::workspace_bytes) {
+		CHECK(*progress.modeled_workspace_bytes == progress.resource->requested);
+	}
+	CHECK(progress.charged_logical_work == 0);
+	CHECK(progress.peak_admitted_workspace_bytes == 0);
+	CHECK_FALSE(progress.residual_upper_bound);
+	CHECK_FALSE(progress.completed_iteration);
+	CHECK_FALSE(progress.completed_grid_size);
 }
 
 }  // namespace
