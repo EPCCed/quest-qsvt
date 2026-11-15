@@ -387,6 +387,46 @@ TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
 	}
 }
 
+TEST_CASE("near-unit standard QSVT preserves independent full and SVD actions",
+          "[qsvt_transforms][standard][quest][svd][psd_endpoint]") {
+	auto const near_unit = 1.0 - 0x1p-44;
+	Eigen::MatrixXcd matrix(2, 2);
+	matrix << 0.0, std::complex<double>{0.0, 1.0}, near_unit, 0.0;
+
+	// Analytic completion for this matrix, independent of production roots.
+	// The exact unit singular value has zero complement; the other binary64
+	// squared deficit is 2^-43 and must produce a nonzero ambient amplitude.
+	auto const complement = std::sqrt(0x1p-43);
+	Eigen::Matrix4cd oracle;
+	oracle << 0.0, std::complex<double>{0.0, 1.0}, 0.0, 0.0, near_unit, 0.0, 0.0,
+			complement, complement, 0.0, 0.0, -near_unit, 0.0, 0.0,
+			std::complex<double>{0.0, 1.0}, 0.0;
+	Eigen::MatrixXcd isometry = Eigen::MatrixXcd::Zero(4, 2);
+	isometry.topRows(2).setIdentity();
+
+	for (auto const& raw :
+	     {std::vector{0.17, -0.41}, std::vector{0.17, -0.41, 0.73},
+	      std::vector{0.17, -0.41, 0.73, 1.19}}) {
+		CAPTURE(raw.size());
+		auto const phases =
+				qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
+		REQUIRE(phases.has_value());
+		auto const transform = qsvt_tools::create_qsvt_transform(matrix, *phases);
+		REQUIRE(transform.has_value());
+		CHECK(transform->normalization() == 1.0);
+
+		auto const full_actual = execute_full_unitary(transform->circuit());
+		auto const full_expected =
+				reference::full_transform(oracle, isometry, isometry, raw, true);
+		CHECK(reference::max_error(full_actual, full_expected) < 2e-12);
+
+		auto const block_actual = effective_block(*transform);
+		auto const block_expected =
+				reference::svd_transform(matrix, 1.0, raw, false);
+		CHECK(reference::max_error(block_actual, block_expected) < 2e-12);
+	}
+}
+
 TEST_CASE("standard QSVT padded layouts match explicit padded SVD references",
           "[qsvt_transforms][standard][quest][svd][padding]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
