@@ -93,12 +93,30 @@ requires strict contractivity,
  \lVert B\rVert_\infty<1.
 \f]
 
-The effective numerical admission has a certified tolerance margin. If
-\f$[l,u]\f$ encloses the disc supremum, the implementation retains the outward
-lower bound \f$1-u\f$ on the contractivity gap and requires
-\f$u<1-\mathrm{tol}\f$. A lower bound \f$l\geq1\f$ proves the target
-non-contractive; an enclosure that cannot establish the required open margin
-also does not proceed to completion.
+Pipeline admission uses the independent positive `required_contractivity_margin`
+\f$\delta\f$. If \f$[l,u]\f$
+encloses the closed-unit-disc supremum of the exact prepared analytic target,
+it retains a downward-rounded lower bound \f$g\f$ on \f$1-u\f$ and requires
+\f$g\geq\delta>0\f$. A lower bound \f$l\geq1\f$ proves noncontractivity.
+An insufficient established gap and an inconclusive bound stopped by a resource
+cap are different typed failures. A resource-limited enclosure that already
+establishes the requested gap can still admit the target.
+
+The first pass uses a rigorous coefficient bound without adaptive work. When
+it is insufficient, deterministic refinement is bounded by the requested norm
+policy and stops once it establishes the margin. Generic norm accuracy alone
+does not establish that margin. Directed subtraction matters at a boundary:
+for the floating-point number immediately above \f$1/4\f$, the exact gap is
+below \f$3/4\f$ even though ordinary nearest-rounded subtraction can return
+\f$3/4\f$. The public boundary and refinement regressions are in
+`test/qsp_tools/solvers/contractivity_structure_tests.cpp` and
+`test/qsp_tools/pipeline/admission_threshold_tests.cpp`.
+
+`completion_tolerance` separately bounds the completion residual. The low-level
+standalone Weiss API retains its historical requirement of a gap strictly
+larger than its supplied tolerance; the pipeline passes its independently
+admitted target to completion. No approximation-error or optimizer-stopping
+bound substitutes for actual-target admission.
 
 It samples the unit circle, forms
 
@@ -183,6 +201,22 @@ implemented admission/certification paths and their tests.
 
 ## Synthesis reports and evidence scope
 
+`admit_qsp()` returns an immutable `AdmittedSynthesisTarget<Real>` on success,
+without completion or response analysis. It owns the exact prepared polynomial,
+its original source and route, the disc-norm enclosure and established gap.
+The phase route applies the degree-carrier lift described above; the control
+route interprets the converted Chebyshev coefficient sequence as an analytic
+polynomial. A real-interval bound on a Chebyshev polynomial therefore cannot
+be reused for a control interpretation of the same coefficients. Admission
+always certifies the resulting stored analytic polynomial on the unit disc.
+
+The admitted phase/control request factories reuse sufficient evidence only
+for the original route and a covered positive margin. They preserve coefficient
+identity and reject an uncovered margin without changing the evidence.
+Copies share immutable owners. Optional failure retention distinguishes the
+prepared target, a completed bound, and a successfully admitted target; none
+implies that Weiss completion or later response analysis succeeded.
+
 `run_qsp()` returns a `PipelineReport<Real>`. Its `source()` retains either the
 concrete function's `RemezReport<Real>` or the admitted polynomial snapshot.
 Its `reflection()` retains the `weiss::CompletionReport`, normalized Laurent
@@ -229,10 +263,12 @@ starts with a Remez approximation leaf whose callable type is retained by the
 request; a polynomial request starts with materialization. Both then share
 target preparation, certified disc-norm admission, Weiss completion, inverse
 NLFT, reconstruction certificates and diagnostics, route-specific lowering,
-and report sealing in the same graph context. Disc-norm admission remains a
-nested adaptive subgraph: interval blocks join before fixed result slots are
-scanned and before the next frontier is committed. No later stage observes a
-partially committed admission step.
+and report sealing in the same graph context. Admission executes its
+coefficient-bound and bounded-refinement passes before publishing one immutable
+admitted target. A reusable request attaches its existing enclosure without a
+norm task. The explicit admission endpoint seals here; synthesis continues
+through completion. No later stage observes a partially committed admission
+step.
 
 Forward NLFT can evaluate its left and right recursive branches concurrently.
 After they join, four independent polynomial products fill indexed slots; the
@@ -341,8 +377,9 @@ substitute.
 
 `PipelineOptions<Real>` owns independent approximation, preparation, norm,
 completion, NLFT, direct-certificate, lowering, and transient-graph policies.
-Its projection tolerance defaults to \f$10^{-12}\f$. The intermediate certified
-Weiss stopping budget defaults to \f$2\times10^{-12}\f$; this admits the complete
+Its projection tolerance defaults to \f$10^{-12}\f$, and its independent
+required contractivity margin defaults to \f$2\times10^{-12}\f$. The intermediate
+certified Weiss stopping budget defaults to \f$2\times10^{-12}\f$; this admits the complete
 committed inverse catalog under the fixed \f$2^{20}\f$ grid and \f$2^{33}\f$
 logical-work policies. Final reflection and phase responses are reconstructed
 and certified independently, so this intermediate stopping budget is not used
@@ -371,16 +408,18 @@ disc-norm refinement or Remez exchange. Remez has its own checked
 `RemezOptions<Real>` and explicit alternation-system workspace admission.
 
 Certified norm admission retains an exact-zero coefficient tail and receives
-the configured grid, workspace, and logical-work limits. Spectral factorization
-then receives the same limits independently: usage is not summed and a first
-stage does not consume the second stage's allowance. The workspace model counts
-deterministic explicit buffers, not allocator metadata, backend-private FFT
+its configured grid, workspace, and adaptive logical-work limits. Refinement
+passes share that adaptive-work allowance. Each norm report describes its own
+pass; admission observations count all passes, including the initial bound.
+Spectral factorization receives its separate completion limits independently;
+admission does not consume the completion stage's allowance. The workspace
+model counts deterministic explicit buffers, not allocator metadata, backend-private FFT
 scratch, or process RSS. Logical work is a deterministic arithmetic-operation
 model, not a byte allowance or a process-RSS limit. A norm enclosure stopped by
 a resource cap may still prove contractivity through its conservative upper
 bound. Such a proven-safe target proceeds; an undecided enclosure maps its
 resource dimension to a located `PipelineFailure` with the corresponding typed
-norm or Weiss cause.
+Weiss cause at the norm stage.
 
 `PipelineFailure` separates request, approximation, tolerance, polynomial,
 norm, Weiss, NLFT, direct-certificate, phase-convention, and infrastructure

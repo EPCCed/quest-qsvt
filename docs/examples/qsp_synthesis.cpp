@@ -20,8 +20,17 @@ int main() {
 	if (!request) {
 		return 1;
 	}
-	auto synthesis = qsp_tools::solvers::run_qsp(
+	auto admitted = qsp_tools::solvers::admit_qsp(
 			hpx::execution::sequenced_executor{}, std::move(*request));
+	if (!admitted) {
+		return 1;
+	}
+	auto reuse = qsp_tools::solvers::make_admitted_phase_request(*admitted);
+	if (!reuse) {
+		return 1;
+	}
+	auto synthesis = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*reuse));
 	if (!synthesis) {
 		return 1;
 	}
