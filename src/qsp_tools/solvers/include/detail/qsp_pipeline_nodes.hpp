@@ -201,12 +201,12 @@ template <typename Artifact,
 		return std::unexpected(resource_failure<Real>(
 				retain ? PipelineInfrastructureFailureKind::retention_allocation_failure
 				       : PipelineInfrastructureFailureKind::allocation_failure,
-				*admitted, previous.policy.max_bytes, previous.evidence));
+				*admitted, capacity, previous.evidence));
 	} catch (std::length_error const&) {
 		return std::unexpected(resource_failure<Real>(
 				retain ? PipelineInfrastructureFailureKind::retention_allocation_failure
 				       : PipelineInfrastructureFailureKind::length_error,
-				*admitted, previous.policy.max_bytes, previous.evidence));
+				*admitted, capacity, previous.evidence));
 	}
 }
 
