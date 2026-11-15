@@ -67,12 +67,12 @@ auto check_root_failure_preserves_measured_telemetry(Executor executor)
 	CHECK(measured.active_coefficient_leases == 0U);
 	CHECK(measured.active_leases == 0U);
 	REQUIRE(result);
-	REQUIRE(result->analysis.execution_failure);
-	CHECK(result->analysis.execution_failure->location == location);
-	CHECK(result->analysis.execution_failure->code ==
+	REQUIRE(result->execution_failure);
+	CHECK(result->execution_failure->location == location);
+	CHECK(result->execution_failure->code ==
 	      PipelineFailureCode::resource_limit);
 	auto const* cause = std::get_if<PipelineInfrastructureFailure>(
-			&result->analysis.execution_failure->cause);
+			&result->execution_failure->cause);
 	REQUIRE(cause);
 	CHECK(cause->kind == PipelineInfrastructureFailureKind::allocation_failure);
 	auto const& evidence = result->retained;

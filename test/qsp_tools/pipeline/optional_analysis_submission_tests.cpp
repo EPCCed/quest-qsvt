@@ -101,15 +101,15 @@ TEST_CASE(
 		REQUIRE(result);
 		REQUIRE(result->analysis.phase_certificate);
 		REQUIRE(result->analysis.phase_certificate->has_value());
-		REQUIRE(result->analysis.execution_failure);
-		CHECK(result->analysis.execution_failure->location ==
+		REQUIRE(result->execution_failure);
+		CHECK(result->execution_failure->location ==
 		      PipelineFailureLocation{PipelineStage::lowering, 1});
 		CHECK(std::get<PipelineInfrastructureFailure>(
-							result->analysis.execution_failure->cause)
+							result->execution_failure->cause)
 		          .kind == PipelineInfrastructureFailureKind::allocation_failure);
-		REQUIRE(result->retained->analysis_execution_failure);
-		CHECK(result->retained->analysis_execution_failure->location ==
-		      result->analysis.execution_failure->location);
+		REQUIRE(result->retained->execution_failure);
+		CHECK(result->retained->execution_failure->location ==
+		      result->execution_failure->location);
 		CHECK(result->analysis.phase_certificate->value().numerical() ==
 		      numerical->numerical);
 		CHECK(result->analysis.phase_certificate->value().target().coeffs_dense() ==

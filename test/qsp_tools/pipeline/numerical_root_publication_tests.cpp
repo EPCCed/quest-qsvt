@@ -12,6 +12,11 @@ TEST_CASE("Exceptional roots preserve numerical success and completed analysis",
 	auto options = Options{};
 	options.retention.max_bytes = 0;
 	options.analysis.phase_certificate = true;
+	SECTION("selected analysis retains its completed certificate") {}
+	SECTION("unselected analysis remains absent after a root failure") {
+		options.analysis.phase_certificate = false;
+	}
+	auto const selected = options.analysis.phase_certificate;
 	auto request = make_polynomial_phase_request(
 			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
 	REQUIRE(request);
@@ -45,20 +50,28 @@ TEST_CASE("Exceptional roots preserve numerical success and completed analysis",
 	REQUIRE(result);
 	CHECK(result->numerical == *original);
 	CHECK(result->numerical->phases.values().size() == 2);
-	REQUIRE(result->analysis.phase_certificate);
-	REQUIRE(result->analysis.phase_certificate->has_value());
-	CHECK(result->analysis.phase_certificate->value().numerical() == *original);
-	REQUIRE(result->analysis.execution_failure);
-	CHECK(result->analysis.execution_failure->location == location);
-	CHECK(result->analysis.execution_failure->code ==
+	if (selected) {
+		REQUIRE(result->analysis.phase_certificate);
+		REQUIRE(result->analysis.phase_certificate->has_value());
+		CHECK(result->analysis.phase_certificate->value().numerical() == *original);
+	} else {
+		CHECK_FALSE(result->analysis.phase_certificate);
+	}
+	REQUIRE(result->execution_failure);
+	CHECK(result->execution_failure->location == location);
+	CHECK(result->execution_failure->code ==
 	      PipelineFailureCode::resource_limit);
 	CHECK(std::get<PipelineInfrastructureFailure>(
-						result->analysis.execution_failure->cause)
+						result->execution_failure->cause)
 	          .kind == PipelineInfrastructureFailureKind::allocation_failure);
 	REQUIRE(result->retained);
 	CHECK(result->retained->numerical_phases == *original);
-	REQUIRE(result->retained->phase_certificate);
-	CHECK(result->retained->phase_certificate->has_value());
+	if (selected) {
+		REQUIRE(result->retained->phase_certificate);
+		CHECK(result->retained->phase_certificate->has_value());
+	} else {
+		CHECK_FALSE(result->retained->phase_certificate);
+	}
 	CHECK_FALSE(result->retained->source);
 	CHECK_FALSE(result->retained->completion);
 }
