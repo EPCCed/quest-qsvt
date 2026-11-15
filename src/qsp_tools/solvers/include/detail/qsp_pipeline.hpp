@@ -179,6 +179,9 @@ struct PipelineNormOptions final {
 struct PipelineLoweringOptions final {
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
 	std::size_t max_work{std::size_t{1} << 33U};
+	/** Required immutable output and publication ownership, excluding allocator
+	 * metadata. */
+	std::size_t max_output_bytes{std::size_t{1} << 30U};
 };
 
 /** Opt-in bounded upstream failure evidence for polynomial requests. */
@@ -221,7 +224,7 @@ struct PipelineOptions final {
 	std::size_t max_graph_transient_workspace_bytes{
 			std::numeric_limits<std::size_t>::max()};
 	std::optional<Real> max_outward_response_error;
-	bool collect_fast_diagnostic{true};
+	bool collect_fast_diagnostic{false};
 	bool verbose{false};
 };
 
@@ -466,6 +469,11 @@ class PipelineReport final {
 	PipelineOptions<Real> options_;
 };
 
+template <PipelineReal Real>
+struct NumericalPhaseResult;
+template <PipelineReal Real>
+struct NumericalControlResult;
+
 /** Evidence retained when a downstream stage fails after upstream success. */
 template <PipelineReal Real>
 struct PipelinePartialEvidence final {
@@ -487,7 +495,63 @@ struct PipelinePartialEvidence final {
 	std::optional<direct_certificate::Report<Real>> direct_certificate;
 	FastReconstructionDiagnostic<Real> fast_diagnostic;
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
+	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
+	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
+	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
 };
+
+/** Compact facts established by mandatory numerical synthesis. Workspace values
+ * are algorithmic models; final NLFT telemetry remains separately optional. */
+template <PipelineReal Real>
+struct PipelineNumericalFacts final {
+	Real admitted_gap_lower_bound{};
+	Real completion_residual_upper_bound{};
+	std::size_t completion_iterations{};
+	std::size_t completion_final_grid_size{};
+	std::size_t completion_peak_grid_size{};
+	std::size_t completion_final_workspace_bytes{};
+	std::size_t completion_peak_workspace_bytes{};
+	std::size_t completion_charged_work{};
+	std::size_t output_owned_bytes{};
+	PipelineNlftEvidence inverse;
+	int original_support_shift{};
+	Real projection_upper_bound{};
+};
+
+/** Numerical classic phases; this value makes no response-error guarantee. */
+template <PipelineReal Real>
+struct NumericalPhaseResult final {
+	WxSymmetricPhases<Real> phases;
+	PipelineNumericalFacts<Real> facts;
+};
+
+/** Numerical generalized controls; reflection bounds do not certify these
+ * gates. */
+template <PipelineReal Real>
+struct NumericalControlResult final {
+	GQSPControlSequence<Real> controls;
+	PipelineNumericalFacts<Real> facts;
+};
+
+/** Classic synthesis with immutable completed numerical ownership. */
+template <PipelineReal Real>
+struct PhaseSynthesisResult final {
+	std::shared_ptr<NumericalPhaseResult<Real> const> numerical;
+	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
+};
+
+/** Generalized synthesis with immutable completed numerical ownership. */
+template <PipelineReal Real>
+struct ControlSynthesisResult final {
+	std::shared_ptr<NumericalControlResult<Real> const> numerical;
+	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
+};
+
+template <PipelineReal Real, PipelineRoute Route>
+using PipelineSynthesisValue =
+		std::conditional_t<Route == PipelineRoute::phases,
+		                   PhaseSynthesisResult<Real>,
+		                   ControlSynthesisResult<Real>>;
 
 /** Deterministic typed failure from one unified QSP graph. */
 template <PipelineReal Real>
@@ -526,9 +590,9 @@ class PipelineFailure final {
 	std::shared_ptr<PipelinePartialEvidence<Real> const> evidence_;
 };
 
-template <PipelineReal Real>
+template <PipelineReal Real, PipelineRoute Route = PipelineRoute::phases>
 using PipelineResult =
-		std::expected<PipelineReport<Real>, PipelineFailure<Real>>;
+		std::expected<PipelineSynthesisValue<Real, Route>, PipelineFailure<Real>>;
 
 /** @cond INTERNAL */
 namespace detail {
@@ -586,6 +650,7 @@ template <PipelineReal Real>
 	       options.direct_certificate.max_work != 0 &&
 	       options.direct_certificate.max_workspace_bytes != 0 &&
 	       options.lowering.max_workspace_bytes != 0 &&
+	       options.lowering.max_output_bytes != 0 &&
 	       options.lowering.max_work != 0 &&
 	       options.max_graph_transient_workspace_bytes != 0;
 }
@@ -1052,11 +1117,11 @@ concept QSPPipelineRequest = requires(Request const& request) {
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto submit_qsp(Executor executor, Request request)
-		-> hpx::future<PipelineResult<typename Request::real_type>>;
+		-> hpx::future<PipelineResult<typename Request::real_type, Request::route>>;
 
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto run_qsp(Executor executor, Request request)
-		-> PipelineResult<typename Request::real_type>;
+		-> PipelineResult<typename Request::real_type, Request::route>;
 
 }  // namespace qsp_tools::solvers

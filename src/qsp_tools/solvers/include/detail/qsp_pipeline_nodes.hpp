@@ -122,6 +122,7 @@ struct PipelineRetentionState final {
 	PipelineRetentionOptions policy;
 	std::shared_ptr<PipelinePartialEvidence<Real>> evidence;
 	std::size_t admitted_bytes{};
+	std::size_t output_bytes{};
 	std::shared_ptr<PipelineEvidenceState<Real>> publication;
 };
 
@@ -154,34 +155,43 @@ template <typename Artifact,
 		PipelineRetentionState<Real> previous,
 		bool retain,
 		std::optional<std::size_t> payload_bytes,
-		Allocator const& allocate = {})
+		Allocator const& allocate = {},
+		std::optional<std::size_t> output_capacity = std::nullopt)
 		-> std::expected<PipelineArtifactReservation<Artifact, Real>,
 		                 PipelineStageFailure<Real>> {
 	auto admitted = std::optional<std::size_t>{previous.admitted_bytes};
-	if (retain) {
+	auto const owned = retain || output_capacity.has_value();
+	auto const capacity = output_capacity.value_or(previous.policy.max_bytes);
+	if (owned) {
 		auto const objects =
 				sizeof(std::optional<Artifact>) + sizeof(PipelinePartialEvidence<Real>);
 		auto const charge =
 				payload_bytes ? checked_add(*payload_bytes, objects) : std::nullopt;
-		admitted =
-				charge ? checked_add(previous.admitted_bytes, *charge) : std::nullopt;
-		if (!admitted || *admitted > previous.policy.max_bytes) {
+		admitted = charge ? checked_add(output_capacity ? previous.output_bytes
+		                                                : previous.admitted_bytes,
+		                                *charge)
+		                  : std::nullopt;
+		if (!admitted || *admitted > capacity) {
 			return std::unexpected(resource_failure<Real>(
-					PipelineInfrastructureFailureKind::retention_limit,
-					admitted.value_or(std::numeric_limits<std::size_t>::max()),
-					previous.policy.max_bytes, previous.evidence));
+					output_capacity ? PipelineInfrastructureFailureKind::workspace_limit
+					                : PipelineInfrastructureFailureKind::retention_limit,
+					admitted.value_or(std::numeric_limits<std::size_t>::max()), capacity,
+					previous.evidence));
 		}
 	}
 	try {
 		auto owner = allocate.template operator()<std::optional<Artifact>>();
 		auto next = previous;
-		if (retain) {
+		if (owned) {
 			next.evidence =
 					previous.evidence
 			        ? allocate.template operator()<PipelinePartialEvidence<Real>>(
 										*previous.evidence)
 			        : allocate.template operator()<PipelinePartialEvidence<Real>>();
-			next.admitted_bytes = *admitted;
+			if (output_capacity)
+				next.output_bytes = *admitted;
+			else
+				next.admitted_bytes = *admitted;
 		}
 		if (next.publication) {
 			next.publication->latest = next.evidence;
@@ -225,8 +235,8 @@ auto retain_completed_norm_bound(
 		polynomial::SupNormEnclosure<Real> const& enclosure) noexcept -> void {
 	if (prepared.norm_owner) {
 		prepared.norm_owner->emplace(enclosure);
-		prepared.retention.evidence->norm_bound = {
-				prepared.norm_owner, &**prepared.norm_owner};
+		prepared.retention.evidence->norm_bound = {prepared.norm_owner,
+		                                           &**prepared.norm_owner};
 	}
 }
 
@@ -308,9 +318,9 @@ struct PipelineAdmittedTargetFactory final {
 			retention.evidence->admitted_gap_lower_bound = target.gap_;
 		}
 		// Reuse performs only this dense execution copy: N stored coefficients,
-		// their complex payload bytes and N copy operations. Optional retained owners
-		// were admitted separately above; the ordinary conversion envelope does
-		// not apply because neither conversion nor normalization is repeated.
+		// their complex payload bytes and N copy operations. Optional retained
+		// owners were admitted separately above; the ordinary conversion envelope
+		// does not apply because neither conversion nor normalization is repeated.
 		auto const count = static_cast<std::size_t>(target.polynomial().size());
 		auto const& limits = options.preparation;
 		if (count > limits.max_coefficients) {
@@ -330,9 +340,9 @@ struct PipelineAdmittedTargetFactory final {
 					limits.max_workspace_bytes, retention.evidence));
 		}
 		if (count > limits.max_work) {
-			return std::unexpected(resource_failure<Real>(
-					PipelineInfrastructureFailureKind::work_limit, count,
-					limits.max_work, retention.evidence));
+			return std::unexpected(
+					resource_failure<Real>(PipelineInfrastructureFailureKind::work_limit,
+					                       count, limits.max_work, retention.evidence));
 		}
 		return PreparedPipelineTarget<Real>{
 				.source = target.source_,
@@ -452,9 +462,9 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 	if constexpr (Route == PipelineRoute::controls &&
 	              Polynomial::basis_v == polynomial::Basis::Laurent) {
 		// Inspect exact support without first copying or trimming the input.
-		auto const coefficients = std::span{
-				input.coeffs_dense().data(),
-				static_cast<std::size_t>(input.coeffs_dense().size())};
+		auto const coefficients =
+				std::span{input.coeffs_dense().data(),
+				          static_cast<std::size_t>(input.coeffs_dense().size())};
 		auto const nonzero = [](auto const& value) {
 			return std::abs(value) > real_t<typename Polynomial::scalar_type>{};
 		};
@@ -466,15 +476,14 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 					std::ranges::find_if(coefficients | std::views::reverse, nonzero);
 			auto const begin =
 					static_cast<int>(std::distance(coefficients.begin(), first));
-			auto const end =
-					input.size() -
-					static_cast<int>(std::distance(coefficients.rbegin(), last));
+			auto const end = input.size() - static_cast<int>(std::distance(
+																					coefficients.rbegin(), last));
 			auto const first_exponent =
 					static_cast<std::int64_t>(input.offset()) + begin;
 			if (first_exponent < 0) {
-				return std::unexpected(stage_failure<Real>(
-						PipelineFailureCode::invalid_polynomial,
-						polynomial::PolynomialError::InvalidArgument));
+				return std::unexpected(
+						stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+						                    polynomial::PolynomialError::InvalidArgument));
 			}
 			auto const count = static_cast<std::int64_t>(input.offset()) + end;
 			// Dense polynomial storage uses an int count as well as an Eigen index.
@@ -489,7 +498,7 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 		}
 	}
 	if (auto admitted = admit_preparation<Real>(
-				input, options, static_cast<std::size_t>(size.target_count));
+					input, options, static_cast<std::size_t>(size.target_count));
 	    !admitted) {
 		return std::unexpected(std::move(admitted.error()));
 	}
@@ -713,8 +722,9 @@ template <PipelineRoute Route,
 	if (reservation.state.policy.normalized_target ||
 	    reservation.state.policy.norm_bound ||
 	    reservation.state.policy.admitted_target) {
-		auto const bytes = checked_multiply(
-				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
+		auto const bytes =
+				checked_multiply(static_cast<std::size_t>(size->target_count),
+				                 sizeof(std::complex<Real>));
 		auto admitted =
 				reserve_pipeline_artifact<Target>(reservation.state, true, bytes);
 		if (!admitted) {
@@ -729,8 +739,8 @@ template <PipelineRoute Route,
 				                                  std::move(options),
 				                                  outward_total_available);
 			} else {
-				return prepare_control_target<Real>(input, std::move(source),
-				                                    std::move(options), *size, allocate);
+				return prepare_control_target<Real>(
+						input, std::move(source), std::move(options), *size, allocate);
 			}
 		}();
 		if (!prepared) {
