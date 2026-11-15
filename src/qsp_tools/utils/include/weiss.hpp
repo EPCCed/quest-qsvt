@@ -1948,12 +1948,18 @@ template <complex_number Scalar>
 
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          complex_number Scalar>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+          complex_number Scalar,
+          typename ProgressSink = IgnoreCompletionProgress>
+	requires quest_qsvt::intervals::production_interval_endpoint<
+							 real_t<Scalar>> &&
+	         std::is_nothrow_invocable_v<
+							 ProgressSink const&,
+							 CompletionProgress<real_t<Scalar>> const&>
 [[nodiscard]] auto submit_completion_residual(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
-		completion_state_pointer<Scalar> state)
+		completion_state_pointer<Scalar> state,
+		ProgressSink progress_sink = {})
 		-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error> {
 	auto const coefficient_count = state->residual_coefficients.size();
 	auto const a_size = static_cast<std::size_t>(state->a->size());
@@ -2000,7 +2006,8 @@ template <graph::GraphExecutor Executor,
 	auto reduced = graph::dataflow_leaf(
 			context, reduce_node, graph::SemanticNode::weiss_residual, 0,
 			std::move(joined_task),
-			[state](std::vector<std::monostate>&&)
+			[state,
+			 progress_sink = std::move(progress_sink)](std::vector<std::monostate>&&)
 					-> std::expected<completion_state_pointer<Scalar>, Error> {
 				using real_type = real_t<Scalar>;
 				using interval_type = quest_qsvt::intervals::interval<real_type>;
@@ -2029,6 +2036,10 @@ template <graph::GraphExecutor Executor,
 					return std::unexpected(Error::OutwardArithmeticFailure);
 				}
 				state->residual = sum.upper_unchecked();
+				state->progress.residual_upper_bound = state->residual;
+				state->progress.completed_iteration = state->iteration + 1;
+				state->progress.completed_grid_size = state->grid;
+				std::invoke(progress_sink, state->progress);
 				return state;
 			});
 	return {reduce_node, std::move(reduced)};
@@ -2039,10 +2050,16 @@ template <complex_number Scalar>
 using completion_decision =
 		std::variant<CompletionReport<Scalar>, completion_state_pointer<Scalar>>;
 
-template <complex_number Scalar>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+template <complex_number Scalar,
+          typename ProgressSink = IgnoreCompletionProgress>
+	requires quest_qsvt::intervals::production_interval_endpoint<
+							 real_t<Scalar>> &&
+	         std::is_nothrow_invocable_v<
+							 ProgressSink const&,
+							 CompletionProgress<real_t<Scalar>> const&>
 [[nodiscard]] auto decide_completion_iteration(
-		completion_state_pointer<Scalar> state)
+		completion_state_pointer<Scalar> state,
+		ProgressSink const& progress_sink = {})
 		-> std::expected<completion_decision<Scalar>, Error> {
 	if (state->config.verbose) {
 		spdlog::info("Weiss: grid = {}, certified residual upper = {}", state->grid,
@@ -2059,6 +2076,11 @@ template <complex_number Scalar>
 						state->total_work)};
 	}
 	if (state->iteration + 1 == state->config.max_iterations) {
+		state->progress.resource =
+				CompletionResource{.kind = CompletionResourceKind::iterations,
+				                   .requested = state->iteration + 2,
+				                   .available = state->config.max_iterations};
+		std::invoke(progress_sink, state->progress);
 		return std::unexpected(Error::NotConverged);
 	}
 	if (state->grid > std::numeric_limits<std::size_t>::max() / 2) {
@@ -2066,6 +2088,11 @@ template <complex_number Scalar>
 	}
 	state->grid *= 2;
 	if (state->grid > state->config.max_grid_size) {
+		state->progress.resource =
+				CompletionResource{.kind = CompletionResourceKind::grid_size,
+				                   .requested = state->grid,
+				                   .available = state->config.max_grid_size};
+		std::invoke(progress_sink, state->progress);
 		return std::unexpected(Error::GridLimit);
 	}
 	if (state->grid > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
@@ -2209,9 +2236,10 @@ template <graph::GraphExecutor Executor,
 	auto residual = graph::dataflow_subgraph(
 			context, residual_planner, graph::SemanticNode::weiss_residual,
 			std::move(residual_prepared_task),
-			[context, attempt_base](completion_state_pointer<Scalar>&& ready) {
-				auto submitted =
-						submit_completion_residual(context, attempt_base, std::move(ready));
+			[context, attempt_base,
+			 progress_sink](completion_state_pointer<Scalar>&& ready) {
+				auto submitted = submit_completion_residual(
+						context, attempt_base, std::move(ready), progress_sink);
 				return std::move(submitted.task);
 			});
 	auto residual_task =
@@ -2221,8 +2249,9 @@ template <graph::GraphExecutor Executor,
 	                                         .index = attempt_base + 1884};
 	auto decision = graph::dataflow_leaf(
 			context, decision_node, graph::SemanticNode::weiss_certify, 0,
-			std::move(residual_task), [](completion_state_pointer<Scalar>&& ready) {
-				return decide_completion_iteration(std::move(ready));
+			std::move(residual_task),
+			[progress_sink](completion_state_pointer<Scalar>&& ready) {
+				return decide_completion_iteration(std::move(ready), progress_sink);
 			});
 	auto decision_task =
 			graph::IndexedNodeTask<completion_decision<Scalar>, Error>{
