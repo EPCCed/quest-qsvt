@@ -24,6 +24,7 @@ target_sources(
 			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
+			numerical_default_phase_tests.cpp
 			reuse_phase_margin_tests.cpp
 			reuse_phase_margin_runtime_tests.cpp
 			reuse_control_margin_tests.cpp
