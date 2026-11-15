@@ -26,6 +26,7 @@ target_sources(
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
 			numerical_default_phase_tests.cpp
+			numerical_root_publication_tests.cpp
 			optional_phase_analysis_tests.cpp
 			optional_control_analysis_tests.cpp
 			optional_analysis_submission_tests.cpp
