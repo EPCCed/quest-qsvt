@@ -61,18 +61,23 @@ TEST_CASE("Phase acceptance requires the certificate's exact numerical output",
 	};
 	auto first = synthesize(0.25);
 	auto second = synthesize(0.125);
-	auto const first_output = first.numerical;
-	REQUIRE(first_output != second.numerical);
-	first.analysis.phase_certificate.emplace(*second.analysis.phase_certificate);
-	auto unrelated = require_certified(std::move(first));
-	REQUIRE_FALSE(unrelated);
-	CHECK(unrelated.error().result.numerical == first_output);
-	CHECK(unrelated.error()
-	          .result.analysis.phase_certificate->value()
-	          .numerical() == second.numerical);
-	second.numerical.reset();
-	auto absent = require_certified(std::move(second));
-	REQUIRE_FALSE(absent);
-	CHECK_FALSE(absent.error().result.numerical);
+	SECTION("A different numerical owner") {
+		auto const first_output = first.numerical;
+		REQUIRE(first_output != second.numerical);
+		first.analysis.phase_certificate.emplace(
+				*second.analysis.phase_certificate);
+		auto unrelated = require_certified(std::move(first));
+		REQUIRE_FALSE(unrelated);
+		CHECK(unrelated.error().result.numerical == first_output);
+		CHECK(unrelated.error()
+		          .result.analysis.phase_certificate->value()
+		          .numerical() == second.numerical);
+	}
+	SECTION("A missing numerical owner") {
+		second.numerical.reset();
+		auto absent = require_certified(std::move(second));
+		REQUIRE_FALSE(absent);
+		CHECK_FALSE(absent.error().result.numerical);
+	}
 }
 }  // namespace
