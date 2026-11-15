@@ -49,9 +49,8 @@ TEST_CASE("QSP maps undecided certified norm resource evidence",
 	auto const check = [&unresolved](Options options, weiss::Error expected) {
 		auto result = run_control(unresolved, options);
 		REQUIRE_FALSE(result.has_value());
-		// The norm node returned a conservative enclosure with resource evidence;
-		// completion rejects that enclosure only when it cannot prove the margin.
-		CHECK(result.error().location().stage == PipelineStage::completion);
+		// Mandatory admission rejects an unresolved enclosure before completion.
+		CHECK(result.error().location().stage == PipelineStage::norm);
 		CHECK(result.error().code() == PipelineFailureCode::resource_limit);
 		auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
 		REQUIRE(cause != nullptr);

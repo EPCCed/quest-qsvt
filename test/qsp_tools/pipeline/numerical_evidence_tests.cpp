@@ -183,7 +183,15 @@ TEST_CASE(
 			REQUIRE(evidence->source);
 			CHECK(static_cast<bool>(evidence->normalized_target) ==
 			      (stage == PipelineStage::completion));
-			CHECK_FALSE(evidence->admitted_gap_lower_bound);
+			// The scalar gap is sealed by mandatory admission before completion
+			// ownership is reserved; earlier preparation failure has no gap.
+			if (stage == PipelineStage::completion) {
+				CHECK(evidence->admitted_gap_lower_bound == 0.75);
+			} else {
+				CHECK_FALSE(evidence->admitted_gap_lower_bound);
+			}
+			CHECK_FALSE(evidence->norm_bound);
+			CHECK_FALSE(evidence->admitted_target);
 			CHECK_FALSE(evidence->completion);
 			CHECK_FALSE(evidence->nlft);
 		}
@@ -225,7 +233,9 @@ TEST_CASE("Retention selection keeps unrequested upstream artifacts absent",
 	REQUIRE(evidence);
 	CHECK_FALSE(evidence->source);
 	CHECK(evidence->normalized_target != nullptr);
-	CHECK_FALSE(evidence->admitted_gap_lower_bound);
+	CHECK(evidence->admitted_gap_lower_bound == 0.75);
+	CHECK_FALSE(evidence->norm_bound);
+	CHECK_FALSE(evidence->admitted_target);
 	CHECK_FALSE(evidence->completion);
 	CHECK_FALSE(evidence->nlft);
 }
