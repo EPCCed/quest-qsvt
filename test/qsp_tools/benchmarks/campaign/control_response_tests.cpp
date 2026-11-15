@@ -19,6 +19,8 @@ TEST_CASE(
 		expected = bench::laurent_poly{{Complex{0.25, 0.0}}, 2};
 	}
 	auto report = bench::run_solver_once(input, 2);
+	INFO(report ? "synthesis succeeded"
+	            : report.error().stage + ":" + report.error().code);
 	REQUIRE(report);
 	REQUIRE(bench::validate_control_response(report->controls().gates, expected,
 	                                         1e-8));
