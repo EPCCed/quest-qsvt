@@ -34,6 +34,14 @@ using PipelineNodeTask =
 
 struct PipelineFailureAccess final {
 	template <PipelineReal Real>
+	static auto attach_completion_progress(
+			PipelineFailure<Real>& failure,
+			std::optional<weiss::CompletionProgress<Real>> const& progress) noexcept
+			-> void {
+		if (progress)
+			failure.completion_progress_ = progress;
+	}
+	template <PipelineReal Real>
 	static auto retain_if_absent(
 			PipelineFailure<Real>& failure,
 			std::shared_ptr<PipelinePartialEvidence<Real>> const& evidence) noexcept
@@ -203,6 +211,8 @@ struct PipelinePublication {
 			const noexcept -> void {
 		if (!result) {
 			PipelineFailureAccess::retain_if_absent(result.error(), evidence->latest);
+			PipelineFailureAccess::attach_completion_progress(
+					result.error(), evidence->completion_progress);
 		} else if constexpr (requires { result->analysis.phase_certificate; }) {
 			if (auto const& retained = evidence->latest; retained) {
 				// Producers have drained. Only this finalizer can now reconcile the
@@ -657,6 +667,12 @@ template <graph::GraphExecutor Executor,
 			.max_grid_size = state->options.norm.max_grid_size,
 			.max_workspace_bytes = state->options.norm.max_workspace_bytes,
 			.max_work = state->options.norm.max_work};
+	auto progress =
+			[state](weiss::CompletionProgress<Real> const& facts) noexcept {
+				state->completion_progress = facts;
+				if (state->retention.publication)
+					state->retention.publication->completion_progress = facts;
+			};
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
@@ -668,21 +684,33 @@ template <graph::GraphExecutor Executor,
 			},
 			std::optional<Real>{state->options.required_contractivity_margin},
 			state->admitted ? std::optional{state->admitted->norm_enclosure()}
-			                : std::nullopt);
+			                : std::nullopt,
+			progress);
 	auto mapped = graph::map_indexed_error(
 			context, std::move(submitted), [state](weiss::Error cause) {
 				auto failure = map_weiss_failure<Real>(cause);
+				failure.cause = PipelineCompletionFailure<Real>{
+						cause, state->completion_progress.value_or(
+											 weiss::CompletionProgress<Real>{})};
 				failure.evidence = prepared_partial(*state);
 				return failure;
 			});
 	auto attached = graph::dataflow_leaf(
 			context, attachment, graph::SemanticNode::nlft_inverse_upper, 0,
 			std::move(mapped),
-			[state, reservation = std::move(*reserved)](
+			[state, progress, reservation = std::move(*reserved)](
 					weiss::CompletionReport<Complex>&& completion)
 					-> std::expected<std::shared_ptr<ReflectionInput<Real>>,
 					                 PipelineStageFailure<Real>> {
 				auto owned = reservation.commit(std::move(completion));
+				auto const& resources = owned->resources();
+				progress(weiss::CompletionProgress<Real>{
+						.residual_upper_bound = owned->residual().upper_bound(),
+						.completed_iteration = resources.iterations(),
+						.completed_grid_size = resources.final_grid_size(),
+						.charged_logical_work = resources.work(),
+						.modeled_workspace_bytes = resources.final_workspace_bytes(),
+						.peak_admitted_workspace_bytes = resources.peak_workspace_bytes()});
 				if (state->retention.policy.completion) {
 					state->retention.evidence->completion = owned;
 					state->retention.evidence->admitted_gap_lower_bound =

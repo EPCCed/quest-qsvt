@@ -115,6 +115,7 @@ struct PipelineEvidenceState final {
 	// Producers update this sequentially. The public seal reads only after
 	// graph drainage, when no producer can still mutate a retained envelope.
 	std::shared_ptr<PipelinePartialEvidence<Real>> latest;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress;
 };
 
 template <PipelineReal Real>
@@ -225,6 +226,7 @@ struct PreparedPipelineTarget final {
 	std::optional<AdmittedSynthesisTarget<Real>> admitted;
 	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
 	std::shared_ptr<std::optional<AdmittedSynthesisTarget<Real>>> admitted_owner;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress;
 };
 
 // Committing the latest completed report shares immutable state into ownership

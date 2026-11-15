@@ -147,12 +147,19 @@ struct PipelineToleranceFailure final {
 };
 
 template <PipelineReal Real>
+struct PipelineCompletionFailure final {
+	weiss::Error cause;
+	weiss::CompletionProgress<Real> facts;
+};
+
+template <PipelineReal Real>
 using PipelineFailureCause = std::variant<PipelineRequestFailure,
                                           PipelineApproximationFailure<Real>,
                                           PipelineToleranceFailure<Real>,
                                           polynomial::PolynomialError,
                                           polynomial::SupNormFailure,
                                           weiss::Error,
+                                          PipelineCompletionFailure<Real>,
                                           nlft::Error,
                                           direct_certificate::Failure,
                                           QSPPhaseError,
@@ -711,6 +718,12 @@ class PipelineFailure final {
 			-> std::shared_ptr<PipelinePartialEvidence<Real> const> const& {
 		return evidence_;
 	}
+	/** Already captured completion progress, including on later infrastructure
+	 * failures. Absence means no progress snapshot was captured. */
+	[[nodiscard]] auto completion_progress() const noexcept
+			-> std::optional<weiss::CompletionProgress<Real>> const& {
+		return completion_progress_;
+	}
 
  private:
 	friend struct detail::PipelineFailureAccess;
@@ -718,6 +731,7 @@ class PipelineFailure final {
 	PipelineFailureCode code_{PipelineFailureCode::unknown_failure};
 	PipelineFailureCause<Real> cause_;
 	std::shared_ptr<PipelinePartialEvidence<Real> const> evidence_;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress_;
 };
 
 template <PipelineReal Real, PipelineRoute Route = PipelineRoute::phases>
