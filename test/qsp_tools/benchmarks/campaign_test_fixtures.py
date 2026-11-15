@@ -453,7 +453,7 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
             "id": "full-pipeline-candidate",
             "reference_run_id": None,
             "target_run_id": "native-current-1",
-            "scope_contract_ids": ["full_pipeline"],
+            "scope_contract_ids": ["full_pipeline_numerical"],
             "comparison_class": "candidate_only",
             "semantic_equivalence_class": "qsp-production-graph",
             "require_timed_input_identity": False,
@@ -598,7 +598,7 @@ def make_row(
     implementation = _implementation_for_run(manifest, run)
     invalid = case["case_id"] in manifest["expected_invalid"] and (
         scope in {"inverse_only", "completion_inverse", "validated_roundtrip"}
-        or (scope == "full_pipeline" and case["solver_route"] == "controls")
+        or (scope == "full_pipeline_numerical" and case["solver_route"] == "controls")
     )
     raw_main_input_capability_failure = implementation["id"] == "main-0.2" and invalid
     if status is None:
@@ -622,7 +622,7 @@ def make_row(
     median, mad = contract.median_and_mad(samples)
     correctness = {field: None for field in contract.CORRECTNESS_FIELDS}
     if status == "ok":
-        if scope in {"inverse_only", "completion_inverse", "validated_roundtrip", "full_pipeline"}:
+        if scope in {"inverse_only", "completion_inverse", "validated_roundtrip"}:
             correctness.update(
                 {
                     "completion_error_l2": 1.0e-12,
@@ -639,7 +639,8 @@ def make_row(
                     "gamma_count": case["degree"] + 1,
                 }
             )
-        if scope == "full_pipeline":
+        if scope == "full_pipeline_numerical":
+            correctness["gamma_count"] = case["degree"] + 1
             correctness["solver_response_linf"] = 5.0e-12
     task_policy = {field: None for field in contract.TASK_POLICY_FIELDS}
     if implementation["id"] in {"hpx-0.4", "native-current"}:
@@ -655,7 +656,7 @@ def make_row(
         "inverse_only",
         "completion_inverse",
         "validated_roundtrip",
-        "full_pipeline",
+        "full_pipeline_numerical",
     }
     supports_resource_policy = bool(
         implementation["capabilities"]["evidence"]["resource_policy"]

@@ -222,9 +222,9 @@ template <std::unsigned_integral UInt>
 
 [[nodiscard]] inline auto valid_identity(Identity const& identity) noexcept
 		-> bool {
-	auto constexpr scopes = std::array<std::string_view, 5>{
-			"inverse_only", "forward_only", "completion_inverse",
-			"validated_roundtrip", "full_pipeline"};
+	auto constexpr scopes = std::array<std::string_view, 6>{
+			"inverse_only",        "forward_only",  "completion_inverse",
+			"validated_roundtrip", "full_pipeline", "full_pipeline_numerical"};
 	return decode_hex_digest(identity.corpus_sha256).has_value() &&
 	       !identity.case_id.empty() &&
 	       std::ranges::find(scopes, identity.scope_id) != scopes.end() &&

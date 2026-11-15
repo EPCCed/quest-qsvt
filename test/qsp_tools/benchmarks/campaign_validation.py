@@ -21,7 +21,7 @@ SCOPES = (
     "forward_only",
     "completion_inverse",
     "validated_roundtrip",
-    "full_pipeline",
+    "full_pipeline_numerical",
 )
 COMPARISON_CLASSES = (
     "raw_exact_input",
@@ -82,10 +82,10 @@ SCOPE_CONTRACTS: dict[str, dict[str, Any]] = {
         ],
         "candidate_only": False,
     },
-    "full_pipeline": {
+    "full_pipeline_numerical": {
         "setup_stages": ["parse_target"],
-        "timed_stages": ["production_qsp_graph"],
-        "post_validation_stages": ["independent_pipeline_validation"],
+        "timed_stages": ["numerical_qsp_graph"],
+        "post_validation_stages": ["sampled_phase_or_control_action"],
         "candidate_only": True,
     },
 }
@@ -1004,7 +1004,7 @@ def _validate_comparison(
         if scope not in target_impl["capabilities"]["scope_contract_ids"]:
             raise ValidationError(f"{where} target does not support scope {scope}")
         if SCOPE_CONTRACTS[scope]["candidate_only"] and comparison_class != "candidate_only":
-            raise ValidationError(f"{where} full_pipeline must be candidate_only")
+            raise ValidationError(f"{where} full_pipeline_numerical must be candidate_only")
     if reference_id is not None:
         reference_build = builds[runs[reference_id]["build_id"]]
         reference_impl = implementations[reference_build["implementation_id"]]
@@ -1642,7 +1642,7 @@ def expects_admission_error(
 ) -> bool:
     return case["case_id"] in expected_invalid and (
         scope in {"inverse_only", "completion_inverse", "validated_roundtrip"}
-        or (scope == "full_pipeline" and case["solver_route"] == "controls")
+        or (scope == "full_pipeline_numerical" and case["solver_route"] == "controls")
     )
 
 

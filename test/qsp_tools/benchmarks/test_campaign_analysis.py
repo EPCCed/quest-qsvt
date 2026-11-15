@@ -106,7 +106,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             rows = [
                 make_row(manifest, manifest["runs"][0], case, "completion_inverse"),
                 make_row(manifest, manifest["runs"][2], case, "completion_inverse"),
-                make_row(manifest, manifest["runs"][4], case, "full_pipeline"),
+                make_row(manifest, manifest["runs"][4], case, "full_pipeline_numerical"),
             ]
             campaign = self._campaign(root, manifest, rows)
 

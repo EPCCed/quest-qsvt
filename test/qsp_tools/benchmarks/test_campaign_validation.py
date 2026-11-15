@@ -127,7 +127,7 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertNotIn(
             "validation", contracts["validated_roundtrip"]["timed_stages"]
         )
-        self.assertTrue(contracts["full_pipeline"]["candidate_only"])
+        self.assertTrue(contracts["full_pipeline_numerical"]["candidate_only"])
 
     def test_build_identity_is_reused_by_multiple_worker_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -882,7 +882,7 @@ class CampaignValidationTests(unittest.TestCase):
                 "non-gating": lambda changed: changed["comparisons"][4].__setitem__(
                     "require_timed_input_identity", True
                 ),
-                "full_pipeline": lambda changed: (
+                "full_pipeline_numerical": lambda changed: (
                     changed["comparisons"][3].__setitem__(
                         "comparison_class", "mathematical_non_gating"
                     ),
