@@ -209,6 +209,157 @@ struct PreparedPipelineTarget final {
 	PipelineRetentionState<Real> retention;
 	std::shared_ptr<std::optional<polynomial::Laurent<std::complex<Real>>>>
 			target_owner;
+	std::optional<AdmittedSynthesisTarget<Real>> admitted;
+	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
+	std::shared_ptr<std::optional<AdmittedSynthesisTarget<Real>>> admitted_owner;
+};
+
+// Committing the latest completed report shares immutable state into ownership
+// already admitted before production; it does not copy target coefficients.
+template <PipelineReal Real>
+auto retain_completed_norm_bound(
+		PreparedPipelineTarget<Real> const& prepared,
+		polynomial::SupNormEnclosure<Real> const& enclosure) noexcept -> void {
+	if (prepared.norm_owner) {
+		prepared.norm_owner->emplace(enclosure);
+		prepared.retention.evidence->norm_bound = {
+				prepared.norm_owner, &**prepared.norm_owner};
+	}
+}
+
+// The admitted value shares source, exact target and bound storage already
+// charged by their prerequisite reservations. Sealing does not allocate.
+template <PipelineReal Real>
+auto retain_admitted_target(
+		PreparedPipelineTarget<Real> const& prepared) noexcept -> void {
+	if (prepared.admitted_owner) {
+		prepared.admitted_owner->emplace(*prepared.admitted);
+		prepared.retention.evidence->admitted_target = {prepared.admitted_owner,
+		                                                &**prepared.admitted_owner};
+	}
+	if (prepared.retention.evidence)
+		prepared.retention.evidence->admitted_gap_lower_bound =
+				prepared.admitted->gap_lower_bound();
+}
+
+struct PipelineAdmittedTargetFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto admission_work(
+			AdmittedSynthesisTarget<Real> const& target) noexcept -> std::size_t {
+		return target.admission_work_;
+	}
+
+	template <PipelineReal Real>
+	[[nodiscard]] static auto prepare(
+			AdmittedSynthesisTarget<Real> const& target,
+			PipelineOptions<Real> options,
+			std::shared_ptr<PipelineEvidenceState<Real>> publication)
+			-> std::expected<PreparedPipelineTarget<Real>,
+			                 PipelineStageFailure<Real>> {
+		using Source = PipelineSourceEvidence<Real>;
+		using Polynomial = polynomial::Laurent<std::complex<Real>>;
+		auto retention = PipelineRetentionState<Real>{
+				.policy = options.retention, .publication = std::move(publication)};
+		if (options.retention.source || options.retention.admitted_target) {
+			auto const count = std::visit(
+					[](auto const& source) -> std::size_t {
+						if constexpr (requires { source.coefficients; }) {
+							return static_cast<std::size_t>(source.coefficients.size());
+						} else {
+							return static_cast<std::size_t>(
+									source.approximation.polynomial().coefficients().size());
+						}
+					},
+					*target.source_);
+			auto bytes = checked_multiply(count, sizeof(std::complex<Real>));
+			bytes = bytes ? checked_add(*bytes, sizeof(std::optional<Source>))
+			              : std::nullopt;
+			auto reserved = reserve_pipeline_artifact<std::shared_ptr<Source const>>(
+					retention, true, bytes);
+			if (!reserved)
+				return std::unexpected(std::move(reserved.error()));
+			auto owner = reserved->commit(target.source_);
+			retention = std::move(reserved->state);
+			retention.evidence->source = {owner, owner->get()};
+			retention.evidence->admitted_gap_lower_bound = target.gap_;
+		}
+		if (options.retention.normalized_target || options.retention.norm_bound ||
+		    options.retention.admitted_target) {
+			auto bytes =
+					checked_multiply(static_cast<std::size_t>(target.polynomial().size()),
+					                 sizeof(std::complex<Real>));
+			bytes = bytes ? checked_add(*bytes, sizeof(std::optional<Polynomial>))
+			              : std::nullopt;
+			auto reserved =
+					reserve_pipeline_artifact<std::shared_ptr<Polynomial const>>(
+							retention, true, bytes);
+			if (!reserved)
+				return std::unexpected(std::move(reserved.error()));
+			auto owner = reserved->commit(target.target_);
+			retention = std::move(reserved->state);
+			retention.evidence->normalized_target = {owner, owner->get()};
+			retention.evidence->original_support_shift =
+					target.original_support_shift_;
+			retention.evidence->projection_upper_bound =
+					target.projection_upper_bound_;
+			retention.evidence->admitted_gap_lower_bound = target.gap_;
+		}
+		// Reuse performs only this dense execution copy: N stored coefficients,
+		// their complex payload bytes and N copy operations. Optional retained owners
+		// were admitted separately above; the ordinary conversion envelope does
+		// not apply because neither conversion nor normalization is repeated.
+		auto const count = static_cast<std::size_t>(target.polynomial().size());
+		auto const& limits = options.preparation;
+		if (count > limits.max_coefficients) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::coefficient_limit, count,
+					limits.max_coefficients, retention.evidence));
+		}
+		auto const bytes = checked_multiply(count, sizeof(std::complex<Real>));
+		if (!bytes) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::index_overflow, 0, 0,
+					retention.evidence));
+		}
+		if (*bytes > limits.max_workspace_bytes) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::workspace_limit, *bytes,
+					limits.max_workspace_bytes, retention.evidence));
+		}
+		if (count > limits.max_work) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::work_limit, count,
+					limits.max_work, retention.evidence));
+		}
+		return PreparedPipelineTarget<Real>{
+				.source = target.source_,
+				.target = *target.target_,
+				.projection_upper_bound = target.projection_upper_bound_,
+				.outward_total_available = target.outward_total_available_,
+				.original_support_shift = target.original_support_shift_,
+				.options = std::move(options),
+				.retention = std::move(retention),
+				.admitted = target};
+	}
+
+	template <PipelineReal Real>
+	[[nodiscard]] static auto create(
+			PipelineRoute route,
+			PreparedPipelineTarget<Real> const& prepared,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			polynomial::SupNormEnclosure<Real> enclosure,
+			Real gap,
+			std::size_t admission_work) -> AdmittedSynthesisTarget<Real> {
+		return {route,
+		        prepared.source,
+		        std::move(target),
+		        std::move(enclosure),
+		        gap,
+		        admission_work,
+		        prepared.projection_upper_bound,
+		        prepared.original_support_shift,
+		        prepared.outward_total_available};
+	}
 };
 
 template <PipelineReal Real, typename Polynomial>
@@ -556,7 +707,9 @@ template <PipelineRoute Route,
 	}
 	auto reservation =
 			PipelineArtifactReservation<Target, Real>{.state = std::move(retention)};
-	if (reservation.state.policy.normalized_target) {
+	if (reservation.state.policy.normalized_target ||
+	    reservation.state.policy.norm_bound ||
+	    reservation.state.policy.admitted_target) {
 		auto const bytes = checked_multiply(
 				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
 		auto admitted =
@@ -599,6 +752,9 @@ template <PipelineReal Real>
 [[nodiscard]] auto normalize_target(PreparedPipelineTarget<Real> prepared)
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
+	if (prepared.admitted) {
+		return prepared;
+	}
 	if (prepared.target.size() <= 0 ||
 	    !prepared.target.coeffs_dense().allFinite()) {
 		return std::unexpected(

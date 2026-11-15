@@ -46,6 +46,58 @@ details are covered in
 [polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
+## Admit and reuse an exact target
+
+`admit_qsp(executor, polynomial_request)` prepares the selected phase or control
+interpretation and returns `std::expected<AdmittedSynthesisTarget<Real>,
+PipelineFailure<Real>>`. It stops before Weiss completion, inverse NLFT,
+response analysis, and lowering. This operation needs no response certificate.
+Ordinary `run_qsp()` uses the same admission before proceeding to synthesis.
+
+The immutable admitted value shares ownership of its `source()`, exact
+`polynomial()`, and completed `norm_enclosure()`. Its `route()` identifies the
+phase lift or analytic-control interpretation; the enclosure states the closed
+unit disc through `center()` and `radius()`. Copies and moves preserve those
+owners. The original support shift and projection bound remain available.
+The gap concerns the stored prepared polynomial, including conversion and
+rounding already performed; it does not certify error relative to another
+basis representation or the source function.
+
+Admission first tries a rigorous coefficient bound with no adaptive work.
+An inconclusive bound triggers deterministic refinement within `options.norm`.
+Refinement stops once the requested margin is established, or returns a typed
+failure. No elapsed-time measurement selects the refinement policy.
+`required_contractivity_margin` is a positive gap requirement, independent of
+`completion_tolerance`, which controls the Weiss residual. Both default to
+`2e-12`, but callers can set them independently. If the enclosure is `[l, u]`,
+`gap_lower_bound()` is a downward-rounded lower bound on `1 - u`; equality with
+the requested positive margin is sufficient.
+
+| Admission outcome | Failure code and typed cause |
+|---|---|
+| The norm lower bound is at least one | `non_contractive_target`, `weiss::Error::InvalidPolynomial` |
+| A completed enclosure cannot establish the requested gap | `convergence_failure`, `weiss::Error::InsufficientContractivityMargin` |
+| Refinement is still inconclusive at a resource cap | `resource_limit`, with `weiss::Error::GridLimit`, `WorkspaceLimit`, or `WorkLimit` |
+
+A resource-limited enclosure can still establish a sufficient gap; its resource
+termination alone does not forbid admission. An insufficient or unresolved
+bound is never promoted to an admitted value.
+
+Pass an admitted value to `make_admitted_phase_request()` or
+`make_admitted_control_request()` with new `PipelineOptions`, then use
+`run_qsp()` or `submit_qsp()` as usual. The factory checks the original route,
+covered margin, source scope for a requested outward-total cap, and any tighter
+projection budget. A covered margin reuses the exact target and bound without
+another norm computation. An uncovered margin is rejected explicitly; the
+immutable evidence is unchanged. To request new refinement, admit the original
+polynomial again with the new policy.
+
+Reuse still admits its dense execution copy against the preparation caps:
+`N` stored coefficients, `N * sizeof(std::complex<Real>)` payload bytes, and `N`
+copy operations. Failure-retention ownership has a separate cumulative cap.
+The installed phase and control consumers in `test/install/qsp_graph_consumer/`
+exercise this boundary under both supported executors.
+
 ## Standalone fixed-degree approximation
 
 Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
@@ -247,14 +299,14 @@ as `modeled_storage_bytes()`. The convenience operation admits that retention
 before invoking the constructor; downstream failure shares the existing owner.
 Successful operations return both stages normally, independently of this
 failure-retention selection. The nested `options.pipeline.retention` separately
-controls polynomial, normalized-target, and completion history.
+controls source, normalized-target, norm-bound, admitted-target, and completion
+history.
 
-The current Weiss implementation uses `completion_tolerance` both for completion
-accuracy and as its admission threshold. This adapter therefore requires
-`options.pipeline.completion_tolerance` to be at least the separately requested
-contractivity margin, and rejects an incompatible policy without changing either
-value. This temporary coupling does not turn approximation error or optimizer
-stopping tolerances into contractivity evidence.
+The adapter requests the larger of the approximation's
+`required_contractivity_margin` and `options.pipeline.required_contractivity_margin`.
+It leaves `completion_tolerance` unchanged. Approximation error and optimizer
+stopping tolerances supply no contractivity evidence: admission checks the
+actual prepared polynomial against that independent margin.
 
 The [installed consumer](../reference/cmake_and_targets.md), in
 `test/install/qsp_graph_consumer/main.cpp`, exercises
@@ -282,10 +334,11 @@ materialization and follows the same tail.
 
 ![Remez when requested, certified admission, Weiss completion, inverse NLFT, reconstruction, and lowering share one HPX dependency graph.](../figures/qsp_solver_task_session.svg)
 
-Certified disc-norm admission is a nested subgraph of that session. Its
-adaptive interval frontier, internal taskgroups, fixed result slots, and
-deterministic commit points are retained; it is not flattened into the Weiss
-or NLFT stages. Once admission succeeds, Weiss can task pointwise kernels at
+The admission stage runs the coefficient-bound and, when needed, bounded
+refinement passes before publishing the immutable admitted target. Reused
+requests attach their existing bound without a norm task. `admit_qsp()` seals
+its result at this boundary; a synthesis request continues to Weiss using the
+same bound. Once admission succeeds, Weiss can task pointwise kernels at
 16,384 samples or more and residual coefficients at 65,536 pair operations or
 more. Forward and inverse NLFT task independent polynomial work only when the
 active subproblem has more than 2,048 coefficients.
@@ -353,8 +406,8 @@ oversubscription.
 
 ## A checked synthesis-to-transform example
 
-The example synthesises the contractive odd target \f$P(x)=0.5x\f$, builds a
-standard QSVT transform of the identity matrix, and verifies that the returned
+The example admits and then synthesises the contractive odd target
+\f$P(x)=0.5x\f$, builds a standard QSVT transform of the identity matrix, and verifies that the returned
 immutable circuit has a nonzero register width. The source is compiled in the
 project build and against the installed core package.
 
@@ -382,8 +435,17 @@ int main() {
 	if (!request) {
 		return 1;
 	}
-	auto synthesis = qsp_tools::solvers::run_qsp(
+	auto admitted = qsp_tools::solvers::admit_qsp(
 			hpx::execution::sequenced_executor{}, std::move(*request));
+	if (!admitted) {
+		return 1;
+	}
+	auto reuse = qsp_tools::solvers::make_admitted_phase_request(*admitted);
+	if (!reuse) {
+		return 1;
+	}
+	auto synthesis = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*reuse));
 	if (!synthesis) {
 		return 1;
 	}
@@ -420,10 +482,10 @@ The public polynomial types support Monomial, Chebyshev, Hermite, Laguerre,
 Jacobi, and Laurent bases. Before synthesis:
 
 1. make every coefficient finite;
-2. provide a finite tolerance strictly between zero and one, a positive
-   iteration limit, and positive resource caps;
-3. scale the analytic target so its certified disc supremum-norm upper bound is
-   below `1 - tolerance`; and
+2. provide finite tolerances and a required contractivity margin strictly
+   between zero and one, a positive iteration limit, and positive resource caps;
+3. choose an analytic target whose certified gap can meet
+   `required_contractivity_margin`; and
 4. choose classic output only when the converted Chebyshev target is real and
    has one parity up to the configured tolerance; and
 5. give generalized Laurent targets nonnegative support. The driver preserves
@@ -472,16 +534,17 @@ target-allocation test in `unit_tests_qsp_solvers` cover these boundaries.
 
 `weiss::Options::max_iterations` caps spectral-factorization attempts only; it
 is not a certified-norm refinement cap. Certified norm admission uses
-exact-zero tail semantics and receives its complete grid, workspace, and work
-policy. Weiss factorization receives its own complete policy afresh: stages do
-not deduct from a shared or aggregate budget.
+exact-zero tail semantics and receives its own grid, workspace, and work
+policy. Its adaptive-work cap is cumulative across refinement passes; each
+completed norm report retains the scope of that pass, while the admission
+stage's logical-work observation includes all coefficient and refinement
+passes. Weiss factorization receives its independent policy afresh.
 
 If norm admission stops at a resource boundary before deciding the strict
 contractivity margin, its retained grid, workspace, or work evidence appears
-in the typed norm or Weiss failure. A stop at that boundary does not itself
-forbid synthesis: when the enclosure's conservative upper bound already proves
-the target below `1 - tolerance`, factorization may proceed with the retained
-evidence.
+in the typed cause of a norm-stage failure. A stop at that boundary does not
+itself forbid synthesis: if the enclosure already establishes the requested
+gap, factorization may proceed using that evidence.
 
 The Weiss `max_work` figure is logical arithmetic work, not bytes, resident
 memory, elapsed time, or an HPX task count. Workspace evidence models explicit
@@ -513,11 +576,26 @@ the retained reflection certificate ends before control lowering.
 
 A failed graph returns `PipelineFailure<Real>` with a stable stage/index
 location, a broad code, and a typed cause even when extensive retention is
-disabled. For polynomial requests, select `options.retention.source`,
-`normalized_target`, and `completion` independently to retain those upstream
-artifacts on failure. All three default to `false`; retention does not enable
-response analysis or fast diagnostics. `retention.max_bytes` bounds their
-cumulative admitted storage, independently of the numerical stage budgets.
+disabled. For polynomial requests, `options.retention` selects bounded
+upstream evidence. Every selection defaults to `false` and leaves response
+analysis and fast diagnostics unchanged.
+
+| Selection | Retained evidence and prerequisites |
+|---|---|
+| `source` | Original polynomial snapshot |
+| `normalized_target` | Exact prepared Laurent polynomial, shift and projection bound |
+| `norm_bound` | Latest completed disc-norm enclosure and its exact normalized target |
+| `admitted_target` | Reusable admitted value together with source, normalized target and norm bound |
+| `completion` | Completed Weiss report |
+
+`retention.max_bytes` bounds their cumulative admitted storage independently
+of the numerical stage budgets. Selecting a prerequisite explicitly as well as
+through another selection does not duplicate its reservation. A completed norm
+bound can survive a rejected admission without an `admitted_target` or scalar
+gap. An admitted value can survive a later completion failure without a
+completed factor; the retained value can then create another synthesis request.
+The scalar `admitted_gap_lower_bound` accompanies requested upstream evidence
+once admission succeeds, independently of full admitted-value retention.
 
 Each requested artifact receives an ownership slot and a conservative byte
 admission before its producer runs. The charge includes the payload bound,
@@ -583,8 +661,8 @@ Version 0.4 replaces the stateful solver facade with owned requests and one
 executor-aware graph result. There are no deprecated aliases.
 
 For bounded polynomial failure evidence, explicitly select the desired
-`retention` fields. `PipelinePartialEvidence::source`, `normalized_target`, and
-`completion` now hold `shared_ptr<const T>` rather than optional value copies:
+`retention` fields. `PipelinePartialEvidence::source`, `normalized_target`,
+`norm_bound`, `admitted_target`, and `completion` hold `shared_ptr<const T>`:
 test their pointer truth value and use `*` or `->` to inspect the immutable
 artifact. Replace the four flattened `nlft.final_*` counters with a presence
 check on `nlft.final_telemetry` followed by its corresponding counter. These

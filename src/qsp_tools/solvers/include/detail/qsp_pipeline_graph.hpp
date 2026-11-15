@@ -456,6 +456,126 @@ template <PipelineReal Real>
 	                     .index = *attachment};
 }
 
+// A converged generic norm enclosure can still straddle the admission
+// threshold. Tighten its positive accuracy target using directed arithmetic;
+// a nonpositive result cannot request further representable slack here.
+template <PipelineReal Real>
+[[nodiscard]] auto admission_refinement_tolerance(
+		polynomial::SupNormEnclosure<Real> const& enclosure,
+		Real margin) -> std::expected<Real, weiss::Error> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding)
+		return std::unexpected(weiss::Error::DirectedRoundingFailure);
+	auto const tolerance = (Interval::point(Real{1}) - Interval::point(margin) -
+	                        Interval::point(enclosure.lower_bound())) *
+	                       Interval::point(Real{0.5});
+	if (tolerance.is_empty() || !std::isfinite(tolerance.lower_unchecked()))
+		return std::unexpected(weiss::Error::OutwardArithmeticFailure);
+	return std::max(Real{}, tolerance.lower_unchecked());
+}
+
+template <PipelineRoute Route, PipelineReal Real>
+[[nodiscard]] auto admit_normalized_target(
+		PreparedPipelineTarget<Real> const& prepared)
+		-> std::expected<AdmittedSynthesisTarget<Real>,
+		                 PipelineStageFailure<Real>> {
+	using Target = polynomial::Laurent<std::complex<Real>>;
+	auto target = prepared.target_owner
+	                  ? std::shared_ptr<Target const>{prepared.target_owner,
+	                                                  &**prepared.target_owner}
+	                  : std::make_shared<Target const>(prepared.target);
+	auto input = polynomial::make_certified_disc_norm_input(
+			*target, std::complex<Real>{}, Real{1});
+	if (!input) {
+		auto failure = map_weiss_failure<Real>(
+				weiss::details::map_sup_norm_failure(input.error()));
+		failure.evidence = prepared_partial(prepared);
+		return std::unexpected(std::move(failure));
+	}
+	auto options = polynomial::SupNormOptions<Real>{};
+	options.maximum_grid_size = prepared.options.norm.max_grid_size;
+	options.maximum_workspace_bytes = prepared.options.norm.max_workspace_bytes;
+	// The mandatory coefficient baseline is rigorous even when no adaptive
+	// work is admitted. Only an inconclusive baseline reaches refinement.
+	options.maximum_adaptive_work = 0;
+	auto config = polynomial::SupNormConfig<Real>::create(options);
+	if (!config) {
+		auto failure = map_weiss_failure<Real>(
+				weiss::details::map_sup_norm_failure(config.error()));
+		failure.evidence = prepared_partial(prepared);
+		return std::unexpected(std::move(failure));
+	}
+	auto enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
+	auto work = std::size_t{};
+	auto adaptive_work = std::size_t{};
+	for (auto refinement = false;; refinement = true) {
+		if (!enclosure) {
+			auto failure = map_weiss_failure<Real>(
+					weiss::details::map_sup_norm_failure(enclosure.error()));
+			failure.evidence = prepared_partial(prepared);
+			return std::unexpected(std::move(failure));
+		}
+		retain_completed_norm_bound(prepared, *enclosure);
+		// Each norm report describes its own call. Admission also includes the
+		// initial coefficient pass and every threshold-driven refinement call.
+		auto cumulative = checked_add(work, enclosure->work().total_work_units());
+		auto cumulative_adaptive =
+				checked_add(adaptive_work, enclosure->work().adaptive_work_units());
+		if (!cumulative || !cumulative_adaptive ||
+		    *cumulative_adaptive > prepared.options.norm.max_work) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::index_overflow, 0, 0,
+					prepared_partial(prepared)));
+		}
+		work = *cumulative;
+		adaptive_work = *cumulative_adaptive;
+		auto reject = [&](weiss::Error cause) {
+			auto failure = map_weiss_failure<Real>(cause);
+			failure.evidence = prepared_partial(prepared);
+			return std::unexpected(std::move(failure));
+		};
+		if (enclosure->lower_bound() >= Real{1}) {
+			return reject(weiss::Error::InvalidPolynomial);
+		}
+		auto gap = weiss::details::contractivity_gap_lower_bound(*enclosure);
+		if (!gap)
+			return reject(gap.error());
+		if (*gap >= prepared.options.required_contractivity_margin) {
+			return PipelineAdmittedTargetFactory::create(
+					Route, prepared, std::move(target), std::move(*enclosure), *gap,
+					work);
+		}
+		if (refinement && enclosure->resource_evidence()) {
+			return reject(weiss::details::map_sup_norm_resource(
+					enclosure->resource_evidence()->kind()));
+		}
+		if (enclosure->termination() ==
+		    polynomial::SupNormTermination::CertifiedTolerance) {
+			auto tolerance = admission_refinement_tolerance(
+					*enclosure, prepared.options.required_contractivity_margin);
+			if (!tolerance)
+				return reject(tolerance.error());
+			if (*tolerance <= Real{})
+				return reject(weiss::Error::InsufficientContractivityMargin);
+			options.absolute_tolerance = *tolerance;
+			options.relative_tolerance = Real{};
+		} else if (!enclosure->resource_evidence()) {
+			// Analytic completion and precision stall are terminal; a narrower
+			// requested accuracy cannot create an established gap from them.
+			return reject(weiss::Error::InsufficientContractivityMargin);
+		}
+		// Repeated norm calls share one adaptive budget. Mandatory baseline work
+		// remains separately counted in the cumulative admission metric above.
+		options.maximum_adaptive_work =
+				prepared.options.norm.max_work - adaptive_work;
+		config = polynomial::SupNormConfig<Real>::create(options);
+		if (!config)
+			return reject(weiss::details::map_sup_norm_failure(config.error()));
+		enclosure = polynomial::certify_sup_norm_on_disc(*input, *config);
+	}
+}
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
@@ -494,7 +614,15 @@ template <graph::GraphExecutor Executor,
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
-			norm_policy);
+			norm_policy,
+			[state](auto const&, Real gap) noexcept {
+				if (state->retention.evidence) {
+					state->retention.evidence->admitted_gap_lower_bound = gap;
+				}
+			},
+			std::optional<Real>{state->options.required_contractivity_margin},
+			state->admitted ? std::optional{state->admitted->norm_enclosure()}
+			                : std::nullopt);
 	auto mapped = graph::map_indexed_error(
 			context, std::move(submitted), [state](weiss::Error cause) {
 				auto failure = map_weiss_failure<Real>(cause);
@@ -1052,13 +1180,13 @@ template <graph::GraphExecutor Executor,
 
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real,
-          PipelineRoute Route>
-[[nodiscard]] auto submit_prepared_tail(
+          PipelineReal Real>
+[[nodiscard]] auto submit_normalization_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
-		                       PipelineStageFailure<Real>> prepared,
-		graph::NodeId completion_attachment) -> PipelineNodeTask<Real> {
+		                       PipelineStageFailure<Real>> prepared)
+		-> graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                          PipelineStageFailure<Real>> {
 	auto const normalization_node =
 			graph::NodeId{.stage = graph::StageId::normalization, .index = 0};
 	auto normalized = graph::dataflow_leaf(
@@ -1083,12 +1211,128 @@ template <graph::GraphExecutor Executor,
 							PipelineInfrastructureFailureKind::length_error, 0, 0, retained));
 				}
 			});
+	return {normalization_node, std::move(normalized)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real,
+          PipelineRoute Route>
+[[nodiscard]] auto submit_target_admission(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                       PipelineStageFailure<Real>> prepared)
+		-> graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                          PipelineStageFailure<Real>> {
+	using Value = PreparedPipelineTarget<Real>;
+	using Failure = PipelineStageFailure<Real>;
+	auto normalized = submit_normalization_graph(context, std::move(prepared));
+	auto const reservation_node =
+			graph::NodeId{.stage = graph::StageId::norm, .index = 0};
+	auto const planner_node =
+			graph::NodeId{.stage = graph::StageId::normalization, .index = 1};
+	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 1};
+	// Reserve report ownership before launching a norm producer. Reused targets
+	// already own a sufficient report and only attach it under the new policy.
+	auto admitted = graph::dataflow_subgraph(
+			context, planner_node, graph::SemanticNode::target_prepare,
+			std::move(normalized),
+			[context, reservation_node,
+			 root](Value&& target) -> graph::NodeTask<Value, Failure> {
+				if (target.options.retention.norm_bound ||
+				    target.options.retention.admitted_target) {
+					using Bound = polynomial::SupNormEnclosure<Real>;
+					auto owner = reserve_pipeline_artifact<Bound>(
+							target.retention, true,
+							sizeof(polynomial::detail::SupNormEnclosureState<Real>));
+					if (!owner)
+						return body_failure_task<Value>(reservation_node,
+						                                std::move(owner.error()))
+						    .task;
+					target.retention = std::move(owner->state);
+					target.norm_owner = std::move(owner->owner);
+					// Reuse already has a completed bound. Preserve it before a later
+					// ownership reservation can reject; raw targets have no report yet.
+					if (target.admitted)
+						retain_completed_norm_bound(target,
+						                            target.admitted->norm_enclosure());
+				}
+				if (target.options.retention.admitted_target) {
+					auto owner = reserve_pipeline_artifact<AdmittedSynthesisTarget<Real>>(
+							target.retention, true, 0);
+					if (!owner)
+						return body_failure_task<Value>(reservation_node,
+						                                std::move(owner.error()))
+						    .task;
+					target.retention = std::move(owner->state);
+					target.admitted_owner = std::move(owner->owner);
+				}
+				if (target.admitted) {
+					retain_admitted_target(target);
+					return hpx::make_ready_future(
+							graph::NodeResult<Value, Failure>{std::move(target)});
+				}
+				return graph::submit_leaf_with_completion_metrics(
+						context, root, graph::SemanticNode::norm_batch,
+						graph::transient_resource_metrics(0),
+						[](auto const& result) noexcept -> graph::GraphEventMetrics {
+							if (!result)
+								return {};
+							return {
+									.logical_work = PipelineAdmittedTargetFactory::admission_work(
+											*result->admitted),
+									.has_logical_work = true};
+						},
+						[target =
+						     std::move(target)]() mutable -> std::expected<Value, Failure> {
+							auto admitted = admit_normalized_target<Route>(target);
+							if (!admitted)
+								return std::unexpected(std::move(admitted.error()));
+							target.admitted.emplace(std::move(*admitted));
+							retain_admitted_target(target);
+							return std::move(target);
+						});
+			});
+	return {root, std::move(admitted)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real,
+          PipelineRoute Route>
+[[nodiscard]] auto submit_prepared_admission(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                       PipelineStageFailure<Real>> prepared)
+		-> PipelineNodeTask<Real, AdmittedSynthesisTarget<Real>> {
+	auto admitted = submit_target_admission<Executor, Observer, Real, Route>(
+			context, std::move(prepared));
+	auto const root =
+			graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
+	auto projected = graph::dataflow_leaf(
+			context, root, graph::SemanticNode::report_seal, 0, std::move(admitted),
+			[](PreparedPipelineTarget<Real>&& target)
+					-> std::expected<AdmittedSynthesisTarget<Real>,
+					                 PipelineStageFailure<Real>> {
+				return std::move(*target.admitted);
+			});
+	return {root, std::move(projected)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real,
+          PipelineRoute Route>
+[[nodiscard]] auto submit_prepared_tail(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                       PipelineStageFailure<Real>> prepared,
+		graph::NodeId completion_attachment) -> PipelineNodeTask<Real> {
+	auto admitted = submit_target_admission<Executor, Observer, Real, Route>(
+			context, std::move(prepared));
 	auto completion = graph::dataflow_subgraph(
 			context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
-			graph::SemanticNode::weiss_certify,
-			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
-			                       PipelineStageFailure<Real>>{normalization_node,
-			                                                   std::move(normalized)},
+			graph::SemanticNode::weiss_certify, std::move(admitted),
 			[context, completion_attachment](PreparedPipelineTarget<Real>&& target) {
 				return submit_completion_graph(context, std::move(target),
 				                               completion_attachment)
@@ -1314,6 +1558,7 @@ template <graph::GraphExecutor Executor,
 template <PipelineReal Real, typename Callable>
 struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 	using Request = FunctionPhaseRequest<Real, Callable>;
+	using value_type = PipelineReport<Real>;
 
 	[[nodiscard]] static auto instance(Request const& request) noexcept
 			-> std::size_t {
@@ -1477,9 +1722,12 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 	}
 };
 
-template <typename Request, PipelineRoute Route>
+template <typename Request, PipelineRoute Route, bool AdmissionOnly = false>
 struct PolynomialPipelineBuilder {
 	using Real = typename Request::real_type;
+	using value_type = std::conditional_t<AdmissionOnly,
+	                                      AdmittedSynthesisTarget<Real>,
+	                                      PipelineReport<Real>>;
 
 	[[nodiscard]] static auto instance(Request const& request) noexcept
 			-> std::size_t {
@@ -1491,13 +1739,17 @@ struct PolynomialPipelineBuilder {
 			graph::GraphContext<Executor, Observer> const& context,
 			Request request,
 			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
-			-> PipelineNodeTask<Real> {
-		auto completion_attachment =
-				completion_attachment_node<Real>(request.options().completion);
-		if (!completion_attachment) {
-			return body_failure_task<PipelineReport<Real>>(
-					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
-					std::move(completion_attachment.error()));
+			-> PipelineNodeTask<Real, value_type> {
+		auto completion_attachment = std::optional<graph::NodeId>{};
+		if constexpr (!AdmissionOnly) {
+			auto planned =
+					completion_attachment_node<Real>(request.options().completion);
+			if (!planned) {
+				return body_failure_task<value_type>(
+						graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+						std::move(planned.error()));
+			}
+			completion_attachment = *planned;
 		}
 		auto const validation_node =
 				graph::NodeId{.stage = graph::StageId::validation, .index = 0};
@@ -1529,14 +1781,17 @@ struct PolynomialPipelineBuilder {
 							.policy = owned.options().retention, .publication = publication};
 					auto reserved =
 							reserve_pipeline_artifact<PipelineSourceEvidence<Real>>(
-									std::move(retention), owned.options().retention.source,
+									std::move(retention),
+									owned.options().retention.source ||
+											owned.options().retention.admitted_target,
 									bytes);
 					if (!reserved) {
 						return std::unexpected(std::move(reserved.error()));
 					}
 					auto source = reserved->commit(PipelineSourceEvidence<Real>{
 							snapshot_polynomial(owned.polynomial())});
-					if (owned.options().retention.source) {
+					if (owned.options().retention.source ||
+					    owned.options().retention.admitted_target) {
 						reserved->state.evidence->source = source;
 					}
 					return PolynomialMaterializationState<Request>{
@@ -1558,9 +1813,48 @@ struct PolynomialPipelineBuilder {
 							state.request.polynomial(), std::move(state.source),
 							state.request.options(), std::move(state.retention), exact_scope);
 				});
+		if constexpr (AdmissionOnly) {
+			return submit_prepared_admission<Executor, Observer, Real, Route>(
+					context, {preparation_node, std::move(preparation)});
+		} else {
+			return submit_prepared_tail<Executor, Observer, Real, Route>(
+					context, {preparation_node, std::move(preparation)},
+					*completion_attachment);
+		}
+	}
+};
+
+template <PipelineReal Real, PipelineRoute Route>
+struct PipelineBuilder<AdmittedSynthesisRequest<Real, Route>> final {
+	using Request = AdmittedSynthesisRequest<Real, Route>;
+	using value_type = PipelineReport<Real>;
+	[[nodiscard]] static auto instance(Request const& request) noexcept
+			-> std::size_t {
+		return static_cast<std::size_t>(request.target().polynomial().size());
+	}
+	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
+	[[nodiscard]] static auto submit(
+			graph::GraphContext<Executor, Observer> const& context,
+			Request request,
+			std::shared_ptr<PipelineEvidenceState<Real>> publication = {})
+			-> PipelineNodeTask<Real> {
+		auto attachment =
+				completion_attachment_node<Real>(request.options().completion);
+		if (!attachment) {
+			return body_failure_task<value_type>(
+					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+					std::move(attachment.error()));
+		}
+		auto const node =
+				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
+		auto prepared = graph::submit_leaf(
+				context, node, graph::SemanticNode::target_prepare, 0,
+				[request = std::move(request), publication = std::move(publication)]() {
+					return PipelineAdmittedTargetFactory::prepare(
+							request.target(), request.options(), publication);
+				});
 		return submit_prepared_tail<Executor, Observer, Real, Route>(
-				context, {preparation_node, std::move(preparation)},
-				*completion_attachment);
+				context, {node, std::move(prepared)}, *attachment);
 	}
 };
 
@@ -1573,6 +1867,32 @@ template <typename Polynomial>
 struct PipelineBuilder<PolynomialControlRequest<Polynomial>> final
     : PolynomialPipelineBuilder<PolynomialControlRequest<Polynomial>,
                                 PipelineRoute::controls> {};
+
+template <typename Request>
+struct AdmissionRequest final {
+	using real_type = typename Request::real_type;
+	using polynomial_type = typename Request::polynomial_type;
+	static constexpr auto route = Request::route;
+	Request request;
+	[[nodiscard]] auto polynomial() const noexcept -> polynomial_type const& {
+		return request.polynomial();
+	}
+	[[nodiscard]] auto options() const noexcept
+			-> PipelineOptions<real_type> const& {
+		return request.options();
+	}
+};
+
+template <typename Request>
+struct PipelineBuilder<AdmissionRequest<Request>> final
+    : PolynomialPipelineBuilder<AdmissionRequest<Request>,
+                                Request::route,
+                                true> {};
+
+template <typename Request>
+using PipelineOperationResult =
+		std::expected<typename PipelineBuilder<Request>::value_type,
+		              PipelineFailure<typename Request::real_type>>;
 
 /**
  * Submit an ordinary QSP pipeline into an existing graph context.
@@ -1587,14 +1907,16 @@ template <graph::GraphExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto submit_qsp_on_context(
 		graph::GraphContext<Executor, Observer> const& context,
-		Request request)
-		-> hpx::future<PipelineResult<typename Request::real_type>> {
+		Request request) -> hpx::future<PipelineOperationResult<Request>> {
 	using Real = typename Request::real_type;
-	using Result = PipelineResult<Real>;
+	using Result = PipelineOperationResult<Request>;
 	try {
 		auto const validation =
 				graph::NodeId{.stage = graph::StageId::validation, .index = 0};
-		auto seal = make_pipeline_root_seal<Real>(context, validation);
+		auto seal =
+				make_pipeline_root_seal<Real,
+				                        typename PipelineBuilder<Request>::value_type>(
+						context, validation);
 		auto failure_root = validation;
 		try {
 			auto root = PipelineBuilder<Request>::submit(context, std::move(request),
@@ -1627,9 +1949,9 @@ template <graph::GraphExecutor Executor,
                                        std::size_t requested_workers,
                                        std::size_t effective_workers,
                                        Observer observer)
-		-> hpx::future<PipelineResult<typename Request::real_type>> {
+		-> hpx::future<PipelineOperationResult<Request>> {
 	using Real = typename Request::real_type;
-	using Result = PipelineResult<Real>;
+	using Result = PipelineOperationResult<Request>;
 	try {
 		root.instance = PipelineBuilder<Request>::instance(request);
 		root.route = static_cast<std::uint64_t>(Request::route);
@@ -1667,6 +1989,28 @@ template <graph::GraphExecutor Executor,
 /** @endcond */
 
 namespace qsp_tools::solvers {
+
+/** Prepare and admit a polynomial without completion or response analysis. */
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
+	requires requires(Request const& request) {
+		typename Request::polynomial_type;
+		request.polynomial();
+	}
+[[nodiscard]] auto admit_qsp(Executor executor, Request request)
+		-> std::expected<AdmittedSynthesisTarget<typename Request::real_type>,
+		                 PipelineFailure<typename Request::real_type>> {
+	auto const workers = detail::nlft_graph::executor_worker_count(executor);
+	return detail::submit_qsp_observed(
+						 std::move(executor),
+						 detail::AdmissionRequest<Request>{std::move(request)},
+						 detail::graph::RootDescriptor{
+								 .domain = std::uint64_t{0x51535041444d4954ULL},
+								 .attempt = 0,
+								 .route = static_cast<std::uint64_t>(Request::route)},
+						 workers, workers, detail::graph::NoopObserver{})
+	    .get();
+}
 
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>

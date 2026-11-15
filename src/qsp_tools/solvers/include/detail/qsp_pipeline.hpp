@@ -40,6 +40,7 @@ namespace detail {
 namespace graph = qsp_tools::detail::graph_execution;
 struct PipelineReportFactory;
 struct PipelineRequestFactory;
+struct PipelineAdmittedTargetFactory;
 struct PipelineFailureAccess;
 template <typename Request>
 struct PipelineBuilder;
@@ -160,7 +161,11 @@ using PipelineFailureCause = std::variant<PipelineRequestFailure,
                                           QSPPhaseError,
                                           PipelineInfrastructureFailure>;
 
-/** Independent preprocessing resource policy. */
+/**
+ * Independent preprocessing resource policy. Reusing an admitted target charges
+ * its dense execution copy: N coefficients, their complex payload bytes and N
+ * copy operations. Failure-retention owners have a separate byte policy.
+ */
 struct PipelinePreparationOptions final {
 	std::size_t max_coefficients{std::size_t{1} << 20U};
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
@@ -185,6 +190,10 @@ struct PipelineLoweringOptions final {
 struct PipelineRetentionOptions final {
 	bool source{false};
 	bool normalized_target{false};
+	/** Retain the completed unit-disc bound and its exact normalized target. */
+	bool norm_bound{false};
+	/** Retain reusable admission together with its source, target and bound. */
+	bool admitted_target{false};
 	bool completion{false};
 	/** Cumulative admitted payload/owner bytes, excluding allocator metadata. */
 	std::size_t max_bytes{std::size_t{1} << 30U};
@@ -198,6 +207,9 @@ struct PipelineOptions final {
 	// Intermediate certified Weiss stopping budget for the committed catalog;
 	// final reflection/phase response is independently certified below.
 	Real completion_tolerance{static_cast<Real>(2e-12)};
+	/** Positive required gap on the actual stored target, independent of residual
+	 * stopping. */
+	Real required_contractivity_margin{static_cast<Real>(2e-12)};
 	// These are fixed direct-certificate acceptance budgets, separate from the
 	// approximation and completion tolerances. Reports retain the actual
 	// outward bounds, and the exported phase bound enters the application total.
@@ -240,6 +252,83 @@ struct FunctionSourceEvidence final {
 template <PipelineReal Real>
 using PipelineSourceEvidence =
 		std::variant<FunctionSourceEvidence<Real>, PolynomialSourceSnapshot<Real>>;
+
+/**
+ * Immutable prepared analytic polynomial and its established unit-disc gap.
+ * The route records the phase lift or analytic control interpretation. Copies
+ * and moves share the exact source, prepared coefficients and bound evidence.
+ */
+template <PipelineReal Real>
+class AdmittedSynthesisTarget final {
+ public:
+	using real_type = Real;
+	using polynomial_type = qsp_tools::polynomial::Laurent<std::complex<Real>>;
+
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget const&) noexcept = default;
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget&& other) noexcept
+			: AdmittedSynthesisTarget{other} {}
+	auto operator=(AdmittedSynthesisTarget const&)
+			-> AdmittedSynthesisTarget& = delete;
+	auto operator=(AdmittedSynthesisTarget&&)
+			-> AdmittedSynthesisTarget& = delete;
+
+	[[nodiscard]] auto route() const noexcept -> PipelineRoute { return route_; }
+	[[nodiscard]] auto polynomial() const noexcept -> polynomial_type const& {
+		return *target_;
+	}
+	[[nodiscard]] auto source() const noexcept
+			-> PipelineSourceEvidence<Real> const& {
+		return *source_;
+	}
+	[[nodiscard]] auto norm_enclosure() const noexcept
+			-> qsp_tools::polynomial::SupNormEnclosure<Real> const& {
+		return enclosure_;
+	}
+	/** Outward lower bound on one minus the closed-unit-disc supremum. */
+	[[nodiscard]] auto gap_lower_bound() const noexcept -> Real { return gap_; }
+	[[nodiscard]] auto covers_margin(Real margin) const noexcept -> bool {
+		return std::isfinite(margin) && margin > Real{} && margin <= gap_;
+	}
+	[[nodiscard]] auto original_support_shift() const noexcept -> int {
+		return original_support_shift_;
+	}
+	[[nodiscard]] auto projection_upper_bound() const noexcept -> Real {
+		return projection_upper_bound_;
+	}
+
+ private:
+	friend struct detail::PipelineAdmittedTargetFactory;
+	friend struct detail::PipelineRequestFactory;
+	AdmittedSynthesisTarget(
+			PipelineRoute route,
+			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
+			std::shared_ptr<polynomial_type const> target,
+			qsp_tools::polynomial::SupNormEnclosure<Real> enclosure,
+			Real gap,
+			std::size_t admission_work,
+			Real projection,
+			int shift,
+			bool outward_total_available)
+			: route_{route},
+				source_{std::move(source)},
+				target_{std::move(target)},
+				enclosure_{std::move(enclosure)},
+				gap_{gap},
+				admission_work_{admission_work},
+				projection_upper_bound_{projection},
+				original_support_shift_{shift},
+				outward_total_available_{outward_total_available} {}
+
+	PipelineRoute route_;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source_;
+	std::shared_ptr<polynomial_type const> target_;
+	qsp_tools::polynomial::SupNormEnclosure<Real> enclosure_;
+	Real gap_;
+	std::size_t admission_work_;
+	Real projection_upper_bound_;
+	int original_support_shift_;
+	bool outward_total_available_;
+};
 
 /** Public summary of the admitted gamma-only NLFT plan and workspace. */
 enum class PipelineNlftOperation : std::uint8_t { gamma };
@@ -391,6 +480,11 @@ struct PipelinePartialEvidence final {
 	std::optional<int> original_support_shift;
 	std::optional<Real> projection_upper_bound;
 	std::optional<Real> admitted_gap_lower_bound;
+	/** Completed bound for normalized_target on its stated disc, without an
+	 * admission claim when the required gap was not established. */
+	std::shared_ptr<polynomial::SupNormEnclosure<Real> const> norm_bound;
+	/** Present only after the requested margin was established. */
+	std::shared_ptr<AdmittedSynthesisTarget<Real> const> admitted_target;
 	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const> completion;
 	std::optional<PipelineNlftEvidence> nlft;
 	std::shared_ptr<std::vector<std::complex<Real>> const>
@@ -482,6 +576,7 @@ template <PipelineReal Real>
 [[nodiscard]] auto valid_common_options(PipelineOptions<Real> const& options)
 		-> bool {
 	return valid_tolerance(options.completion_tolerance) &&
+	       valid_tolerance(options.required_contractivity_margin) &&
 	       valid_tolerance(options.gamma_reconstruction_tolerance) &&
 	       valid_tolerance(options.gamma_response_tolerance) &&
 	       options.preparation.max_coefficients != 0 &&
@@ -679,10 +774,46 @@ class PolynomialControlRequest final {
 	PipelineOptions<real_type> options_;
 };
 
+/** A statically routed synthesis request sharing an already admitted target. */
+template <PipelineReal Real, PipelineRoute Route>
+class AdmittedSynthesisRequest final {
+ public:
+	using real_type = Real;
+	static constexpr auto route = Route;
+	[[nodiscard]] auto target() const noexcept
+			-> AdmittedSynthesisTarget<Real> const& {
+		return target_;
+	}
+	[[nodiscard]] auto options() const noexcept -> PipelineOptions<Real> const& {
+		return options_;
+	}
+
+ private:
+	friend struct detail::PipelineRequestFactory;
+	AdmittedSynthesisRequest(AdmittedSynthesisTarget<Real> target,
+	                         PipelineOptions<Real> options)
+			: target_{std::move(target)}, options_{std::move(options)} {}
+	AdmittedSynthesisTarget<Real> target_;
+	PipelineOptions<Real> options_;
+};
+
 /** @cond INTERNAL */
 namespace detail {
 
 struct PipelineRequestFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto has_certified_total_scope(
+			AdmittedSynthesisTarget<Real> const& target) noexcept -> bool {
+		return target.outward_total_available_;
+	}
+
+	template <PipelineReal Real, PipelineRoute Route>
+	[[nodiscard]] static auto admitted(AdmittedSynthesisTarget<Real> target,
+	                                   PipelineOptions<Real> options)
+			-> AdmittedSynthesisRequest<Real, Route> {
+		return {std::move(target), std::move(options)};
+	}
+
 	template <PipelineReal Real, typename Callable>
 	[[nodiscard]] static auto function(Callable callable,
 	                                   int degree,
@@ -730,7 +861,8 @@ template <PipelineReal Real, typename Function>
 		return std::unexpected(
 				detail::request_failure<Real>(PipelineRequestFailure::invalid_degree));
 	}
-	if (!detail::valid_phase_options(options)) {
+	if (!detail::valid_phase_options(options) || options.retention.norm_bound ||
+	    options.retention.admitted_target) {
 		return std::unexpected(detail::request_failure<Real>(
 				PipelineRequestFailure::invalid_stage_policy,
 				PipelineFailureCode::invalid_configuration));
@@ -838,6 +970,77 @@ template <typename Polynomial>
 				PipelineRequestFailure::allocation_failure,
 				PipelineFailureCode::resource_limit));
 	}
+}
+
+/** @cond INTERNAL */
+namespace detail {
+template <PipelineRoute Route, PipelineReal Real>
+[[nodiscard]] auto make_admitted_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options)
+		-> std::expected<AdmittedSynthesisRequest<Real, Route>,
+		                 PipelineFailure<Real>> {
+	auto const valid = Route == PipelineRoute::phases
+	                       ? valid_phase_options(options)
+	                       : valid_common_options(options) &&
+	                             !options.max_outward_response_error;
+	if (!valid || target.route() != Route) {
+		return std::unexpected(
+				request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
+				                      PipelineFailureCode::invalid_configuration));
+	}
+	if constexpr (Route == PipelineRoute::phases) {
+		if (options.max_outward_response_error &&
+		    !PipelineRequestFactory::has_certified_total_scope(target)) {
+			return std::unexpected(
+					request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
+					                      PipelineFailureCode::invalid_configuration));
+		}
+		if (target.projection_upper_bound() > options.projection_tolerance) {
+			return std::unexpected(PipelineFailure<Real>{
+					{.stage = PipelineStage::preparation, .index = 0},
+					PipelineFailureCode::invalid_polynomial,
+					PipelineToleranceFailure<Real>{
+							.kind = PipelineToleranceKind::projection,
+							.upper_bound = target.projection_upper_bound(),
+							.tolerance = options.projection_tolerance,
+							.direct_report = std::nullopt}});
+		}
+	}
+	if (!target.covers_margin(options.required_contractivity_margin)) {
+		return std::unexpected(
+				PipelineFailure<Real>{{.stage = PipelineStage::norm, .index = 0},
+				                      PipelineFailureCode::convergence_failure,
+				                      weiss::Error::InsufficientContractivityMargin});
+	}
+	return PipelineRequestFactory::admitted<Real, Route>(target,
+	                                                     std::move(options));
+}
+}  // namespace detail
+/** @endcond */
+
+/** Reuse a phase target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_phase_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::phases>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::phases>(
+			target, std::move(options));
+}
+
+/** Reuse a control target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_control_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::controls>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::controls>(
+			target, std::move(options));
 }
 
 template <typename Request>

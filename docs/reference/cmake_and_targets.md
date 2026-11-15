@@ -49,6 +49,10 @@ with limited memory, also build serially and set `TMPDIR` to a directory on
 disk so compiler assembly intermediates do not consume a RAM-backed temporary
 filesystem.
 
+GNU builds also apply these settings privately to `unit_tests_weiss_tasks`,
+whose translation unit instantiates the certified task graph. This test-specific
+setting is independent of the driver option and does not change consumer flags.
+
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
 with migration guidance; use `CMAKE_PREFIX_PATH`, package-specific roots, or
