@@ -215,7 +215,9 @@ struct PipelineRetentionOptions final {
 struct PipelineAnalysisOptions final {
 	bool phase_certificate{false};
 	bool reflection_certificate{false};
+	bool fast_diagnostic{false};
 	direct_certificate::Options direct_certificate{};
+	nlft::Options forward_nlft{};
 	/** Retained exact target association and analysis values, excluding allocator
 	 * metadata. */
 	std::size_t max_owned_bytes{std::size_t{1} << 30U};
@@ -589,9 +591,14 @@ class PhaseResponseCertificate final {
 
 /** Reflection-response bound whose mathematical scope ends before lowering.
  * Exact target, completed factor, and reflection coefficients remain owned;
- * numerical() associates this analysis with its originating control result. */
-template <PipelineReal Real>
+ * numerical() associates this analysis with its originating numerical result.
+ */
+template <PipelineReal Real, PipelineRoute Route = PipelineRoute::controls>
 class ReflectionResponseCertificate final {
+	using Numerical = std::conditional_t<Route == PipelineRoute::phases,
+	                                     NumericalPhaseResult<Real>,
+	                                     NumericalControlResult<Real>>;
+
  public:
 	[[nodiscard]] auto report() const noexcept
 			-> direct_certificate::Report<Real> const& {
@@ -610,7 +617,7 @@ class ReflectionResponseCertificate final {
 		return *completion_;
 	}
 	[[nodiscard]] auto numerical() const noexcept
-			-> std::shared_ptr<NumericalControlResult<Real> const> const& {
+			-> std::shared_ptr<Numerical const> const& {
 		return numerical_;
 	}
 
@@ -622,7 +629,7 @@ class ReflectionResponseCertificate final {
 			std::shared_ptr<std::vector<std::complex<Real>> const> reflection,
 			std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
 					completion,
-			std::shared_ptr<NumericalControlResult<Real> const> numerical)
+			std::shared_ptr<Numerical const> numerical)
 			: report_{std::move(report)},
 				target_{std::move(target)},
 				reflection_{std::move(reflection)},
@@ -633,13 +640,14 @@ class ReflectionResponseCertificate final {
 	std::shared_ptr<std::vector<std::complex<Real>> const> reflection_;
 	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
 			completion_;
-	std::shared_ptr<NumericalControlResult<Real> const> numerical_;
+	std::shared_ptr<Numerical const> numerical_;
 };
 
 template <PipelineReal Real>
 struct ControlAnalysis final {
 	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
 			reflection_certificate;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
 	/** Recoverable execution failure, even when a certificate completed. */
 	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
 };
@@ -647,6 +655,10 @@ struct ControlAnalysis final {
 template <PipelineReal Real>
 struct PhaseAnalysis final {
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
+	                Real>
+			reflection_certificate;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
 	/** Recoverable execution failure, even when a certificate completed. */
 	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
 };
@@ -692,12 +704,15 @@ struct PipelinePartialEvidence final {
 	std::shared_ptr<std::vector<std::complex<Real>> const>
 			reflection_coefficients;
 	std::optional<direct_certificate::Report<Real>> direct_certificate;
-	FastReconstructionDiagnostic<Real> fast_diagnostic;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
 	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
 	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
 			reflection_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
+	                Real>
+			phase_reflection_certificate;
 	std::optional<PipelineAnalysisFailure<Real>> analysis_execution_failure;
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
 	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
