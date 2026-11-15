@@ -43,6 +43,11 @@ target_sources(
 			function_analysis_ownership_tests.cpp
 			optional_control_analysis_tests.cpp
 			optional_analysis_submission_tests.cpp
+			analysis_planner_phase_tests.cpp
+			analysis_planner_phase_runtime_tests.cpp
+			analysis_planner_control_tests.cpp
+			analysis_planner_control_runtime_tests.cpp
+			analysis_planner_test_support.hpp
 			reuse_phase_margin_tests.cpp
 			reuse_phase_margin_runtime_tests.cpp
 			reuse_control_margin_tests.cpp
