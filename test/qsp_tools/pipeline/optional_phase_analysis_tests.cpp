@@ -43,4 +43,36 @@ TEST_CASE("Optional phase certificate work cap preserves numerical output",
 	CHECK(accepted.error().result.numerical == numerical);
 	CHECK(accepted.error().result.numerical->phases.values().size() == 2);
 }
+
+TEST_CASE("Phase acceptance requires the certificate's exact numerical output",
+          "[unit][qsp][pipeline][optional-analysis][acceptance-association]") {
+	auto synthesize = [](Real coefficient) {
+		auto options = Options{};
+		options.analysis.phase_certificate = true;
+		auto request = make_polynomial_phase_request(
+				Polynomial{{Scalar{coefficient, 0.0}}, 0}, options);
+		REQUIRE(request);
+		auto result =
+				run_qsp(qsp_tools::execution::SequencedExecutor{}, std::move(*request));
+		REQUIRE(result);
+		REQUIRE(result->analysis.phase_certificate);
+		REQUIRE(result->analysis.phase_certificate->has_value());
+		return std::move(*result);
+	};
+	auto first = synthesize(0.25);
+	auto second = synthesize(0.125);
+	auto const first_output = first.numerical;
+	REQUIRE(first_output != second.numerical);
+	first.analysis.phase_certificate.emplace(*second.analysis.phase_certificate);
+	auto unrelated = require_certified(std::move(first));
+	REQUIRE_FALSE(unrelated);
+	CHECK(unrelated.error().result.numerical == first_output);
+	CHECK(unrelated.error()
+	          .result.analysis.phase_certificate->value()
+	          .numerical() == second.numerical);
+	second.numerical.reset();
+	auto absent = require_certified(std::move(second));
+	REQUIRE_FALSE(absent);
+	CHECK_FALSE(absent.error().result.numerical);
+}
 }  // namespace
