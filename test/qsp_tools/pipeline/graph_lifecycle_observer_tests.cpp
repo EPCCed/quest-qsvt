@@ -123,7 +123,7 @@ TEST_CASE(
 	REQUIRE(control.has_value());
 	auto phase_result = run_qsp(executor, std::move(*phase));
 	auto control_result = run_qsp(executor, std::move(*control));
-	auto check = [](Result const& result, Scalar first, Scalar second,
+	auto check = [](auto const& result, Scalar first, Scalar second,
 	                bool classic) {
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error().location() ==
