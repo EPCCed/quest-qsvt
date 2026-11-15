@@ -14,6 +14,16 @@ TEST_CASE("Optional phase certificate work cap preserves numerical output",
 	options.retention.max_bytes = 0;
 	options.analysis.phase_certificate = true;
 	options.analysis.direct_certificate.max_work = 1;
+	auto expected_failure = direct_certificate::Failure::WorkLimit;
+	SECTION("A finite insufficient work budget") {}
+	SECTION("Zero optional work still permits numerical synthesis") {
+		options.analysis.direct_certificate.max_work = 0;
+	}
+	SECTION("Zero optional workspace still permits numerical synthesis") {
+		options.analysis.direct_certificate = {};
+		options.analysis.direct_certificate.max_workspace_bytes = 0;
+		expected_failure = direct_certificate::Failure::WorkspaceLimit;
+	}
 	auto request = make_polynomial_phase_request(
 			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
 	REQUIRE(request);
@@ -33,7 +43,7 @@ TEST_CASE("Optional phase certificate work cap preserves numerical output",
 	REQUIRE(std::holds_alternative<direct_certificate::Failure>(
 			analysis_failure.cause));
 	CHECK(std::get<direct_certificate::Failure>(analysis_failure.cause) ==
-	      direct_certificate::Failure::WorkLimit);
+	      expected_failure);
 	auto const numerical = result->numerical;
 	auto accepted = require_certified(
 			std::move(*result), PhaseRequirements<Real>{.max_response_error = 1e-8});
