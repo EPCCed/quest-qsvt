@@ -20,7 +20,6 @@ auto check_root_failure_preserves_measured_telemetry(Executor executor)
 	using Report = PipelineSynthesisValue<Real, Route>;
 	using Failure = detail::PipelineStageFailure<Real>;
 	auto options = Options{};
-	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	auto polynomial = Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0};

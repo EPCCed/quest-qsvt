@@ -15,6 +15,9 @@ target_sources(
 			admitted_retention_tests.cpp
 			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
+			graph_phase_work_tests.cpp
+			graph_control_work_tests.cpp
+			graph_observer_test_support.hpp
 			late_inverse_evidence_tests.cpp
 			inverse_failure_lifecycle_tests.cpp
 			inverse_submission_tests.cpp

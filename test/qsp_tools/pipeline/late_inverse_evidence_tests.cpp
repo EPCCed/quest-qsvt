@@ -19,7 +19,6 @@ auto submit_plan_rejection(
 		std::shared_ptr<detail::PipelineEvidenceState<Real>> publication)
 		-> detail::PipelineNodeTask<Real> {
 	auto options = Options{};
-	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	options.nlft.max_resident_bytes = 1;
@@ -43,7 +42,6 @@ auto submit_plan_rejection(
 auto completed_input(int degree, bool controls)
 		-> std::shared_ptr<detail::ReflectionInput<Real>> {
 	auto options = Options{};
-	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	options.nlft.max_resident_bytes = 1;

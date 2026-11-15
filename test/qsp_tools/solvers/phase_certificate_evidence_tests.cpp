@@ -50,9 +50,6 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	auto options = PipelineOptions<double>{};
 	options.projection_tolerance = 1e-9;
 	options.completion_tolerance = 1e-9;
-	options.gamma_reconstruction_tolerance = 1e-9;
-	options.gamma_response_tolerance = 1e-9;
-	options.phase_response_tolerance = 1e-9;
 	options.analysis.phase_certificate = true;
 	options.completion.max_iterations = 10;
 	auto request = make_polynomial_phase_request(
@@ -70,7 +67,7 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	REQUIRE(outcome != nullptr);
 	CHECK(outcome->facts.projection_upper_bound <= options.projection_tolerance);
 	auto const certificate_bound = certificate.report().response_upper_bound();
-	CHECK(certificate_bound <= options.phase_response_tolerance);
+	CHECK(certificate_bound <= 1e-9);
 	std::vector<Scalar> exported_gamma;
 	exported_gamma.reserve(outcome->phases.values().size());
 	for (auto const phase : outcome->phases.values()) {
@@ -104,8 +101,6 @@ TEST_CASE("Positive-offset synthesis retains the normalized target evidence",
 	polynomial::Laurent<Scalar> const target{std::move(values), 2};
 	auto options = PipelineOptions<double>{};
 	options.completion_tolerance = 1e-9;
-	options.gamma_reconstruction_tolerance = 1e-9;
-	options.gamma_response_tolerance = 1e-9;
 	options.analysis.reflection_certificate = true;
 	options.retention.source = true;
 	auto request = make_polynomial_control_request(
@@ -133,10 +128,8 @@ TEST_CASE("Positive-offset synthesis retains the normalized target evidence",
 	CHECK(outcome->controls.gates.size() ==
 	      certificate.reflection_coefficients().size());
 	REQUIRE(certificate.report().reconstruction_upper_bound());
-	CHECK(*certificate.report().reconstruction_upper_bound() <=
-	      options.gamma_reconstruction_tolerance);
-	CHECK(certificate.report().response_upper_bound() <=
-	      options.gamma_response_tolerance);
+	CHECK(*certificate.report().reconstruction_upper_bound() <= 1e-9);
+	CHECK(certificate.report().response_upper_bound() <= 1e-9);
 	CHECK(certificate.completion().residual().upper_bound() <=
 	      options.completion_tolerance);
 	auto const* source = std::get_if<PolynomialSourceSnapshot<double>>(
