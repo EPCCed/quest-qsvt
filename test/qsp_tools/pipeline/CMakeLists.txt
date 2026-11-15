@@ -31,6 +31,7 @@ target_sources(
 			numerical_root_publication_tests.cpp
 			optional_phase_analysis_tests.cpp
 			optional_diagnostic_tests.cpp
+			output_ownership_control_tests.cpp
 			optional_control_analysis_tests.cpp
 			optional_analysis_submission_tests.cpp
 			reuse_phase_margin_tests.cpp
