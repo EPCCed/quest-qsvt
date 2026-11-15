@@ -26,7 +26,8 @@ struct PlannedConstant final {
 			-> bool {
 		return request.degree() == 0;
 	}
-	static auto resource_plan(approximation::FixedDegreeRequest<double> const&)
+	static auto resource_plan(approximation::FixedDegreeRequest<double> const&,
+	                          int)
 			-> std::expected<Plan, approximation::Failure> {
 		return Plan{7, sizeof(approximation::NumericalConstruction<double>) +
 		                   sizeof(double)};
