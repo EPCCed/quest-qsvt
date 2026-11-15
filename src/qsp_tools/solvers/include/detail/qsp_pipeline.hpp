@@ -523,11 +523,17 @@ struct NumericalControlResult final {
 
 /** Failure of selected additional analysis, independent of numerical success.
  */
+using PipelineAnalysisFailureCause =
+		std::variant<direct_certificate::Failure,
+		             nlft::Error,
+		             FastDiagnosticFailure,
+		             PipelineInfrastructureFailure>;
+
 template <PipelineReal Real>
 struct PipelineAnalysisFailure final {
 	PipelineFailureLocation location;
 	PipelineFailureCode code;
-	PipelineFailureCause<Real> cause;
+	PipelineAnalysisFailureCause cause;
 };
 
 /** Unrequested, completed, or attempted-but-unavailable additional analysis. */
@@ -570,6 +576,8 @@ class PhaseResponseCertificate final {
 template <PipelineReal Real>
 struct PhaseAnalysis final {
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	/** Recoverable execution failure, even when a certificate completed. */
+	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
 };
 
 /** Classic synthesis with immutable completed numerical ownership. */
@@ -616,6 +624,7 @@ struct PipelinePartialEvidence final {
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
 	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	std::optional<PipelineAnalysisFailure<Real>> analysis_execution_failure;
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
 	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
 };

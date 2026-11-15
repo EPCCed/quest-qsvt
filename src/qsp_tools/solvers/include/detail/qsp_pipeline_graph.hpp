@@ -150,6 +150,33 @@ template <PipelineReal Real>
 }
 
 template <PipelineReal Real>
+[[nodiscard]] auto analysis_failure(
+		PipelineFailure<Real> const& failure) noexcept
+		-> PipelineAnalysisFailure<Real> {
+	auto cause = std::visit(
+			[](auto const& value) -> PipelineAnalysisFailureCause {
+				if constexpr (std::constructible_from<PipelineAnalysisFailureCause,
+				                                      decltype(value)>)
+					return value;
+				else
+					return PipelineInfrastructureFailure{
+							.kind = PipelineInfrastructureFailureKind::unexpected_exception};
+			},
+			failure.cause());
+	return {failure.location(), failure.code(), std::move(cause)};
+}
+
+template <PipelineReal Real>
+auto retain_analysis_execution_failure(
+		std::optional<PipelineAnalysisFailure<Real>>& destination,
+		PipelineAnalysisFailure<Real> const& failure) noexcept -> void {
+	static_assert(
+			std::is_nothrow_copy_constructible_v<PipelineAnalysisFailure<Real>>);
+	if (!destination || failure.location < destination->location)
+		destination.emplace(failure);
+}
+
+template <PipelineReal Real>
 struct PipelinePublication {
 	std::shared_ptr<PipelineEvidenceState<Real>> evidence;
 
@@ -176,6 +203,26 @@ struct PipelinePublication {
 			const noexcept -> void {
 		if (!result) {
 			PipelineFailureAccess::retain_if_absent(result.error(), evidence->latest);
+		} else if constexpr (requires { result->analysis.phase_certificate; }) {
+			if (auto const& retained = evidence->latest; retained) {
+				// Producers have drained. Only this finalizer can now reconcile the
+				// completed slot with a locally recorded recovery-submission failure.
+				if (result->analysis.execution_failure)
+					retain_analysis_execution_failure(
+							retained->analysis_execution_failure,
+							*result->analysis.execution_failure);
+				if (retained->analysis_execution_failure)
+					retain_analysis_execution_failure(
+							result->analysis.execution_failure,
+							*retained->analysis_execution_failure);
+				if (retained->phase_certificate) {
+					static_assert(
+							std::is_nothrow_copy_constructible_v<
+									typename decltype(retained->phase_certificate)::value_type>);
+					result->analysis.phase_certificate.emplace(
+							*retained->phase_certificate);
+				}
+			}
 		}
 	}
 };
@@ -1329,21 +1376,60 @@ struct PipelineNumericalState final {
 template <PipelineReal Real>
 auto record_phase_analysis_failure(
 		PipelineNumericalState<Real, PipelineRoute::phases>& state,
-		PipelineAnalysisFailure<Real> failure) -> void {
+		PipelineAnalysisFailure<Real> failure,
+		bool publish = true) noexcept -> void {
+	if (!publish) {
+		// Submission can fail while the producer is still running. Its slot has
+		// one writer until drainage; retain recovery's cause only in this value.
+		retain_analysis_execution_failure(state.value.analysis.execution_failure,
+		                                  failure);
+		state.value.analysis.phase_certificate.emplace(std::unexpected(failure));
+		return;
+	}
 	auto& evidence = *state.reflection->input->prepared.retention.evidence;
 	// A producer may have committed its completed certificate before a later
 	// infrastructure error. Preserve that established result if it is present.
 	if (!evidence.phase_certificate)
-		evidence.phase_certificate.emplace(std::unexpected(std::move(failure)));
+		evidence.phase_certificate.emplace(std::unexpected(failure));
+	else {
+		retain_analysis_execution_failure(evidence.analysis_execution_failure,
+		                                  failure);
+		retain_analysis_execution_failure(state.value.analysis.execution_failure,
+		                                  failure);
+	}
 	state.value.analysis.phase_certificate.emplace(*evidence.phase_certificate);
 }
 
+struct PipelinePhaseCertificateComputation final {
+	template <PipelineReal Real>
+	[[nodiscard]] auto operator()(
+			std::span<Real const> phases,
+			polynomial::Laurent<std::complex<Real>> const& target,
+			direct_certificate::Options options) const {
+		return direct_certificate::certify_phases<Real>(phases, target, options);
+	}
+};
+
+struct PipelineAnalysisRecoverySubmission final {
+	template <typename Context, typename Function, typename Task>
+	[[nodiscard]] auto operator()(Context const& context,
+	                              Function&& function,
+	                              Task&& task) const {
+		return hpx::dataflow(context.executor(), std::forward<Function>(function),
+		                     std::forward<Task>(task));
+	}
+};
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
-          PipelineReal Real>
+          PipelineReal Real,
+          typename Computation = PipelinePhaseCertificateComputation,
+          typename Recovery = PipelineAnalysisRecoverySubmission>
 [[nodiscard]] auto submit_phase_analysis(
 		graph::GraphContext<Executor, Observer> const& context,
-		PipelineNumericalState<Real, PipelineRoute::phases> state)
+		PipelineNumericalState<Real, PipelineRoute::phases> state,
+		Computation computation = {},
+		Recovery recovery = {})
 		-> PipelineNodeTask<Real,
 		                    PipelineNumericalState<Real, PipelineRoute::phases>> {
 	using State = PipelineNumericalState<Real, PipelineRoute::phases>;
@@ -1353,12 +1439,10 @@ template <graph::GraphExecutor Executor,
 			graph::NodeId{.stage = graph::StageId::lowering, .index = 1};
 	if (!state.reflection->input->prepared.options.analysis.phase_certificate)
 		return {node, hpx::make_ready_future(Result{std::move(state)})};
-	auto record = [node](State& fallback, auto failure) {
+	auto record = [node](State& fallback, auto failure, bool publish = true) {
 		auto mapped = public_failure<Real>(
 				graph::IndexedFailure<Failure>{node, std::move(failure)});
-		record_phase_analysis_failure(
-				fallback, PipelineAnalysisFailure<Real>{mapped.location(),
-				                                        mapped.code(), mapped.cause()});
+		record_phase_analysis_failure(fallback, analysis_failure(mapped), publish);
 	};
 	try {
 		auto task = graph::submit_leaf_with_completion_metrics(
@@ -1375,7 +1459,8 @@ template <graph::GraphExecutor Executor,
 							                    .work(),
 							.has_logical_work = true};
 				},
-				[state]() mutable -> std::expected<State, Failure> {
+				[state, computation = std::move(
+										computation)]() mutable -> std::expected<State, Failure> {
 					auto& input = *state.reflection->input;
 					auto const& options = input.prepared.options.analysis;
 					auto target = PipelineAdmittedTargetFactory::target_handle(
@@ -1398,15 +1483,14 @@ template <graph::GraphExecutor Executor,
 										 .available = options.max_owned_bytes}});
 						return std::move(state);
 					}
-					auto report = direct_certificate::certify_phases<Real>(
-							state.value.numerical->phases.values(), *target,
-							options.direct_certificate);
+					auto report = computation(state.value.numerical->phases.values(),
+					                          *target, options.direct_certificate);
 					if (!report) {
 						auto failure = map_direct_failure<Real>(report.error());
 						record_phase_analysis_failure(
 								state, {.location = {PipelineStage::lowering, 1},
 								        .code = failure.code,
-								        .cause = std::move(failure.cause)});
+								        .cause = report.error()});
 					} else {
 						auto certificate = PipelineCertificateFactory::phase(
 								std::move(*report), std::move(target), state.value.numerical);
@@ -1418,8 +1502,8 @@ template <graph::GraphExecutor Executor,
 					return std::move(state);
 				});
 		auto activity = context.begin_activity();
-		auto recovered = hpx::dataflow(
-				context.executor(),
+		auto recovered = recovery(
+				context,
 				[state, record, activity = std::move(activity)](
 						graph::NodeTask<State, Failure> completed) mutable -> Result {
 					[[maybe_unused]] auto finished = std::move(activity);
@@ -1428,8 +1512,7 @@ template <graph::GraphExecutor Executor,
 						if (result)
 							return std::move(*result);
 						auto mapped = public_failure<Real>(std::move(result.error()));
-						record_phase_analysis_failure(
-								state, {mapped.location(), mapped.code(), mapped.cause()});
+						record_phase_analysis_failure(state, analysis_failure(mapped));
 					} catch (...) {
 						record(state, graph::implementation::classify_current_exception());
 					}
@@ -1438,7 +1521,7 @@ template <graph::GraphExecutor Executor,
 				std::move(task));
 		return {node, std::move(recovered)};
 	} catch (...) {
-		record(state, graph::implementation::classify_current_exception());
+		record(state, graph::implementation::classify_current_exception(), false);
 		return {node, hpx::make_ready_future(Result{std::move(state)})};
 	}
 }
