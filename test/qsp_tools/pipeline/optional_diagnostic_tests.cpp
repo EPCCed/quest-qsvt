@@ -7,11 +7,14 @@ namespace {
 using namespace qsp_pipeline_test;
 using namespace qsp_tools::solvers;
 
-TEST_CASE("An optional diagnostic cap preserves phases and their certificate",
-          "[unit][qsp][pipeline][optional-diagnostic][phase][sequenced]") {
+TEST_CASE(
+		"An optional diagnostic cap preserves phases and both completed "
+		"certificates",
+		"[unit][qsp][pipeline][optional-diagnostic][phase][sequenced]") {
 	auto options = Options{};
 	options.retention.max_bytes = 0;
 	options.analysis.phase_certificate = true;
+	options.analysis.reflection_certificate = true;
 	options.analysis.fast_diagnostic = true;
 	options.analysis.forward_nlft.max_work = 1;
 	auto request = make_polynomial_phase_request(
@@ -26,6 +29,14 @@ TEST_CASE("An optional diagnostic cap preserves phases and their certificate",
 	REQUIRE(result->analysis.phase_certificate->has_value());
 	CHECK(result->analysis.phase_certificate->value().numerical() ==
 	      result->numerical);
+	REQUIRE(result->analysis.reflection_certificate);
+	REQUIRE(result->analysis.reflection_certificate->has_value());
+	CHECK(result->analysis.reflection_certificate->value().numerical() ==
+	      result->numerical);
+	CHECK(result->analysis.reflection_certificate->value()
+	          .target()
+	          .coeffs_dense() ==
+	      result->analysis.phase_certificate->value().target().coeffs_dense());
 	REQUIRE(result->analysis.fast_diagnostic);
 	REQUIRE_FALSE(result->analysis.fast_diagnostic->has_value());
 	auto const& failure = result->analysis.fast_diagnostic->error();
