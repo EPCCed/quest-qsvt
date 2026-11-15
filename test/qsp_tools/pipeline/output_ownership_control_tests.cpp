@@ -1,6 +1,8 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include "test_support.hpp"
 
 namespace {
@@ -53,4 +55,47 @@ TEST_CASE(
 	CHECK_FALSE(retained->numerical_controls);
 	CHECK_FALSE(retained->lowered_controls);
 }
+TEST_CASE(
+		"Output allocation failures report the output capacity and share prior "
+		"evidence",
+		"[unit][qsp][pipeline][output-ownership][allocation]") {
+	auto length_failure = false;
+	SECTION("Allocation failure") {}
+	SECTION("Length overflow") {
+		length_failure = true;
+	}
+	auto previous = std::make_shared<PipelinePartialEvidence<Real>>();
+	auto retention = detail::PipelineRetentionState<Real>{
+			.policy = {.max_bytes = 0}, .evidence = previous};
+	constexpr auto output_capacity = std::size_t{1} << 20;
+	auto allocations = std::size_t{};
+	auto allocate = [&]<typename Value, typename... Arguments>(
+											Arguments&&...) -> std::shared_ptr<Value> {
+		++allocations;
+		if (length_failure)
+			throw std::length_error{"controlled output ownership overflow"};
+		throw std::bad_alloc{};
+	};
+	auto reserved =
+			detail::reserve_pipeline_artifact<NumericalControlResult<Real>>(
+					retention, false, sizeof(GQSPControlSequence<Real>::gate_type),
+					allocate, output_capacity);
+	REQUIRE_FALSE(reserved);
+	CHECK(allocations == 1);
+	auto const& cause =
+			std::get<PipelineInfrastructureFailure>(reserved.error().cause);
+	CHECK(cause.kind ==
+	      (length_failure
+						 ? PipelineInfrastructureFailureKind::length_error
+						 : PipelineInfrastructureFailureKind::allocation_failure));
+	CHECK(cause.requested > 0);
+	CHECK(cause.available == output_capacity);
+	CHECK(reserved.error().evidence == previous);
+	auto published = detail::public_failure<Real>(
+			graph::IndexedFailure<detail::PipelineStageFailure<Real>>{
+					{graph::StageId::lowering, 0}, std::move(reserved.error())});
+	CHECK(published.available_evidence() == previous);
+	CHECK(allocations == 1);
+}
+
 }  // namespace
