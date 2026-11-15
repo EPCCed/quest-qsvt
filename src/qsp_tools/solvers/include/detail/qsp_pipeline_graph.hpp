@@ -217,6 +217,27 @@ struct PipelinePublication {
 	template <typename Value>
 	auto after_drain(std::expected<Value, PipelineFailure<Real>>& result)
 			const noexcept -> void {
+		if constexpr (std::same_as<Value, PhaseSynthesisResult<Real>> ||
+		              std::same_as<Value, ControlSynthesisResult<Real>>) {
+			if (!result && evidence->latest) {
+				auto const& retained = evidence->latest;
+				auto const& numerical = [&]() -> auto const& {
+					if constexpr (std::same_as<Value, PhaseSynthesisResult<Real>>)
+						return retained->numerical_phases;
+					else
+						return retained->numerical_controls;
+				}();
+				if (numerical) {
+					// All producers have drained. A completed output remains a numerical
+					// success even if optional analysis or root translation failed.
+					auto failure = analysis_failure(result.error());
+					retain_analysis_execution_failure(
+							retained->analysis_execution_failure, failure);
+					static_assert(std::is_nothrow_move_constructible_v<Value>);
+					result.emplace(Value{.numerical = numerical, .retained = retained});
+				}
+			}
+		}
 		if (!result) {
 			PipelineFailureAccess::retain_if_absent(result.error(), evidence->latest);
 			PipelineFailureAccess::attach_completion_progress(
