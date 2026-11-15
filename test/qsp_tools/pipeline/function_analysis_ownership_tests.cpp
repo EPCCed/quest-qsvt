@@ -10,10 +10,19 @@ TEST_CASE(
 		"[unit][qsp][pipeline][function-analysis-ownership][sequenced]") {
 	auto options = Options{};
 	options.retention.max_bytes = 0;
+	auto ownership_limited = false;
 	SECTION("No additional analysis") {}
 	SECTION("Selected analysis ownership cap") {
 		options.analysis.phase_certificate = true;
 		options.analysis.max_owned_bytes = 1;
+		ownership_limited = true;
+	}
+	SECTION("A target-only ownership budget cannot retain the function source") {
+		options.analysis.phase_certificate = true;
+		options.analysis.max_owned_bytes =
+				sizeof(PhaseResponseCertificate<Real>) +
+				sizeof(qsp_tools::polynomial::Laurent<Scalar>) + sizeof(Scalar);
+		ownership_limited = true;
 	}
 	SECTION("Selected analysis work cap") {
 		options.analysis.phase_certificate = true;
@@ -41,13 +50,13 @@ TEST_CASE(
 		CHECK(failure.location ==
 		      PipelineFailureLocation{PipelineStage::lowering, 1});
 		CHECK(failure.code == PipelineFailureCode::resource_limit);
-		if (options.analysis.max_owned_bytes == 1) {
+		if (ownership_limited) {
 			REQUIRE(
 					std::holds_alternative<PipelineInfrastructureFailure>(failure.cause));
 			auto const& resource =
 					std::get<PipelineInfrastructureFailure>(failure.cause);
-			CHECK(resource.requested > 1);
-			CHECK(resource.available == 1);
+			CHECK(resource.requested > options.analysis.max_owned_bytes);
+			CHECK(resource.available == options.analysis.max_owned_bytes);
 		} else {
 			REQUIRE(
 					std::holds_alternative<direct_certificate::Failure>(failure.cause));
