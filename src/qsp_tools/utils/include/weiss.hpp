@@ -58,6 +58,40 @@ enum class Error : std::uint8_t {
 	NotConverged,
 };
 
+/** @brief Resource units for a stopped completion attempt. */
+enum class CompletionResourceKind : std::uint8_t {
+	grid_size,
+	logical_work,
+	workspace_bytes,
+	iterations,
+};
+
+/** @brief Requested and available resource counts in the named units. */
+struct CompletionResource final {
+	CompletionResourceKind kind{};
+	std::size_t requested{};
+	std::size_t available{};
+};
+
+/** @brief Compact stopping facts; no unfinished factor or iteration history. */
+template <std::floating_point Real>
+struct CompletionProgress final {
+	/** Last established residual; absent until its reduction completes. */
+	std::optional<Real> residual_upper_bound{};
+	/** Completed iteration count associated with the residual; exact constant is
+	 * zero. */
+	std::optional<std::size_t> completed_iteration{};
+	/** Grid associated with the residual; exact constant is zero. */
+	std::optional<std::size_t> completed_grid_size{};
+	/** Admitted logical work, including work whose execution may not finish. */
+	std::size_t charged_logical_work{};
+	/** Last computed workspace model, including a rejected reservation. */
+	std::optional<std::size_t> modeled_workspace_bytes{};
+	/** Peak admitted workspace model, not measured resident memory. */
+	std::size_t peak_admitted_workspace_bytes{};
+	std::optional<CompletionResource> resource{};
+};
+
 namespace details {
 
 /** Preserve the resource and rounding category of certified norm failures. */
@@ -1423,12 +1457,24 @@ struct IgnoreCompletionAdmission final {
 	constexpr auto operator()(Enclosure const&, Real) const noexcept -> void {}
 };
 
+struct IgnoreCompletionProgress final {
+	template <std::floating_point Real>
+	constexpr auto operator()(CompletionProgress<Real> const&) const noexcept
+			-> void {}
+};
+
 template <complex_number Scalar,
-          typename AdmissionSink = IgnoreCompletionAdmission>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+          typename AdmissionSink = IgnoreCompletionAdmission,
+          typename ProgressSink = IgnoreCompletionProgress>
+	requires quest_qsvt::intervals::production_interval_endpoint<
+							 real_t<Scalar>> &&
+	         std::is_nothrow_invocable_v<
+							 ProgressSink const&,
+							 CompletionProgress<real_t<Scalar>> const&>
 [[nodiscard]] auto check_completion_gap(
 		completion_state_pointer<Scalar> state,
-		AdmissionSink const& admission_sink = {})
+		AdmissionSink const& admission_sink = {},
+		ProgressSink const& progress_sink = {})
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	auto const& enclosure = *state->enclosure;
@@ -1480,6 +1526,12 @@ template <complex_number Scalar,
 	}
 	state->grid = std::bit_ceil(requested);
 	if (state->grid > state->config.max_grid_size) {
+		std::invoke(progress_sink,
+		            CompletionProgress<real_type>{
+										.resource = CompletionResource{
+												.kind = CompletionResourceKind::grid_size,
+												.requested = state->grid,
+												.available = state->config.max_grid_size}});
 		return std::unexpected(Error::GridLimit);
 	}
 	if (state->grid > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
@@ -2176,8 +2228,13 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar,
-          typename AdmissionSink = IgnoreCompletionAdmission>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+          typename AdmissionSink = IgnoreCompletionAdmission,
+          typename ProgressSink = IgnoreCompletionProgress>
+	requires quest_qsvt::intervals::production_interval_endpoint<
+							 real_t<Scalar>> &&
+	         std::is_nothrow_invocable_v<
+							 ProgressSink const&,
+							 CompletionProgress<real_t<Scalar>> const&>
 [[nodiscard]] auto submit_complete(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
@@ -2188,7 +2245,8 @@ template <graph::GraphExecutor Executor,
 		AdmissionSink admission_sink = {},
 		std::optional<real_t<Scalar>> required_margin = {},
 		std::optional<polynomial::SupNormEnclosure<real_t<Scalar>>>
-				admitted_enclosure = {})
+				admitted_enclosure = {},
+		ProgressSink progress_sink = {})
 		-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error> {
 	if (root_node.index > std::numeric_limits<std::size_t>::max() -
 	                          completion_exact_constant_offset) {
@@ -2223,9 +2281,11 @@ template <graph::GraphExecutor Executor,
 	auto gap = graph::dataflow_leaf(
 			context, gap_node, graph::SemanticNode::weiss_certify, 0,
 			std::move(norm_task),
-			[admission_sink = std::move(admission_sink)](
-					completion_state_pointer<Scalar>&& ready) {
-				return check_completion_gap(std::move(ready), admission_sink);
+			[admission_sink = std::move(admission_sink),
+			 progress_sink =
+			     std::move(progress_sink)](completion_state_pointer<Scalar>&& ready) {
+				return check_completion_gap(std::move(ready), admission_sink,
+				                            progress_sink);
 			});
 	auto gap_task =
 			graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>{

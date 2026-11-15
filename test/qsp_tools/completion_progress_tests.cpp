@@ -16,8 +16,8 @@ using Polynomial = qsp_tools::polynomial::Laurent<Scalar>;
 struct CaptureCompletionProgress final {
 	weiss::CompletionProgress<double>* destination;
 
-	auto operator()(weiss::CompletionProgress<double> const& progress) const
-			noexcept -> void {
+	auto operator()(weiss::CompletionProgress<double> const& progress)
+			const noexcept -> void {
 		*destination = progress;
 	}
 };
@@ -36,8 +36,7 @@ TEST_CASE("Initial completion grid rejection has no completed residual",
 			1, 1);
 	REQUIRE(context);
 	auto submitted = weiss::details::submit_complete(
-			*context,
-			graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+			*context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
 			Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0}, 1e-10, options,
 			weiss::details::standalone_norm_options(weiss::Options{}),
 			weiss::details::IgnoreCompletionAdmission{}, std::optional<double>{},
