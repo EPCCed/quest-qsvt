@@ -27,6 +27,7 @@ target_sources(
 			numerical_default_phase_tests.cpp
 			optional_phase_analysis_tests.cpp
 			optional_control_analysis_tests.cpp
+			optional_analysis_submission_tests.cpp
 			reuse_phase_margin_tests.cpp
 			reuse_phase_margin_runtime_tests.cpp
 			reuse_control_margin_tests.cpp
