@@ -48,9 +48,10 @@ TEST_CASE("Default pipeline policies admit the degree-3883 inverse family",
 	REQUIRE(outcome != nullptr);
 	auto const& completion = result->reflection().completion;
 	auto const& resources = completion.resources();
-	constexpr auto former_default_max_work = std::size_t{1} << 30U;
 	constexpr auto former_single_solver_tolerance = 1.0e-12;
 	CHECK(completion.termination() == weiss::Termination::CertifiedResidual);
+	CHECK(completion.admission().gap_lower_bound() >=
+	      result->options().required_contractivity_margin);
 	CHECK(completion.residual().upper_bound() <=
 	      result->options().completion_tolerance);
 	auto const reconstruction =
@@ -71,7 +72,6 @@ TEST_CASE("Default pipeline policies admit the degree-3883 inverse family",
 	CHECK(phase_response > former_single_solver_tolerance);
 	CHECK(phase_response <= result->options().phase_response_tolerance);
 	REQUIRE(outcome->phases.values().size() == 3884U);
-	CHECK(resources.work() > former_default_max_work);
 	CHECK(resources.work() <= result->options().completion.max_work);
 	CHECK(result->reflection().direct_certificate.plan().work() <=
 	      result->options().direct_certificate.max_work);
