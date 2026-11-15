@@ -129,11 +129,11 @@ TEST_CASE(
 	}
 
 	SECTION(
-			"the legacy completion policy cannot silently weaken the requested "
-			"margin") {
+			"completion stopping is independent of the required admission margin") {
 		auto evaluations = std::size_t{};
 		auto options = ApproximationSynthesisOptions<double>{};
 		options.pipeline.completion_tolerance = 1e-14;
+		options.pipeline.nlft.max_resident_bytes = 1;
 		auto result = run_function_qsp(executor, algorithm,
 		                               MappedLinear{&evaluations}, *fixed, options);
 		REQUIRE_FALSE(result.synthesis);
@@ -141,7 +141,8 @@ TEST_CASE(
 		auto const* failure =
 				std::get_if<PipelineFailure<double>>(&result.synthesis.error());
 		REQUIRE(failure != nullptr);
-		CHECK(failure->code() == PipelineFailureCode::invalid_configuration);
-		CHECK(evaluations == 0);
+		CHECK(failure->location().stage == PipelineStage::inverse_nlft);
+		CHECK(failure->code() == PipelineFailureCode::resource_limit);
+		CHECK(evaluations > 0);
 	}
 }

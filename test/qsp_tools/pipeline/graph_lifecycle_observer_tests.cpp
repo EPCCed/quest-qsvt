@@ -188,11 +188,15 @@ TEST_CASE(
 	CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause()).kind ==
 	      PipelineInfrastructureFailureKind::retention_limit);
 	auto lock = std::scoped_lock{events->mutex};
+	// Contractivity admission precedes completion ownership admission.
+	CHECK(std::ranges::any_of(events->events, [](auto const& event) {
+		return event.kind == graph::GraphEventKind::task_start &&
+		       event.subject.stage == graph::StageId::norm;
+	}));
 	CHECK(std::ranges::none_of(events->events, [](auto const& event) {
 		return event.kind == graph::GraphEventKind::task_start &&
-		       (event.subject.stage == graph::StageId::norm ||
-		        (event.subject.stage == graph::StageId::completion &&
-		         event.subject.index != 0));
+		       event.subject.stage == graph::StageId::completion &&
+		       event.subject.index != 0;
 	}));
 }
 
