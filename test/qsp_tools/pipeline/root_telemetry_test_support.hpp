@@ -12,12 +12,12 @@
 
 namespace qsp_pipeline_test {
 
-template <typename Executor>
-auto check_root_failure_preserves_measured_telemetry(Executor executor,
-                                                     bool controls) -> void {
+template <qsp_tools::solvers::PipelineRoute Route, typename Executor>
+auto check_root_failure_preserves_measured_telemetry(Executor executor)
+		-> void {
 	using namespace qsp_tools::solvers;
 	namespace graph = qsp_tools::detail::graph_execution;
-	using Report = PipelineReport<Real>;
+	using Report = PipelineSynthesisValue<Real, Route>;
 	using Failure = detail::PipelineStageFailure<Real>;
 	auto options = Options{};
 	options.collect_fast_diagnostic = false;
@@ -27,21 +27,20 @@ auto check_root_failure_preserves_measured_telemetry(Executor executor,
 	auto context = graph::make_graph_context(
 			executor, graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7eaU}});
 	REQUIRE(context);
-	auto seal = detail::make_pipeline_root_seal<Real>(
+	auto seal = detail::make_pipeline_root_seal<Real, Report>(
 			*context, {.stage = graph::StageId::validation, .index = 0});
 	auto root = [&] {
-		if (controls) {
+		if constexpr (Route == PipelineRoute::controls) {
 			auto request = make_polynomial_control_request(polynomial, options);
 			REQUIRE(request);
 			return detail::PipelineBuilder<std::remove_cvref_t<decltype(*request)>>::
 					submit(*context, std::move(*request), seal.state->evidence);
+		} else {
+			auto request = make_polynomial_phase_request(polynomial, options);
+			REQUIRE(request);
+			return detail::PipelineBuilder<std::remove_cvref_t<decltype(*request)>>::
+					submit(*context, std::move(*request), seal.state->evidence);
 		}
-		auto request = make_polynomial_phase_request(polynomial, options);
-		REQUIRE(request);
-		return detail::PipelineBuilder<
-				std::remove_cvref_t<decltype(*request)>>::submit(*context,
-				                                                 std::move(*request),
-				                                                 seal.state->evidence);
 	}();
 	auto const location =
 			PipelineFailureLocation{.stage = detail::pipeline_stage(root.node.stage),
@@ -52,7 +51,7 @@ auto check_root_failure_preserves_measured_telemetry(Executor executor,
 			[original](auto completed) -> graph::NodeResult<Report, Failure> {
 				auto result = completed.get();
 				if (result) {
-					*original = result->reflection().nlft;
+					*original = result->numerical->facts.inverse;
 				}
 				throw std::bad_alloc{};
 			});
@@ -67,14 +66,16 @@ auto check_root_failure_preserves_measured_telemetry(Executor executor,
 	CHECK(measured.leased_physical_bytes == 0U);
 	CHECK(measured.active_coefficient_leases == 0U);
 	CHECK(measured.active_leases == 0U);
-	REQUIRE_FALSE(result);
-	CHECK(result.error().location() == location);
-	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-	auto const* cause =
-			std::get_if<PipelineInfrastructureFailure>(&result.error().cause());
+	REQUIRE(result);
+	REQUIRE(result->analysis.execution_failure);
+	CHECK(result->analysis.execution_failure->location == location);
+	CHECK(result->analysis.execution_failure->code ==
+	      PipelineFailureCode::resource_limit);
+	auto const* cause = std::get_if<PipelineInfrastructureFailure>(
+			&result->analysis.execution_failure->cause);
 	REQUIRE(cause);
 	CHECK(cause->kind == PipelineInfrastructureFailureKind::allocation_failure);
-	auto const& evidence = result.error().available_evidence();
+	auto const& evidence = result->retained;
 	REQUIRE(evidence);
 	REQUIRE(evidence->source);
 	REQUIRE(evidence->normalized_target);

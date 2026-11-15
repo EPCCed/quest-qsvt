@@ -488,7 +488,7 @@ TEST_CASE("QSP public seal publishes only after submitted graph work is idle",
 TEST_CASE("QSP public seal translates exceptional root futures",
           "[unit][qsp][pipeline][graph][exception]") {
 	using StageFailure = qsp_tools::solvers::detail::PipelineStageFailure<Real>;
-	using Report = qsp_tools::solvers::PipelineReport<Real>;
+	using Report = qsp_tools::solvers::PhaseSynthesisResult<Real>;
 	auto context = graph::make_graph_context(
 			hpx::execution::sequenced_executor{},
 			graph::GraphDescriptor{.graph_id = graph::GraphId{0x51535052U}});

@@ -22,6 +22,8 @@ target_sources(
 			completion_failure_facts_tests.cpp
 			root_telemetry_failure_tests.cpp
 			root_telemetry_runtime_tests.cpp
+			root_telemetry_control_failure_tests.cpp
+			root_telemetry_control_runtime_tests.cpp
 			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
