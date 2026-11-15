@@ -33,8 +33,8 @@ class CampaignValidationTests(unittest.TestCase):
         schema = json.loads(
             Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
         )
-        self.assertIn(scope, schema["$defs"]["scope"]["enum"])
-        self.assertNotIn("full_pipeline", schema["$defs"]["scope"]["enum"])
+        self.assertIn(scope, schema["$defs"]["scopeId"]["enum"])
+        self.assertNotIn("full_pipeline", schema["$defs"]["scopeId"]["enum"])
 
     def test_affinity_is_bounded_in_schema_and_authoritative_validation(self) -> None:
         schema = json.loads(
