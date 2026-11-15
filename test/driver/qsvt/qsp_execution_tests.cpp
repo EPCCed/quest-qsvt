@@ -2,6 +2,7 @@
 #include <qsp_execution.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
@@ -33,8 +34,8 @@ namespace solvers = qsvt::cli_driver::qsp_solvers;
 
 using PipelineOptions = solvers::PipelineOptions<double>;
 using PipelineResult = solvers::PipelineResult<double>;
-using PipelineReport = solvers::PipelineReport<double>;
-using PhaseOutcome = solvers::PhasePipelineOutcome<double>;
+using PipelineReport = solvers::PhaseSynthesisResult<double>;
+using PhaseOutcome = solvers::NumericalPhaseResult<double>;
 
 class ScopedDefaultLogger final {
  public:
@@ -77,7 +78,7 @@ template <typename Polynomial>
 
 [[nodiscard]] auto phase_outcome(PipelineReport const& report)
 		-> PhaseOutcome const* {
-	return std::get_if<PhaseOutcome>(&report.outcome());
+	return report.numerical.get();
 }
 
 [[nodiscard]] auto same_bits(double lhs, double rhs) noexcept -> bool {
@@ -282,7 +283,7 @@ TEST_CASE("one HPX runtime spans a joined typed failure and catalog retry",
 		retried = driver::detail::with_inverse_catalog_retry<std::size_t>(
 				*selection,
 				{"no candidates", "typed graph failure",
-		     "Classic NLFT synthesis failed", "Classic phase solving failed"},
+				 "Classic NLFT synthesis failed", "Classic phase solving failed"},
 				[&](auto const& family) -> std::expected<std::size_t, std::string> {
 					attempted_ids.emplace_back(family.id);
 					auto options = PipelineOptions{};
@@ -290,7 +291,7 @@ TEST_CASE("one HPX runtime spans a joined typed failure and catalog retry",
 						options.direct_certificate.max_work = 1U;
 					}
 					// Exercise a joined typed pipeline failure and success with one
-			    // polynomial type; catalog tests cover each family target itself.
+					// polynomial type; catalog tests cover each family target itself.
 					auto invoked =
 							run_phase_pipeline(*owner, linear_phase_target(), options);
 					if (!invoked)
@@ -328,8 +329,11 @@ TEST_CASE("one HPX runtime spans a joined typed failure and catalog retry",
 	CHECK(hpx::get_runtime_ptr() == nullptr);
 }
 
-TEST_CASE("one and two workers preserve deterministic certified evidence",
-          "[qsp-execution][equivalence][hpx]") {
+TEST_CASE(
+		"one and two workers preserve numerical and selected phase-certificate "
+		"facts",
+		"[qsp-execution][equivalence][hpx]") {
+	auto const certificate_requested = GENERATE(false, true);
 	auto const available = driver::qsp_available_worker_count();
 	if (available < 2U) {
 		SKIP("two processing units are required for executor equivalence");
@@ -343,7 +347,9 @@ TEST_CASE("one and two workers preserve deterministic certified evidence",
 		auto owner = driver::QspExecutionOwner::create(*evidence);
 		if (!owner)
 			return std::unexpected(owner.error());
-		auto invoked = run_phase_pipeline(*owner, linear_phase_target());
+		auto options = PipelineOptions{};
+		options.analysis.phase_certificate = certificate_requested;
+		auto invoked = run_phase_pipeline(*owner, linear_phase_target(), options);
 		if (!invoked)
 			return std::unexpected(invoked.error());
 		if (!*invoked) {
@@ -369,25 +375,32 @@ TEST_CASE("one and two workers preserve deterministic certified evidence",
 	for (std::size_t index = 0; index < lhs->phases.values().size(); ++index) {
 		CHECK(same_bits(lhs->phases.values()[index], rhs->phases.values()[index]));
 	}
-	auto const& lhs_completion = sequenced->reflection().completion;
-	auto const& rhs_completion = scheduled->reflection().completion;
-	CHECK(lhs_completion.termination() == rhs_completion.termination());
-	CHECK(same_bits(lhs_completion.residual().upper_bound(),
-	                rhs_completion.residual().upper_bound()));
-	CHECK(lhs_completion.residual().upper_bound() <=
-	      sequenced->options().completion_tolerance);
-	CHECK(rhs_completion.residual().upper_bound() <=
-	      scheduled->options().completion_tolerance);
-	CHECK(lhs_completion.resources().work() == rhs_completion.resources().work());
-	CHECK(sequenced->reflection().nlft.logical_work ==
-	      scheduled->reflection().nlft.logical_work);
-	CHECK(same_bits(
-			sequenced->reflection().direct_certificate.response_upper_bound(),
-			scheduled->reflection().direct_certificate.response_upper_bound()));
-	auto const sequenced_total = sequenced->outward_total_upper_bound();
-	auto const scheduled_total = scheduled->outward_total_upper_bound();
-	REQUIRE(sequenced_total.has_value() == scheduled_total.has_value());
-	if (sequenced_total) {
-		CHECK(same_bits(*sequenced_total, *scheduled_total));
+	auto const& left = lhs->facts;
+	auto const& right = rhs->facts;
+	CHECK(
+			same_bits(left.admitted_gap_lower_bound, right.admitted_gap_lower_bound));
+	CHECK(same_bits(left.completion_residual_upper_bound,
+	                right.completion_residual_upper_bound));
+	CHECK(left.completion_residual_upper_bound <=
+	      PipelineOptions{}.completion_tolerance);
+	CHECK(right.completion_residual_upper_bound <=
+	      PipelineOptions{}.completion_tolerance);
+	CHECK(left.completion_iterations == right.completion_iterations);
+	CHECK(left.completion_final_grid_size == right.completion_final_grid_size);
+	CHECK(left.completion_charged_work == right.completion_charged_work);
+	CHECK(left.inverse.logical_work == right.inverse.logical_work);
+	CHECK(sequenced->analysis.phase_certificate.has_value() ==
+	      certificate_requested);
+	CHECK(scheduled->analysis.phase_certificate.has_value() ==
+	      certificate_requested);
+	if (certificate_requested) {
+		REQUIRE(sequenced->analysis.phase_certificate->has_value());
+		REQUIRE(scheduled->analysis.phase_certificate->has_value());
+		CHECK(same_bits(sequenced->analysis.phase_certificate->value()
+		                    .report()
+		                    .response_upper_bound(),
+		                scheduled->analysis.phase_certificate->value()
+		                    .report()
+		                    .response_upper_bound()));
 	}
 }
