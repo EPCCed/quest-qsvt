@@ -181,8 +181,7 @@ struct AlternationSystemResources {
 }
 
 template <critical_point::interval_real Real>
-[[nodiscard]] auto admit_alternation_system(int degree,
-                                            RemezConfig<Real> const& config)
+[[nodiscard]] auto size_alternation_system(int degree)
 		-> std::expected<AlternationSystemResources, RemezFailure> {
 	if (degree < 0) {
 		return std::unexpected(RemezFailure::InvalidDegree);
@@ -217,11 +216,22 @@ template <critical_point::interval_real Real>
 	if (!workspace_bytes) {
 		return std::unexpected(RemezFailure::ResourceOverflow);
 	}
-	if (*workspace_bytes > config.max_workspace_bytes()) {
-		return std::unexpected(RemezFailure::ResourceLimit);
-	}
 	return AlternationSystemResources{count, static_cast<Eigen::Index>(count),
 	                                  *workspace_bytes};
+}
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto admit_alternation_system(int degree,
+                                            RemezConfig<Real> const& config)
+		-> std::expected<AlternationSystemResources, RemezFailure> {
+	auto resources = size_alternation_system<Real>(degree);
+	if (!resources) {
+		return std::unexpected(resources.error());
+	}
+	if (resources->workspace_bytes > config.max_workspace_bytes()) {
+		return std::unexpected(RemezFailure::ResourceLimit);
+	}
+	return resources;
 }
 }  // namespace detail
 

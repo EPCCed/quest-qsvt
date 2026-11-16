@@ -205,8 +205,8 @@ template <typename Execution>
 	if (!payload_expected) {
 		return std::unexpected(std::move(payload_expected.error()));
 	}
-	auto spec_expected =
-			build_qsvt_spec(operator_input, *payload_expected, config.postselection);
+	auto spec_expected = build_qsvt_spec(operator_input, *payload_expected,
+	                                      config.workflow, config.postselection);
 	if (!spec_expected) {
 		return std::unexpected(format_driver_error(spec_expected.error()));
 	}

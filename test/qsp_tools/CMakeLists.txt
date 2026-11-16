@@ -1,10 +1,11 @@
 find_package(CLI11 2.6.2 CONFIG REQUIRED)
 
 # These tests deliberately instantiate the complete certified solver pipeline.
-# Keep those translation units serial even when the surrounding build uses -j4.
+# Default to serial compilation; large-memory builders may explicitly raise it.
 if(CMAKE_GENERATOR MATCHES "Ninja")
 	set_property(
-		GLOBAL APPEND PROPERTY JOB_POOLS quest_qsp_template_tests=1
+		GLOBAL APPEND PROPERTY JOB_POOLS
+			"quest_qsp_template_tests=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
 	)
 endif()
 
