@@ -214,6 +214,8 @@ struct PipelineRetentionOptions final {
 /** Independent, opt-in response-analysis selection and resource policy. */
 struct PipelineAnalysisOptions final {
 	bool phase_certificate{false};
+	/** Original-source total; also selects the phase-response prerequisite. */
+	bool phase_total_certificate{false};
 	bool reflection_certificate{false};
 	bool fast_diagnostic{false};
 	direct_certificate::Options direct_certificate{};
@@ -537,11 +539,18 @@ struct NumericalControlResult final {
 	PipelineNumericalFacts<Real> facts;
 };
 
+/** Selected analysis cannot establish its requested mathematical scope. */
+enum class PipelineAnalysisUnavailable : std::uint8_t {
+	source_scope,
+	phase_prerequisite,
+};
+
 /** Scalar failure facts available after numerical output has completed. */
 using PipelineExecutionFailureCause =
 		std::variant<direct_certificate::Failure,
 		             nlft::Error,
 		             FastDiagnosticFailure,
+		             PipelineAnalysisUnavailable,
 		             PipelineInfrastructureFailure>;
 
 /** Recoverable execution failure after numerical completion, including root
@@ -652,6 +661,41 @@ class ReflectionResponseCertificate final {
 	std::shared_ptr<Numerical const> numerical_;
 };
 
+/** Original-source approximation, projection, and phase-response bound. The
+ * source interpretation and exact phase certificate remain immutably owned. */
+template <PipelineReal Real>
+class PhaseTotalCertificate final {
+ public:
+	[[nodiscard]] auto upper_bound() const noexcept -> Real {
+		return upper_bound_;
+	}
+	[[nodiscard]] auto source() const noexcept
+			-> PipelineSourceEvidence<Real> const& {
+		return *source_;
+	}
+	[[nodiscard]] auto phase_certificate() const noexcept
+			-> PhaseResponseCertificate<Real> const& {
+		return phase_;
+	}
+	[[nodiscard]] auto numerical() const noexcept
+			-> std::shared_ptr<NumericalPhaseResult<Real> const> const& {
+		return phase_.numerical();
+	}
+
+ private:
+	friend struct detail::PipelineCertificateFactory;
+	PhaseTotalCertificate(
+			Real upper_bound,
+			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
+			PhaseResponseCertificate<Real> phase)
+			: upper_bound_{upper_bound},
+				source_{std::move(source)},
+				phase_{std::move(phase)} {}
+	Real upper_bound_;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source_;
+	PhaseResponseCertificate<Real> phase_;
+};
+
 template <PipelineReal Real>
 struct ControlAnalysis final {
 	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
@@ -662,6 +706,7 @@ struct ControlAnalysis final {
 template <PipelineReal Real>
 struct PhaseAnalysis final {
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<PhaseTotalCertificate<Real>, Real> total_certificate;
 	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
 	                Real>
 			reflection_certificate;
@@ -715,6 +760,7 @@ struct PipelinePartialEvidence final {
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
 	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
 	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<PhaseTotalCertificate<Real>, Real> total_certificate;
 	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
 			reflection_certificate;
 	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
@@ -738,6 +784,7 @@ enum class CertifiedAcceptanceFailure : std::uint8_t {
 template <PipelineReal Real>
 struct PhaseRequirements final {
 	Real max_response_error{static_cast<Real>(1e-11)};
+	std::optional<Real> max_total_error;
 };
 
 template <PipelineReal Real>
@@ -767,7 +814,10 @@ template <PipelineReal Real>
 				PhaseAcceptanceFailure<Real>{reason, std::move(result), bound});
 	};
 	if (!std::isfinite(requirements.max_response_error) ||
-	    requirements.max_response_error < Real{})
+	    requirements.max_response_error < Real{} ||
+	    (requirements.max_total_error &&
+	     (!std::isfinite(*requirements.max_total_error) ||
+	      *requirements.max_total_error < Real{})))
 		return reject(CertifiedAcceptanceFailure::invalid_requirement);
 	auto const& analysis = result.analysis.phase_certificate;
 	if (!analysis)
@@ -779,6 +829,18 @@ template <PipelineReal Real>
 	auto bound = analysis->value().report().response_upper_bound();
 	if (bound > requirements.max_response_error)
 		return reject(CertifiedAcceptanceFailure::bound_exceeded, bound);
+	if (requirements.max_total_error) {
+		auto const& total = result.analysis.total_certificate;
+		if (!total)
+			return reject(CertifiedAcceptanceFailure::analysis_unrequested);
+		if (!*total)
+			return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+		if (total->value().numerical() != result.numerical)
+			return reject(CertifiedAcceptanceFailure::output_mismatch);
+		auto const total_bound = total->value().upper_bound();
+		if (total_bound > *requirements.max_total_error)
+			return reject(CertifiedAcceptanceFailure::bound_exceeded, total_bound);
+	}
 	return CertifiedPhaseResult<Real>{std::move(result)};
 }
 

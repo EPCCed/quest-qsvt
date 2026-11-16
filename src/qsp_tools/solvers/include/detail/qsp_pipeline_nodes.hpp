@@ -255,6 +255,32 @@ auto retain_admitted_target(
 				prepared.admitted->gap_lower_bound();
 }
 
+template <PipelineReal Real>
+[[nodiscard]] auto pipeline_source_payload_bytes(
+		PipelineSourceEvidence<Real> const& source) -> std::optional<std::size_t> {
+	return std::visit(
+			[](auto const& source) -> std::optional<std::size_t> {
+				if constexpr (requires { source.coefficients; }) {
+					return checked_multiply(
+							static_cast<std::size_t>(source.coefficients.size()),
+							sizeof(std::complex<Real>));
+				} else {
+					// Sharing retains the full report, including its root histories.
+					// Reuse the original bounded payload model, not allocation cost.
+					auto const& report = source.approximation;
+					auto const count = report.polynomial().coefficients().size();
+					if (count <= 0 || !std::in_range<int>(count - 1)) {
+						return std::nullopt;
+					}
+					auto plan = remez::detail::plan_remez_report_resources<Real>(
+							static_cast<int>(count - 1), report.config());
+					return plan ? std::optional{plan->report_payload_bytes}
+					            : std::nullopt;
+				}
+			},
+			source);
+}
+
 struct PipelineAdmittedTargetFactory final {
 	template <PipelineReal Real>
 	[[nodiscard]] static auto target_handle(
@@ -281,27 +307,7 @@ struct PipelineAdmittedTargetFactory final {
 		auto retention = PipelineRetentionState<Real>{
 				.policy = options.retention, .publication = std::move(publication)};
 		if (options.retention.source || options.retention.admitted_target) {
-			auto bytes = std::visit(
-					[](auto const& source) -> std::optional<std::size_t> {
-						if constexpr (requires { source.coefficients; }) {
-							return checked_multiply(
-									static_cast<std::size_t>(source.coefficients.size()),
-									sizeof(std::complex<Real>));
-						} else {
-							// Sharing retains the full report, including its root histories.
-							// Reuse the original bounded payload model, not allocation cost.
-							auto const& report = source.approximation;
-							auto const count = report.polynomial().coefficients().size();
-							if (count <= 0 || !std::in_range<int>(count - 1)) {
-								return std::nullopt;
-							}
-							auto plan = remez::detail::plan_remez_report_resources<Real>(
-									static_cast<int>(count - 1), report.config());
-							return plan ? std::optional{plan->report_payload_bytes}
-							            : std::nullopt;
-						}
-					},
-					*target.source_);
+			auto bytes = pipeline_source_payload_bytes<Real>(*target.source_);
 			bytes = bytes ? checked_add(*bytes, sizeof(std::optional<Source>))
 			              : std::nullopt;
 			auto reserved = reserve_pipeline_artifact<std::shared_ptr<Source const>>(
