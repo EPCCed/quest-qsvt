@@ -39,6 +39,8 @@ target_sources(
 			optional_phase_analysis_tests.cpp
 			optional_diagnostic_tests.cpp
 			output_ownership_control_tests.cpp
+			reflection_ownership_tests.cpp
+			reflection_allocation_tests.cpp
 			phase_total_acceptance_tests.cpp
 			function_analysis_ownership_tests.cpp
 			optional_control_analysis_tests.cpp
