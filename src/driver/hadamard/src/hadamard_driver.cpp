@@ -407,7 +407,10 @@ auto solve_polynomial_controls(driver_common::QspExecutionOwner& execution,
 				fmt::format("QSP phase solver failed: {}",
 		                driver_common::qsp_failure_to_string(code)));
 	}
-	auto const& controls = report_expected->numerical->controls;
+	auto numerical = driver_common::qsp_numerical_output(*report_expected);
+	if (!numerical)
+		return std::unexpected(std::move(numerical.error()));
+	auto const& controls = (*numerical)->controls;
 	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}

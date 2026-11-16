@@ -114,7 +114,10 @@ template <typename Execution>
 		return std::unexpected(std::string{"Generalized phase solving failed"});
 	}
 
-	auto const& controls = report_expected->numerical->controls;
+	auto numerical = driver_common::qsp_numerical_output(*report_expected);
+	if (!numerical)
+		return std::unexpected(std::move(numerical.error()));
+	auto const& controls = (*numerical)->controls;
 	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
@@ -177,7 +180,10 @@ template <typename Execution>
 		}
 		return std::unexpected(std::string{"Classic angle synthesis failed"});
 	}
-	return ClassicPayload{.phases = report_expected->numerical->phases};
+	auto numerical = driver_common::qsp_numerical_output(*report_expected);
+	if (!numerical)
+		return std::unexpected(std::move(numerical.error()));
+	return ClassicPayload{.phases = (*numerical)->phases};
 }
 
 template <typename Execution>

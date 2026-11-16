@@ -592,6 +592,11 @@ execution failure separately. Requested analysis missing because its planner
 failed becomes a typed unavailable outcome with the original indexed cause;
 unrequested analysis remains absent.
 
+The QSVT and Hadamard CLI drivers require clean graph execution before using
+the numerical output. A post-numerical execution failure becomes a driver
+error with its original stage/index, cause and resource facts. Optional-analysis
+failure alone does not prevent numerical output from being used.
+
 A failed graph returns `PipelineFailure<Real>` with a stable stage/index
 location, a broad code, and a typed cause even when extensive retention is
 disabled. For polynomial requests, `options.retention` selects bounded
