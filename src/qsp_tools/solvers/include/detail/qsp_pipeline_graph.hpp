@@ -871,18 +871,6 @@ template <graph::GraphExecutor Executor,
 	return {release_node, std::move(released)};
 }
 
-struct PipelineReportFactory final {
-	template <PipelineReal Real>
-	[[nodiscard]] static auto create(PipelineSourceEvidence<Real> source,
-	                                 PipelineReflectionEvidence<Real> reflection,
-	                                 PipelineOutcome<Real> outcome,
-	                                 PipelineOptions<Real> options)
-			-> PipelineReport<Real> {
-		return PipelineReport<Real>{std::move(source), std::move(reflection),
-		                            std::move(outcome), std::move(options)};
-	}
-};
-
 template <typename Request>
 struct FunctionApproximationState final {
 	Request request;

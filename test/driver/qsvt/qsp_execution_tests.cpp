@@ -288,7 +288,7 @@ TEST_CASE("one HPX runtime spans a joined typed failure and catalog retry",
 					attempted_ids.emplace_back(family.id);
 					auto options = PipelineOptions{};
 					if (attempted_ids.size() == 1U) {
-						options.direct_certificate.max_work = 1U;
+						options.nlft.max_resident_bytes = 1U;
 					}
 					// Exercise a joined typed pipeline failure and success with one
 					// polynomial type; catalog tests cover each family target itself.

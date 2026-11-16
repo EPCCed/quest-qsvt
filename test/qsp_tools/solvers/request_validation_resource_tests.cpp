@@ -142,61 +142,58 @@ TEST_CASE(
 		check_request_failure(make_polynomial_phase_request(target, projection),
 		                      PipelineFailureCode::invalid_configuration,
 		                      PipelineRequestFailure::invalid_stage_policy);
-
-		auto response = Options{};
-		response.phase_response_tolerance = tolerance;
-		check_request_failure(make_polynomial_phase_request(target, response),
-		                      PipelineFailureCode::invalid_configuration,
-		                      PipelineRequestFailure::invalid_stage_policy);
 	}
 }
 
-TEST_CASE("Phase total-error caps require certified source scope",
+TEST_CASE("Explicit phase acceptance validates requirements and source scope",
           "[unit][qsp_solver][invalid][outward_total]") {
 	auto options = Options{};
-	options.max_outward_response_error = 0x1p-10;
-
-	auto const monomial = Monomial{{Scalar{}, Scalar{0x1p-1, 0.0}}, 0};
-	check_request_failure(make_polynomial_phase_request(monomial, options),
-	                      PipelineFailureCode::invalid_configuration,
-	                      PipelineRequestFailure::invalid_stage_policy);
-
-	CHECK(make_polynomial_phase_request(monomial).has_value());
-	auto const chebyshev = Chebyshev{{Scalar{}, Scalar{0x1p-1, 0.0}}, 0};
-	CHECK(make_polynomial_phase_request(chebyshev, options).has_value());
-
-	auto const laurent = Laurent{{Scalar{0x1p-2, 0.0}}, 0};
-	check_request_failure(make_polynomial_control_request(laurent, options),
-	                      PipelineFailureCode::invalid_configuration,
-	                      PipelineRequestFailure::invalid_stage_policy);
-	CHECK(make_polynomial_control_request(laurent).has_value());
+	options.analysis.phase_total_certificate = true;
+	auto monomial =
+			run_phase(Monomial{{Scalar{}, Scalar{0x1p-1, 0.0}}, 0}, options);
+	REQUIRE(monomial);
+	REQUIRE(monomial->analysis.total_certificate);
+	CHECK_FALSE(monomial->analysis.total_certificate->has_value());
+	CHECK(require_certified(*monomial));
+	auto total = require_certified(
+			*monomial, PhaseRequirements<Real>{.max_response_error = 0x1p-10,
+			                                   .max_total_error = 0x1p-10});
+	REQUIRE_FALSE(total);
+	CHECK(total.error().reason ==
+	      CertifiedAcceptanceFailure::analysis_unavailable);
+	CHECK(total.error().result.numerical == monomial->numerical);
+	for (auto const invalid : {std::numeric_limits<Real>::quiet_NaN(),
+	                           std::numeric_limits<Real>::infinity(), Real{-1}}) {
+		auto response = require_certified(
+				*monomial, PhaseRequirements<Real>{.max_response_error = invalid});
+		REQUIRE_FALSE(response);
+		CHECK(response.error().reason ==
+		      CertifiedAcceptanceFailure::invalid_requirement);
+		CHECK(response.error().result.numerical == monomial->numerical);
+	}
 }
 
-TEST_CASE("Phase total-error caps are enforced against certified totals",
+TEST_CASE("Explicit phase acceptance enforces established total bounds",
           "[unit][qsp_solver][evidence][outward_total]") {
-	auto loose_options = Options{};
-	loose_options.max_outward_response_error = 0x1p-10;
-	auto accepted = run_phase(Chebyshev{{Scalar{0x1p-2, 0.0}}, 0}, loose_options);
-	REQUIRE(accepted.has_value());
-	auto const total = accepted->outward_total_upper_bound();
-	REQUIRE(total.has_value());
-	CHECK(*total > 0.0);
-	CHECK(*total <= *loose_options.max_outward_response_error);
-
-	auto zero_options = Options{};
-	zero_options.max_outward_response_error = 0.0;
-	auto rejected = run_phase(Chebyshev{{Scalar{0x1p-2, 0.0}}, 0}, zero_options);
-	REQUIRE_FALSE(rejected.has_value());
-	CHECK(rejected.error().location() ==
-	      (PipelineFailureLocation{.stage = PipelineStage::report, .index = 0}));
-	CHECK(rejected.error().code() == PipelineFailureCode::convergence_failure);
-	auto const* tolerance =
-			std::get_if<PipelineToleranceFailure<Real>>(&rejected.error().cause());
-	REQUIRE(tolerance != nullptr);
-	CHECK(tolerance->kind == PipelineToleranceKind::outward_total);
-	CHECK(tolerance->upper_bound > 0.0);
-	CHECK(tolerance->tolerance == 0.0);
-	CHECK(tolerance->direct_report.has_value());
+	auto options = Options{};
+	options.analysis.phase_total_certificate = true;
+	auto result = run_phase(Chebyshev{{Scalar{0x1p-2, 0.0}}, 0}, options);
+	REQUIRE(result);
+	REQUIRE(result->analysis.total_certificate);
+	REQUIRE(result->analysis.total_certificate->has_value());
+	auto const total = result->analysis.total_certificate->value().upper_bound();
+	CHECK(total > 0.0);
+	CHECK(total <= 0x1p-10);
+	CHECK(require_certified(*result,
+	                        PhaseRequirements<Real>{.max_response_error = 0x1p-10,
+	                                                .max_total_error = 0x1p-10}));
+	auto rejected = require_certified(
+			*result, PhaseRequirements<Real>{.max_response_error = 0x1p-10,
+			                                 .max_total_error = 0.0});
+	REQUIRE_FALSE(rejected);
+	CHECK(rejected.error().reason == CertifiedAcceptanceFailure::bound_exceeded);
+	CHECK(rejected.error().established_upper_bound == total);
+	CHECK(rejected.error().result.numerical == result->numerical);
 }
 
 TEST_CASE("NLFT solver rejects empty targets at every public route",

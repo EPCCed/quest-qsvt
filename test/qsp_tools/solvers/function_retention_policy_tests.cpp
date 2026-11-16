@@ -27,7 +27,6 @@ TEST_CASE(
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
 	options.nlft.max_resident_bytes = 1;
-	options.collect_fast_diagnostic = false;
 	options.retention = {.source = true,
 	                     .normalized_target = true,
 	                     .completion = true,
@@ -104,7 +103,6 @@ TEST_CASE("Function retention omits unselected upstream artifacts",
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
 	options.nlft.max_resident_bytes = 1;
-	options.collect_fast_diagnostic = false;
 	SECTION("normalized target only") {
 		options.retention.normalized_target = true;
 	}
