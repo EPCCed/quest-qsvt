@@ -636,3 +636,36 @@ TEST_CASE("solve state output preserves direction independently of physical rang
 		}
 	}
 }
+
+TEST_CASE("solve rejects unrepresentable physical output before writing files",
+          "[qsvt-driver][integration][solve][physical-unrepresentable]") {
+	for (bool const request_state : {false, true}) {
+		DYNAMIC_SECTION("normalized state requested: " << request_state) {
+			auto sandbox = TestSandbox{"solve-physical-unrepresentable"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("linear-phases", ".json");
+			auto const state_output = sandbox.file("state", ".h5");
+			auto const solution_output = sandbox.file("solution", ".h5");
+			write_dense_matrix_h5(
+					matrix_file, std::scalbn(1.0, 100) * Eigen::Matrix2d::Identity());
+			write_qsp_angles_json(qsp_file, {std::numbers::pi / 4.0,
+			                                 std::numbers::pi / 4.0});
+			Eigen::Vector2cd const rhs{
+					std::complex<double>{3.0, 4.0},
+					std::complex<double>{-4.0, 3.0}};
+			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+
+			// Each nonzero physical component is 3 or 4 times 2^-1123,
+			// below the smallest binary64 subnormal. The state-only counterpart
+			// above remains a valid direction, but a physical request must fail.
+			CHECK(run_driver_solve_with_rhs(
+							matrix_file, qsp_file, rhs_file,
+							request_state ? std::optional{state_output} : std::nullopt,
+							solution_output, QSVTMethod::Classic,
+							std::scalbn(1.0, 1023), true) == EXIT_FAILURE);
+			CHECK_FALSE(std::filesystem::exists(solution_output));
+			CHECK_FALSE(std::filesystem::exists(state_output));
+		}
+	}
+}
