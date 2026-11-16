@@ -64,6 +64,22 @@ macro(quest_qsvt_setup_options)
     if (quest_qsvt_REDUCE_GCC_DRIVER_MEMORY AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         message(FATAL_ERROR "quest_qsvt_REDUCE_GCC_DRIVER_MEMORY requires GCC")
     endif ()
+    set(
+            quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS
+            "1"
+            CACHE STRING
+            "Maximum concurrent Ninja compile jobs for template-heavy QSP tests"
+    )
+    # Ninja stores pool depth in a signed int; zero would disable the limit.
+    string(LENGTH "${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}" quest_qsvt_template_test_jobs_length)
+    if (NOT "${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}" MATCHES "^[1-9][0-9]*$"
+            OR quest_qsvt_template_test_jobs_length GREATER 10
+            OR quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS GREATER 2147483647)
+        message(FATAL_ERROR
+                "quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS must be a positive decimal integer "
+                "in [1, 2147483647], without leading zeros; got '${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}'"
+        )
+    endif ()
     cmake_dependent_option(
             quest_qsvt_ENABLE_GLOBAL_HARDENING
             "Attempt to push hardening options to built dependencies"
