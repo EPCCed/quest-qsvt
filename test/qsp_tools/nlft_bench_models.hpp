@@ -1265,10 +1265,30 @@ inline auto validate_control_report(ControlReport const& report,
 				stage_error("validation", "control_target_mismatch"));
 	}
 #else
-	auto intended = to_laurent(poly);
+	// The control route lifts non-Laurent Chebyshev coefficients analytically
+	// to the circle. Construct that interpretation outside the timed graph;
+	// sampled matrix action below remains independent of synthesis evidence.
+	auto intended = std::visit(
+			[](auto const& source) -> std::expected<laurent_poly, StageError> {
+				using Source = std::remove_cvref_t<decltype(source)>;
+				if constexpr (std::same_as<Source, laurent_poly>) {
+					return source;
+				} else {
+					auto converted = source.template convert_to<
+							qsp_tools::polynomial::Basis::Chebyshev>();
+					if (!converted)
+						return std::unexpected(
+								stage_error("validation",
+								            "control_basis_conversion:" +
+								                polynomial_error_to_string(converted.error())));
+					if (converted->size() == 0)
+						return laurent_poly{{scalar_type{}}, 0};
+					return laurent_poly{converted->coeffs_dense(), 0};
+				}
+			},
+			poly);
 	if (!intended)
-		return std::unexpected(stage_error("validation", intended.error()));
-
+		return std::unexpected(intended.error());
 #endif
 	auto admitted = validate_control_sequence(report.controls());
 	if (!admitted) {
