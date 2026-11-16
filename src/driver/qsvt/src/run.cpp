@@ -751,7 +751,6 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				return EXIT_FAILURE;
 			}
 		} else {
-			Eigen::VectorXcd extracted_padded;
 			auto layout = output_layout(*transform_spec);
 			if (!layout) {
 				spdlog::error("Solve extraction requires an output layout");
@@ -763,20 +762,20 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				              extracted.error());
 				return EXIT_FAILURE;
 			}
-			extracted_padded = std::move(*extracted);
-			Eigen::VectorXcd const solution_padded =
-					reconstruct_physical_solution(extracted_padded, *rhs_norm,
-					                              solve_info->sigma_max,
-					                              solve_scale->reciprocal_scale);
-			Eigen::VectorXcd const solution = crop_original_solution(
-					solution_padded, solve_info->problem_geometry.original_cols);
-
-			if (config.solution_output &&
-			    !write_state_vector(*config.solution_output, solution)) {
-				return EXIT_FAILURE;
+			Eigen::VectorXcd const direction = crop_original_solution(
+					*extracted, solve_info->problem_geometry.original_cols);
+			if (config.solution_output) {
+				auto const solution = reconstruct_physical_solution(
+						direction, *rhs_norm, solve_info->sigma_max,
+						solve_scale->reciprocal_scale);
+				if (!write_state_vector(*config.solution_output, solution)) {
+					return EXIT_FAILURE;
+				}
 			}
 			if (config.state_output) {
-				auto normalized = normalize_solution(solution);
+				// A common physical scale cannot change the normalized direction.
+				auto normalized = normalize_solution(
+						direction * std::copysign(1.0, solve_scale->reciprocal_scale));
 				if (!normalized) {
 					spdlog::error("{}", normalized.error());
 					return EXIT_FAILURE;
