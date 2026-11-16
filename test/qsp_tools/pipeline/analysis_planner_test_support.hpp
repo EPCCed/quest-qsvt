@@ -117,15 +117,12 @@ auto check_analysis_planner_failure(Executor executor) -> void {
 	CHECK(result->retained == retained);
 	CHECK_FALSE(result->retained->source);
 	CHECK_FALSE(result->retained->completion);
-	// This regression uses the currently implemented location; the independent
-	// root API migration moves this fact onto result.execution_failure.
-	REQUIRE(result->analysis.execution_failure);
-	CHECK(result->analysis.execution_failure->location == location);
-	CHECK(result->analysis.execution_failure->code ==
-	      PipelineFailureCode::resource_limit);
-	CHECK(std::get<PipelineInfrastructureFailure>(
-						result->analysis.execution_failure->cause)
-	          .kind == PipelineInfrastructureFailureKind::allocation_failure);
+	REQUIRE(result->execution_failure);
+	CHECK(result->execution_failure->location == location);
+	CHECK(result->execution_failure->code == PipelineFailureCode::resource_limit);
+	CHECK(
+			std::get<PipelineInfrastructureFailure>(result->execution_failure->cause)
+					.kind == PipelineInfrastructureFailureKind::allocation_failure);
 	auto const& outcome = [&]() -> auto const& {
 		if constexpr (Route == PipelineRoute::phases)
 			return result->analysis.phase_certificate;

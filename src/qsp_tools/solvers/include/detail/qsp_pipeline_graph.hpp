@@ -163,8 +163,8 @@ template <PipelineReal Real>
 		PipelineFailure<Real> const& failure) noexcept
 		-> PipelineAnalysisFailure<Real> {
 	auto cause = std::visit(
-			[](auto const& value) -> PipelineAnalysisFailureCause {
-				if constexpr (std::constructible_from<PipelineAnalysisFailureCause,
+			[](auto const& value) -> PipelineExecutionFailureCause {
+				if constexpr (std::constructible_from<PipelineExecutionFailureCause,
 				                                      decltype(value)>)
 					return value;
 				else
@@ -175,14 +175,14 @@ template <PipelineReal Real>
 	return {failure.location(), failure.code(), std::move(cause)};
 }
 
-template <PipelineReal Real>
-auto retain_analysis_execution_failure(
-		std::optional<PipelineAnalysisFailure<Real>>& destination,
-		PipelineAnalysisFailure<Real> const& failure) noexcept -> void {
-	static_assert(
-			std::is_nothrow_copy_constructible_v<PipelineAnalysisFailure<Real>>);
+template <typename Failure>
+auto retain_execution_failure(
+		std::optional<PipelineExecutionFailure>& destination,
+		Failure const& failure) noexcept -> void {
+	static_assert(std::is_nothrow_copy_constructible_v<PipelineExecutionFailure>);
 	if (!destination || failure.location < destination->location)
-		destination.emplace(failure);
+		destination.emplace(PipelineExecutionFailure{failure.location, failure.code,
+		                                             failure.cause});
 }
 
 enum class PipelineResponseAnalysis : std::uint8_t {
@@ -248,8 +248,7 @@ struct PipelinePublication {
 					// All producers have drained. A completed output remains a numerical
 					// success even if optional analysis or root translation failed.
 					auto failure = analysis_failure(result.error());
-					retain_analysis_execution_failure(
-							retained->analysis_execution_failure, failure);
+					retain_execution_failure(retained->execution_failure, failure);
 					static_assert(std::is_nothrow_move_constructible_v<Value>);
 					result.emplace(Value{.numerical = numerical, .retained = retained});
 				}
@@ -259,21 +258,19 @@ struct PipelinePublication {
 			PipelineFailureAccess::retain_if_absent(result.error(), evidence->latest);
 			PipelineFailureAccess::attach_completion_progress(
 					result.error(), evidence->completion_progress);
-		} else if constexpr (requires { result->analysis.execution_failure; }) {
+		} else if constexpr (requires { result->execution_failure; }) {
 			constexpr auto route = std::same_as<Value, PhaseSynthesisResult<Real>>
 			                           ? PipelineRoute::phases
 			                           : PipelineRoute::controls;
 			if (auto const& retained = evidence->latest; retained) {
 				// Producers have drained. Only this finalizer can now reconcile the
 				// completed slot with a locally recorded recovery-submission failure.
-				if (result->analysis.execution_failure)
-					retain_analysis_execution_failure(
-							retained->analysis_execution_failure,
-							*result->analysis.execution_failure);
-				if (retained->analysis_execution_failure)
-					retain_analysis_execution_failure(
-							result->analysis.execution_failure,
-							*retained->analysis_execution_failure);
+				if (result->execution_failure)
+					retain_execution_failure(retained->execution_failure,
+					                         *result->execution_failure);
+				if (retained->execution_failure)
+					retain_execution_failure(result->execution_failure,
+					                         *retained->execution_failure);
 				auto const& certificate = response_certificate_slot<route>(*retained);
 				if (certificate) {
 					static_assert(
@@ -1263,8 +1260,7 @@ auto record_analysis_failure(PipelineNumericalState<Real, Route>& state,
 	if (!publish) {
 		// Submission can fail while the producer is still running. Its slot has
 		// one writer until drainage; retain recovery's cause only in this value.
-		retain_analysis_execution_failure(state.value.analysis.execution_failure,
-		                                  failure);
+		retain_execution_failure(state.value.execution_failure, failure);
 		response_certificate_slot<Route, Kind>(state.value.analysis)
 				.emplace(std::unexpected(failure));
 		return;
@@ -1276,10 +1272,8 @@ auto record_analysis_failure(PipelineNumericalState<Real, Route>& state,
 		response_certificate_slot<Route, Kind>(evidence).emplace(
 				std::unexpected(failure));
 	else {
-		retain_analysis_execution_failure(evidence.analysis_execution_failure,
-		                                  failure);
-		retain_analysis_execution_failure(state.value.analysis.execution_failure,
-		                                  failure);
+		retain_execution_failure(evidence.execution_failure, failure);
+		retain_execution_failure(state.value.execution_failure, failure);
 	}
 	response_certificate_slot<Route, Kind>(state.value.analysis)
 			.emplace(*response_certificate_slot<Route, Kind>(evidence));

@@ -537,19 +537,28 @@ struct NumericalControlResult final {
 	PipelineNumericalFacts<Real> facts;
 };
 
-/** Failure of selected additional analysis, independent of numerical success.
- */
-using PipelineAnalysisFailureCause =
+/** Scalar failure facts available after numerical output has completed. */
+using PipelineExecutionFailureCause =
 		std::variant<direct_certificate::Failure,
 		             nlft::Error,
 		             FastDiagnosticFailure,
 		             PipelineInfrastructureFailure>;
 
+/** Recoverable execution failure after numerical completion, including root
+ * publication and analysis scheduling; this is independent of analysis
+ * selection. */
+struct PipelineExecutionFailure final {
+	PipelineFailureLocation location;
+	PipelineFailureCode code;
+	PipelineExecutionFailureCause cause;
+};
+
+/** A selected additional analysis was attempted but is unavailable. */
 template <PipelineReal Real>
 struct PipelineAnalysisFailure final {
 	PipelineFailureLocation location;
 	PipelineFailureCode code;
-	PipelineAnalysisFailureCause cause;
+	PipelineExecutionFailureCause cause;
 };
 
 /** Unrequested, completed, or attempted-but-unavailable additional analysis. */
@@ -648,8 +657,6 @@ struct ControlAnalysis final {
 	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
 			reflection_certificate;
 	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
-	/** Recoverable execution failure, even when a certificate completed. */
-	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
 };
 
 template <PipelineReal Real>
@@ -659,8 +666,6 @@ struct PhaseAnalysis final {
 	                Real>
 			reflection_certificate;
 	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
-	/** Recoverable execution failure, even when a certificate completed. */
-	std::optional<PipelineAnalysisFailure<Real>> execution_failure;
 };
 
 /** Classic synthesis with immutable completed numerical ownership. */
@@ -668,6 +673,7 @@ template <PipelineReal Real>
 struct PhaseSynthesisResult final {
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical;
 	PhaseAnalysis<Real> analysis;
+	std::optional<PipelineExecutionFailure> execution_failure;
 	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
 };
 
@@ -676,6 +682,7 @@ template <PipelineReal Real>
 struct ControlSynthesisResult final {
 	std::shared_ptr<NumericalControlResult<Real> const> numerical;
 	ControlAnalysis<Real> analysis;
+	std::optional<PipelineExecutionFailure> execution_failure;
 	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
 };
 
@@ -713,7 +720,7 @@ struct PipelinePartialEvidence final {
 	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
 	                Real>
 			phase_reflection_certificate;
-	std::optional<PipelineAnalysisFailure<Real>> analysis_execution_failure;
+	std::optional<PipelineExecutionFailure> execution_failure;
 	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
 	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
 };
