@@ -113,11 +113,29 @@ template <PipelineReal Real>
 	}
 }
 
+struct PipelineAnalysisSelection final {
+	bool phase{};
+	bool reflection{};
+	bool total{};
+	bool diagnostic{};
+
+	PipelineAnalysisSelection() = default;
+	explicit PipelineAnalysisSelection(
+			PipelineAnalysisOptions const& options) noexcept
+			: phase{options.phase_certificate || options.phase_total_certificate},
+				reflection{options.reflection_certificate},
+				total{options.phase_total_certificate},
+				diagnostic{options.fast_diagnostic} {}
+};
+
 template <PipelineReal Real>
 struct PipelineEvidenceState final {
 	// Producers update this sequentially. The public seal reads only after
 	// graph drainage, when no producer can still mutate a retained envelope.
 	std::shared_ptr<PipelinePartialEvidence<Real>> latest;
+	// Request facts survive every later planner and producer, independently of
+	// retained-history selection and any particular evidence envelope.
+	PipelineAnalysisSelection selection;
 	std::optional<weiss::CompletionProgress<Real>> completion_progress;
 };
 
@@ -304,6 +322,8 @@ struct PipelineAdmittedTargetFactory final {
 			                 PipelineStageFailure<Real>> {
 		using Source = PipelineSourceEvidence<Real>;
 		using Polynomial = polynomial::Laurent<std::complex<Real>>;
+		if (publication)
+			publication->selection = PipelineAnalysisSelection{options.analysis};
 		auto retention = PipelineRetentionState<Real>{
 				.policy = options.retention, .publication = std::move(publication)};
 		if (options.retention.source || options.retention.admitted_target) {
@@ -735,6 +755,9 @@ template <PipelineRoute Route,
 		Allocator const& allocate = {})
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Target = polynomial::Laurent<std::complex<Real>>;
+	if (retention.publication)
+		retention.publication->selection =
+				PipelineAnalysisSelection{options.analysis};
 	auto size = admit_target_preparation<Route, Real>(input, options.preparation);
 	if (!size) {
 		size.error().evidence = retention.evidence;

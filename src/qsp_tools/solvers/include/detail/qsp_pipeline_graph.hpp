@@ -274,24 +274,35 @@ struct PipelinePublication {
 				if (retained->execution_failure)
 					retain_execution_failure(result->execution_failure,
 					                         *retained->execution_failure);
-				auto const& certificate = response_certificate_slot<route>(*retained);
-				if (certificate) {
-					static_assert(
-							std::is_nothrow_copy_constructible_v<typename std::remove_cvref_t<
-									decltype(certificate)>::value_type>);
-					response_certificate_slot<route>(result->analysis)
-							.emplace(*certificate);
-				}
+				auto reconcile = [&](auto& completed, auto& published,
+				                     bool selected) noexcept {
+					using Outcome = std::remove_cvref_t<decltype(completed)>;
+					static_assert(std::is_nothrow_copy_constructible_v<
+												typename Outcome::value_type>);
+					if (!completed && published)
+						completed.emplace(*published);
+					if (!completed && selected && result->execution_failure) {
+						auto const& failure = *result->execution_failure;
+						completed.emplace(std::unexpected(PipelineAnalysisFailure<Real>{
+								failure.location, failure.code, failure.cause}));
+					}
+					if (completed)
+						published.emplace(*completed);
+				};
+				auto const selection = evidence->selection;
+				reconcile(response_certificate_slot<route>(*retained),
+				          response_certificate_slot<route>(result->analysis),
+				          route == PipelineRoute::phases ? selection.phase
+				                                         : selection.reflection);
 				if constexpr (route == PipelineRoute::phases) {
-					if (retained->total_certificate)
-						result->analysis.total_certificate.emplace(
-								*retained->total_certificate);
-					if (retained->phase_reflection_certificate)
-						result->analysis.reflection_certificate.emplace(
-								*retained->phase_reflection_certificate);
+					reconcile(retained->total_certificate,
+					          result->analysis.total_certificate, selection.total);
+					reconcile(retained->phase_reflection_certificate,
+					          result->analysis.reflection_certificate,
+					          selection.reflection);
 				}
-				if (retained->fast_diagnostic)
-					result->analysis.fast_diagnostic.emplace(*retained->fast_diagnostic);
+				reconcile(retained->fast_diagnostic, result->analysis.fast_diagnostic,
+				          selection.diagnostic);
 			}
 		}
 	}
@@ -1345,6 +1356,8 @@ template <PipelineResponseAnalysis Kind = PipelineResponseAnalysis::phase,
 			Kind == PipelineResponseAnalysis::phase
 	        ? graph::NodeId{.stage = graph::StageId::lowering, .index = 1}
 	        : graph::NodeId{.stage = graph::StageId::reconstruction, .index = 3};
+	if (state.value.execution_failure)
+		return {node, hpx::make_ready_future(Result{std::move(state)})};
 	auto const& selection = state.reflection->input->prepared.options.analysis;
 	if (!(Kind == PipelineResponseAnalysis::phase
 						? (selection.phase_certificate || selection.phase_total_certificate)
@@ -1541,6 +1554,8 @@ template <graph::GraphExecutor Executor,
 	using Result = graph::NodeResult<State, Failure>;
 	auto const node =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 7};
+	if (state.value.execution_failure)
+		return {node, hpx::make_ready_future(Result{std::move(state)})};
 	auto record = [node](State& fallback, auto cause, bool publish = true) {
 		auto failure = public_failure<Real>(
 				graph::IndexedFailure<Failure>{node, std::move(cause)});
@@ -1649,6 +1664,8 @@ template <graph::GraphExecutor Executor,
 	using Result = graph::NodeResult<State, Failure>;
 	auto node =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 5};
+	if (state.value.execution_failure)
+		return {node, hpx::make_ready_future(Result{std::move(state)})};
 	auto const record = [](State& fallback, graph::NodeId location, auto cause,
 	                       bool publish = true) {
 		auto failure = public_failure<Real>(
