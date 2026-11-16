@@ -462,7 +462,8 @@ struct ReflectionInput final {
 template <PipelineReal Real>
 struct ReflectionData final {
 	std::shared_ptr<ReflectionInput<Real>> input;
-	std::shared_ptr<std::vector<std::complex<Real>>> reflection_coefficients;
+	std::shared_ptr<std::vector<std::complex<Real>> const>
+			reflection_coefficients;
 	PipelineNlftEvidence nlft;
 };
 
@@ -762,12 +763,14 @@ struct PipelineInverseSubmission final {
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
-          typename Submission = PipelineInverseSubmission>
+          typename Submission = PipelineInverseSubmission,
+          typename Allocator = PipelineRetentionAllocator>
 [[nodiscard]] auto submit_gamma_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<ReflectionInput<Real>> input,
 		std::size_t placement_base = 1,
-		Submission submission = {})
+		Submission submission = {},
+		Allocator const& allocate = {})
 		-> graph::IndexedNodeTask<ReflectionReady<Real>,
 		                          PipelineStageFailure<Real>> {
 	using Complex = std::complex<Real>;
@@ -798,6 +801,35 @@ template <graph::GraphExecutor Executor,
 		return body_failure_task<ReflectionReady<Real>>(planner,
 		                                                std::move(failure));
 	}
+	// Reserve immutable output ownership before inverse work can produce gamma.
+	// The kernel keeps its existing workspace-owned vector; completion moves it
+	// into this admitted slot without allocating or copying coefficients.
+	auto bytes = checked_multiply(count, sizeof(Complex));
+	auto reservation = reserve_pipeline_artifact<std::vector<Complex>>(
+			input->prepared.retention,
+			input->prepared.retention.policy.reflection_coefficients, bytes,
+			allocate);
+	if (!reservation)
+		return body_failure_task<ReflectionReady<Real>>(
+				planner, std::move(reservation.error()));
+	input->prepared.retention = reservation->state;
+	if (input->prepared.retention.evidence)
+		input->prepared.retention.evidence->nlft = evidence;
+	auto data = std::shared_ptr<ReflectionData<Real>>{};
+	try {
+		data = allocate.template operator()<ReflectionData<Real>>(
+				ReflectionData<Real>{.input = input, .nlft = evidence});
+	} catch (std::bad_alloc const&) {
+		return body_failure_task<ReflectionReady<Real>>(
+				planner, resource_failure<Real>(
+										 PipelineInfrastructureFailureKind::allocation_failure, 0,
+										 0, prepared_partial(input->prepared)));
+	} catch (std::length_error const&) {
+		return body_failure_task<ReflectionReady<Real>>(
+				planner,
+				resource_failure<Real>(PipelineInfrastructureFailureKind::length_error,
+				                       0, 0, prepared_partial(input->prepared)));
+	}
 	auto const attachment =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
 	auto submitted =
@@ -806,8 +838,10 @@ template <graph::GraphExecutor Executor,
 			           polynomial::Laurent<Complex>{input->prepared.target},
 			           std::move(*placement));
 	if (!submitted) {
-		return body_failure_task<ReflectionReady<Real>>(
-				planner, map_nlft_failure<Real>(submitted.error()));
+		auto failure = map_nlft_failure<Real>(submitted.error());
+		failure.evidence = prepared_partial(input->prepared);
+		return body_failure_task<ReflectionReady<Real>>(planner,
+		                                                std::move(failure));
 	}
 	auto gamma = std::move(submitted->reflection_coefficients);
 	auto workspace = std::move(submitted->workspace);
@@ -820,8 +854,8 @@ template <graph::GraphExecutor Executor,
 	auto attached = graph::dataflow_leaf(
 			context, attachment, graph::SemanticNode::reconstruction_certified, 0,
 			std::move(mapped),
-			[input = std::move(input), gamma = std::move(gamma),
-			 workspace = std::move(workspace), evidence](
+			[data = std::move(data), reservation = std::move(*reservation),
+			 gamma = std::move(gamma), workspace = std::move(workspace)](
 					nlft_graph::ResidentInverseAuxiliary<Complex>&& auxiliary) mutable
 					-> std::expected<ReflectionReleaseState<Real>,
 					                 PipelineStageFailure<Real>> {
@@ -833,13 +867,11 @@ template <graph::GraphExecutor Executor,
 					auto released_residence = std::move(auxiliary.residence);
 					static_cast<void>(released_residence);
 				}
-				auto detached =
-						std::make_shared<std::vector<Complex>>(std::move(*gamma));
+				auto detached = reservation.commit(std::move(*gamma));
+				if (reservation.state.policy.reflection_coefficients)
+					reservation.state.evidence->reflection_coefficients = detached;
 				gamma.reset();
-				auto data = std::make_shared<ReflectionData<Real>>(
-						ReflectionData<Real>{.input = std::move(input),
-						                     .reflection_coefficients = std::move(detached),
-						                     .nlft = evidence});
+				data->reflection_coefficients = std::move(detached);
 				return ReflectionReleaseState<Real>{.data = std::move(data),
 				                                    .workspace = std::move(workspace)};
 			});

@@ -206,6 +206,9 @@ struct PipelineRetentionOptions final {
 	/** Retain reusable admission together with its source, target and bound. */
 	bool admitted_target{false};
 	bool completion{false};
+	/** Retain completed inverse coefficients without selecting response analysis.
+	 */
+	bool reflection_coefficients{false};
 	/** Cumulative admitted payload/owner bytes, excluding allocator metadata. */
 	std::size_t max_bytes{std::size_t{1} << 30U};
 };
