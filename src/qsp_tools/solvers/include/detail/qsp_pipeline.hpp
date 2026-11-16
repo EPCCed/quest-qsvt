@@ -911,10 +911,7 @@ template <PipelineReal Real>
 template <PipelineReal Real>
 [[nodiscard]] auto valid_common_options(PipelineOptions<Real> const& options)
 		-> bool {
-	return (!options.analysis.phase_certificate ||
-	        (options.analysis.direct_certificate.max_work != 0 &&
-	         options.analysis.direct_certificate.max_workspace_bytes != 0)) &&
-	       valid_tolerance(options.completion_tolerance) &&
+	return valid_tolerance(options.completion_tolerance) &&
 	       valid_tolerance(options.required_contractivity_margin) &&
 	       valid_tolerance(options.gamma_reconstruction_tolerance) &&
 	       valid_tolerance(options.gamma_response_tolerance) &&
