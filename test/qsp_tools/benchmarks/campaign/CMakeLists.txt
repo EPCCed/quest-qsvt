@@ -8,6 +8,7 @@ target_sources(
 		rows_lifecycle_process_tests.cpp
 		solver_correctness_tests.cpp
 		control_response_tests.cpp
+		execution_failure_tests.cpp
 		test_cases.inc.hpp
 		../../nlft_bench_contract_header_check.cpp
 		../../nlft_bench_exchange_header_check.cpp
