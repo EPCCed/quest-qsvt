@@ -15,8 +15,14 @@ TEST_CASE(
 			{Complex{0.125, 0.0}, Complex{}, Complex{0.125, 0.0}}, 0};
 	SECTION("Converted Monomial coefficients") {}
 	SECTION("Laurent coefficients retain their existing analytic meaning") {
-		input = bench::laurent_poly{{Complex{0.25, 0.0}}, 2};
-		expected = bench::laurent_poly{{Complex{0.25, 0.0}}, 2};
+		// Parentheses separate the offset from the coefficient list: an outer
+		// braced initializer can interpret 2 as a second complex coefficient.
+		input = bench::laurent_poly({Complex{0.25, 0.0}}, 2);
+		expected = bench::laurent_poly({Complex{0.25, 0.0}}, 2);
+		auto const& stored = std::get<bench::laurent_poly>(input);
+		REQUIRE(stored.offset() == 2);
+		REQUIRE(stored.size() == 1);
+		REQUIRE(stored.coeffs_dense()[0] == Complex{0.25, 0.0});
 	}
 	auto report = bench::run_solver_once(input, 2);
 	INFO((report ? "synthesis succeeded"
