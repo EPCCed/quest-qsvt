@@ -1,5 +1,7 @@
 #include "detail.hpp"
 
+#include <algorithm>
+
 #include <config/config.hpp>
 
 namespace qsvt::driver {
@@ -148,7 +150,8 @@ namespace {
 		Eigen::VectorXcd const& extracted,
 		double rhs_norm,
 		double sigma_max,
-		double reciprocal_scale) -> Eigen::VectorXcd {
+		double reciprocal_scale)
+		-> std::expected<Eigen::VectorXcd, std::string> {
 	int rhs_exponent{};
 	int sigma_exponent{};
 	int reciprocal_exponent{};
@@ -166,10 +169,24 @@ namespace {
 	};
 	// Keep every intermediate in the normal range; only the final scalbn may
 	// produce a subnormal physical component.
-	return extracted.unaryExpr([&](std::complex<double> amplitude) {
-		return std::complex<double>{scale_component(amplitude.real()),
-		                            scale_component(amplitude.imag())};
-	});
+	Eigen::VectorXcd solution =
+			extracted.unaryExpr([&](std::complex<double> amplitude) {
+				return std::complex<double>{scale_component(amplitude.real()),
+				                            scale_component(amplitude.imag())};
+			});
+	auto const has_nonzero_component = [](Eigen::VectorXcd const& vector) {
+		return std::ranges::any_of(vector, [](std::complex<double> amplitude) {
+			return amplitude != std::complex<double>{};
+		});
+	};
+	// Individual components may round to zero at the subnormal boundary.
+	// Reject non-finite output or loss of the entire nonzero physical vector.
+	if (!solution.allFinite() ||
+	    (!has_nonzero_component(solution) && has_nonzero_component(extracted))) {
+		return std::unexpected(
+				"Physical solution is outside the representable floating-point range");
+	}
+	return solution;
 }
 
 template <typename Execution>
@@ -764,14 +781,18 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 			}
 			Eigen::VectorXcd const direction = crop_original_solution(
 					*extracted, solve_info->problem_geometry.original_cols);
+			std::optional<Eigen::VectorXcd> physical_solution;
 			if (config.solution_output) {
-				auto const solution = reconstruct_physical_solution(
+				auto solution = reconstruct_physical_solution(
 						direction, *rhs_norm, solve_info->sigma_max,
 						solve_scale->reciprocal_scale);
-				if (!write_state_vector(*config.solution_output, solution)) {
+				if (!solution) {
+					spdlog::error("{}", solution.error());
 					return EXIT_FAILURE;
 				}
+				physical_solution = std::move(*solution);
 			}
+			std::optional<Eigen::VectorXcd> normalized_state;
 			if (config.state_output) {
 				// A common physical scale cannot change the normalized direction.
 				auto normalized = normalize_solution(
@@ -780,9 +801,15 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 					spdlog::error("{}", normalized.error());
 					return EXIT_FAILURE;
 				}
-				if (!write_state_vector(*config.state_output, *normalized)) {
-					return EXIT_FAILURE;
-				}
+				normalized_state = std::move(*normalized);
+			}
+			if (physical_solution &&
+			    !write_state_vector(*config.solution_output, *physical_solution)) {
+				return EXIT_FAILURE;
+			}
+			if (normalized_state &&
+			    !write_state_vector(*config.state_output, *normalized_state)) {
+				return EXIT_FAILURE;
 			}
 		}
 	}
