@@ -3,6 +3,8 @@
 #include "detail/remez_resources.hpp"
 #include "qsp_approximation.hpp"
 
+#include <array>
+#include <tuple>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -176,6 +178,46 @@ struct ToleranceResult final {
 	std::size_t planned_peak_bytes{};
 };
 
+/** Conservative producer tariff and simultaneously live producer payload.
+ * Result ownership, validation, retained candidates and history are additional.
+ */
+struct ConstructionResources final {
+	std::size_t work_units{};
+	std::size_t peak_bytes{};
+};
+
+/** One selected method invocation, including unsuccessful producers. */
+struct StrategyAttemptRecord final {
+	std::string_view method;
+	int precision_digits{};
+	std::size_t producer_attempts{};
+	std::optional<Failure> failure;
+	bool accepted{};
+};
+
+/** Native candidate ownership and one cumulative budget for a static strategy.
+ * Only the first stage_count compact records were entered. History remains
+ * optional and contains completed criterion observations only.
+ */
+template <critical_point::interval_real Real, std::size_t StageCount>
+struct StrategyResult final {
+	using candidate_type = std::variant<ChebyshevApproximation<Real>>;
+	std::optional<candidate_type> result;
+	std::optional<CriterionObservation<Real>> accepted_error;
+	std::optional<candidate_type> last;
+	std::optional<CriterionObservation<Real>> last_error;
+	std::optional<candidate_type> best;
+	std::optional<CriterionObservation<Real>> best_error;
+	std::vector<AttemptRecord<Real>> history;
+	std::optional<Failure> failure;
+	AcceptanceCriterion<Real> criterion;
+	std::size_t attempts{};
+	std::size_t charged_work{};
+	std::size_t planned_peak_bytes{};
+	std::array<StrategyAttemptRecord, StageCount> outcomes{};
+	std::size_t stage_count{};
+};
+
 /** @cond INTERNAL */
 namespace detail {
 [[nodiscard]] inline auto search_resource_failure(Resource resource,
@@ -190,6 +232,98 @@ namespace detail {
 		failure.available_bytes = available;
 	}
 	return failure;
+}
+
+template <typename Method, critical_point::interval_real Real>
+	requires requires(Method const& method,
+	                  FixedDegreeRequest<Real> const& request,
+	                  int degree) {
+		typename decltype(method.resource_plan(request, degree))::value_type;
+		requires std::same_as<
+				typename decltype(method.resource_plan(request, degree))::error_type,
+				Failure>;
+		{ method.resource_plan(request, degree)->work_units }
+				-> std::same_as<std::size_t&>;
+		{ method.resource_plan(request, degree)->peak_bytes }
+				-> std::same_as<std::size_t&>;
+	}
+[[nodiscard]] auto constructor_resources(
+		Method const& method, FixedDegreeRequest<Real> const& request, int degree)
+		-> std::expected<ConstructionResources, Failure> {
+	auto plan = method.resource_plan(request, degree);
+	if (!plan) {
+		return std::unexpected(plan.error());
+	}
+	return ConstructionResources{plan->work_units, plan->peak_bytes};
+}
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto constructor_resources(
+		CertifiedRemez<Real> const& method,
+		FixedDegreeRequest<Real> const&,
+		int degree) -> std::expected<ConstructionResources, Failure> {
+	if (method.config.verbose()) {
+		return std::unexpected(Failure{.code = FailureCode::unsupported_request});
+	}
+	// Preserve Remez's constructor-local workspace cap and original quantities.
+	auto alternation = remez::detail::size_alternation_system<Real>(degree);
+	if (!alternation) {
+		return std::unexpected(Failure{.code = FailureCode::resource_overflow,
+		                               .remez_cause = alternation.error()});
+	}
+	if (alternation->workspace_bytes > method.config.max_workspace_bytes()) {
+		auto failure = search_resource_failure(
+				Resource::modeled_bytes, alternation->workspace_bytes,
+				method.config.max_workspace_bytes());
+		failure.remez_cause = remez::RemezFailure::ResourceLimit;
+		return std::unexpected(std::move(failure));
+	}
+	auto plan = remez::detail::plan_remez_resources<Real>(degree, method.config);
+	if (!plan) {
+		return std::unexpected(Failure{
+				.code = plan.error() == remez::RemezFailure::ResourceOverflow
+				            ? FailureCode::resource_overflow
+				            : FailureCode::construction_failure,
+				.remez_cause = plan.error()});
+	}
+	return ConstructionResources{plan->planned_work_units,
+	                               plan->producer_peak_payload_bytes};
+}
+
+template <typename Method, typename Executor, typename Function, typename Real>
+concept ResourcePlannedConstructor =
+		FixedDegreeConstructor<Method, Executor, Function, Real> &&
+		requires(Method const& method, Executor const& executor,
+		         ScaledTarget<Function, Real> const& target,
+		         FixedDegreeRequest<Real> const& request) {
+			{ method.supports(request) } -> std::convertible_to<bool>;
+			{ constructor_resources(method, request, 0) } ->
+					std::same_as<std::expected<ConstructionResources, Failure>>;
+			{ method.construct_candidate(executor, target, request) } ->
+					std::same_as<decltype(method(executor, target, request))>;
+		};
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto candidate_bytes(ChebyshevApproximation<Real> const& value)
+		-> std::size_t {
+	return value.modeled_storage_bytes();
+}
+template <typename... Candidates>
+[[nodiscard]] auto candidate_bytes(std::variant<Candidates...> const& value)
+		-> std::size_t {
+	return std::visit(
+			[](auto const& candidate) { return candidate_bytes(candidate); }, value);
+}
+template <critical_point::interval_real Real>
+[[nodiscard]] auto candidate_identity(ChebyshevApproximation<Real> const& value)
+		-> void const* {
+	return std::addressof(value.polynomial());
+}
+template <typename... Candidates>
+[[nodiscard]] auto candidate_identity(std::variant<Candidates...> const& value)
+		-> void const* {
+	return std::visit(
+			[](auto const& candidate) { return candidate_identity(candidate); }, value);
 }
 
 template <critical_point::interval_real Real, typename Function>
@@ -249,22 +383,25 @@ template <critical_point::interval_real Real, typename Function>
 // Shared-owner allocation is statically selected before candidate production.
 // Failure publication only transfers the previously committed owners.
 template <typename Executor,
+          typename Method,
           critical_point::interval_real Real,
           typename Function,
-          typename Allocator>
+          typename Allocator,
+          typename Outcome>
 	requires hpx::traits::is_two_way_executor_v<Executor> &&
-	         remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
-[[nodiscard]] auto approximate_tolerance(Executor executor,
-                                         CertifiedRemez<Real> const& method,
-                                         Function&& function,
-                                         ToleranceRequest<Real> const& request,
-                                         Allocator const& allocate)
-		-> ToleranceResult<Real> {
-	auto outcome = ToleranceResult<Real>{.criterion = request.criterion()};
-	auto fail = [&](Failure failure) {
-		outcome.failure = std::move(failure);
-		return std::move(outcome);
-	};
+	         ResourcePlannedConstructor<Method, Executor,
+	                                   std::remove_cvref_t<Function>, Real>
+auto run_tolerance_search(
+		Executor executor,
+		Method const& method,
+		Function&& function,
+		ToleranceRequest<Real> const& request,
+		Allocator const& allocate,
+		Outcome& outcome,
+		std::size_t additional_bytes = 0,
+		std::optional<std::size_t> total_history_capacity = std::nullopt) -> void {
+	outcome.failure.reset();
+	auto fail = [&](Failure failure) { outcome.failure = std::move(failure); };
 	auto const& original = request.construction();
 	auto const retain_last = request.retention() != CandidateRetention::none;
 	auto const retain_best =
@@ -272,15 +409,22 @@ template <typename Executor,
 	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
 	auto const step = static_cast<std::size_t>(request.degree_step());
 	auto degree = static_cast<std::size_t>(original.degree());
-	if (method.config.verbose() || !method.supports(original)) {
+	if (!method.supports(original)) {
 		return fail(Failure{.code = FailureCode::unsupported_request});
+	}
+	if constexpr (std::same_as<Method, CertifiedRemez<Real>>) {
+		if (method.config.verbose()) {
+			return fail(Failure{.code = FailureCode::unsupported_request});
+		}
 	}
 	using Size = remez::detail::ResourceSize;
 	// The validated step is positive. Guard subtraction for an empty schedule,
 	// then check its count and byte products before reserving any storage.
-	auto const history_capacity = request.retain_history() && degree <= maximum
-	                                  ? Size{(maximum - degree) / step} + 1U
-	                                  : Size{0};
+	auto const history_capacity =
+			total_history_capacity ? Size{*total_history_capacity}
+			: request.retain_history() && degree <= maximum
+			    ? Size{(maximum - degree) / step} + 1U
+			    : Size{0};
 	auto const history_bytes =
 			request.retain_history()
 	        ? history_capacity * sizeof(AttemptRecord<Real>) +
@@ -291,29 +435,10 @@ template <typename Executor,
 			return fail(
 					detail::search_resource_failure(Resource::degree, degree, maximum));
 		}
-		// Preserve the constructor's exact pre-solve cap and byte quantities.
-		// This shared sizing pass allocates nothing and does not invoke a target.
-		auto alternation =
-				remez::detail::size_alternation_system<Real>(static_cast<int>(degree));
-		if (!alternation) {
-			return fail(Failure{.code = FailureCode::resource_overflow,
-			                    .remez_cause = alternation.error()});
-		}
-		if (alternation->workspace_bytes > method.config.max_workspace_bytes()) {
-			auto failure = detail::search_resource_failure(
-					Resource::modeled_bytes, alternation->workspace_bytes,
-					method.config.max_workspace_bytes());
-			failure.remez_cause = remez::RemezFailure::ResourceLimit;
-			return fail(std::move(failure));
-		}
-		auto plan = remez::detail::plan_remez_resources<Real>(
-				static_cast<int>(degree), method.config);
+		auto plan =
+				constructor_resources(method, original, static_cast<int>(degree));
 		if (!plan) {
-			return fail(
-					Failure{.code = plan.error() == remez::RemezFailure::ResourceOverflow
-					                    ? FailureCode::resource_overflow
-					                    : FailureCode::construction_failure,
-					        .remez_cause = plan.error()});
+			return fail(std::move(plan.error()));
 		}
 		auto const sampled =
 				request.criterion().evidence == AcceptanceEvidence::equispaced_samples;
@@ -342,18 +467,17 @@ template <typename Executor,
 		// Old last/best stay alive until the new candidate is committed. Sharing
 		// is determined by immutable owner identity, never coefficient equality.
 		// The temporary degree-specific request and stored request also coexist.
-		auto retained =
-				Size{outcome.last ? outcome.last->modeled_storage_bytes() : 0U};
+		auto retained = Size{outcome.last ? candidate_bytes(*outcome.last) : 0U};
 		if (outcome.best &&
-		    (!outcome.last || std::addressof(outcome.best->polynomial()) !=
-		                          std::addressof(outcome.last->polynomial()))) {
-			retained = retained + outcome.best->modeled_storage_bytes();
+		    (!outcome.last || candidate_identity(*outcome.best) !=
+		                          candidate_identity(*outcome.last))) {
+			retained = retained + candidate_bytes(*outcome.best);
 		}
-		auto const peak =
-				retained + plan->producer_peak_payload_bytes + result_bytes + fitting +
-				sizeof(FixedDegreeRequest<Real>) + sample_bytes + history_bytes;
+		auto const peak = retained + plan->peak_bytes + result_bytes + fitting +
+		                  sizeof(FixedDegreeRequest<Real>) + sample_bytes +
+		                  history_bytes + additional_bytes;
 		// Validation, best selection and fixed-arity history recording are prepaid.
-		auto const work = Size{outcome.charged_work} + plan->planned_work_units +
+		auto const work = Size{outcome.charged_work} + plan->work_units +
 		                  Size{2} * (Size{degree} + 1U) + 1U + sample_work +
 		                  (retain_best ? 1U : 0U) +
 		                  (request.retain_history() ? 1U : 0U);
@@ -434,7 +558,7 @@ template <typename Executor,
 			if (accepted) {
 				outcome.result = std::move(*candidate);
 				outcome.accepted_error = std::move(*observation);
-				return outcome;
+				return;
 			}
 		} catch (std::bad_alloc const&) {
 			return fail(Failure{.code = FailureCode::allocation_failure});
@@ -447,6 +571,31 @@ template <typename Executor,
 		}
 		degree = *next;
 	}
+}
+
+template <typename Executor,
+          critical_point::interval_real Real,
+          typename Function,
+          typename Allocator>
+	requires hpx::traits::is_two_way_executor_v<Executor> &&
+	         remez::CertifyingRemezFunction<std::remove_cvref_t<Function>, Real>
+[[nodiscard]] auto approximate_tolerance(Executor executor,
+                                         CertifiedRemez<Real> const& method,
+                                         Function&& function,
+                                         ToleranceRequest<Real> const& request,
+                                         Allocator const& allocate)
+		-> ToleranceResult<Real> {
+	auto outcome = ToleranceResult<Real>{.criterion = request.criterion()};
+	run_tolerance_search(std::move(executor), method,
+	                     std::forward<Function>(function), request, allocate,
+	                     outcome);
+	return outcome;
+}
+
+[[nodiscard]] inline auto permits_retry(Failure const& failure) noexcept -> bool {
+	return failure.code == FailureCode::nonconvergence ||
+	       (failure.code == FailureCode::resource_limit && failure.exhausted &&
+	        failure.exhausted->resource == Resource::degree);
 }
 }  // namespace detail
 /** @endcond */
@@ -486,6 +635,79 @@ template <typename Executor,
 	return detail::approximate_tolerance(
 			std::move(executor), method, std::forward<Function>(function), request,
 			qsp_tools::detail::SharedOwnerAllocator{});
+}
+
+/**
+ * Explicitly try concrete methods in tuple order. Each method names real_type,
+ * implements the fixed-degree constructor and complete-candidate interfaces,
+ * and supplies supports(request) and resource_plan(original_request, degree).
+ * A plan is an expected value with size_t work_units and peak_bytes, or Failure;
+ * it must cover all producer work and simultaneously live producer payload.
+ * CertifiedRemez uses the built-in audited resource plan.
+ *
+ * Only numerical nonconvergence or exhaustion of a method's degree schedule
+ * permits the next method. All other typed failures stop the strategy. Every
+ * method receives the original interpretation and shared resource limits.
+ * Compact outcomes and optional history are admitted before production; later
+ * failure preserves previously committed candidate ownership without copies.
+ */
+template <typename Executor,
+          typename... Methods,
+          critical_point::interval_real Real,
+          typename Function>
+	requires hpx::traits::is_two_way_executor_v<Executor> &&
+	         (sizeof...(Methods) > 0) &&
+	         (std::same_as<typename Methods::real_type, Real> && ...) &&
+	         (detail::ResourcePlannedConstructor<
+							Methods, Executor, std::remove_cvref_t<Function>, Real> && ...)
+[[nodiscard]] auto approximate_tolerance(
+		Executor executor,
+		std::tuple<Methods...> const& strategy,
+		Function&& function,
+		ToleranceRequest<Real> const& request)
+		-> StrategyResult<Real, sizeof...(Methods)> {
+	auto outcome = StrategyResult<Real, sizeof...(Methods)>{};
+	outcome.criterion = request.criterion();
+	using Size = remez::detail::ResourceSize;
+	auto const first = static_cast<std::size_t>(request.construction().degree());
+	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
+	auto const count = request.retain_history() && first <= maximum
+	                       ? (Size{(maximum - first) /
+	                               static_cast<std::size_t>(request.degree_step())} + 1U) *
+	                             sizeof...(Methods)
+	                       : Size{0};
+	if (!count.value) {
+		outcome.failure = Failure{.code = FailureCode::resource_overflow};
+		return outcome;
+	}
+	auto invoke = [&](auto const& method) {
+		if (outcome.result ||
+		    (outcome.failure && !detail::permits_retry(*outcome.failure))) {
+			return;
+		}
+		using Method = std::remove_cvref_t<decltype(method)>;
+		auto& record = outcome.outcomes[outcome.stage_count++];
+		record.method = Method::name;
+		record.precision_digits = std::numeric_limits<Real>::digits;
+		auto const preceding_attempts = outcome.attempts;
+		try {
+			detail::run_tolerance_search(
+					executor, method, function, request,
+					qsp_tools::detail::SharedOwnerAllocator{}, outcome,
+					sizeof(outcome.outcomes), *count.value);
+		} catch (std::bad_alloc const&) {
+			outcome.failure = Failure{.code = FailureCode::allocation_failure};
+		} catch (std::length_error const&) {
+			outcome.failure = Failure{.code = FailureCode::allocation_failure};
+		} catch (...) {
+			outcome.failure = Failure{.code = FailureCode::construction_failure};
+		}
+		record.producer_attempts = outcome.attempts - preceding_attempts;
+		record.failure = outcome.failure;
+		record.accepted = outcome.result.has_value();
+	};
+	std::apply([&](auto const&... methods) { (invoke(methods), ...); }, strategy);
+	return outcome;
 }
 
 }  // namespace qsp_tools::approximation

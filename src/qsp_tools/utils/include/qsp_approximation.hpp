@@ -327,6 +327,7 @@ struct ResultAccess final {
 /** Explicit adapter for the existing certified Remez constructor. */
 template <critical_point::interval_real Real>
 struct CertifiedRemez final {
+	using real_type = Real;
 	static constexpr std::string_view name = "certified_remez";
 	remez::RemezConfig<Real> config{};
 
