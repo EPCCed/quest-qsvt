@@ -3,7 +3,11 @@
 #include "detail/remez_resources.hpp"
 #include "qsp_approximation.hpp"
 
+#include <boost/mp11/algorithm.hpp>
+#include <boost/mp11/list.hpp>
+
 #include <array>
+#include <iterator>
 #include <tuple>
 #include <type_traits>
 #include <variant>
@@ -190,6 +194,7 @@ struct ConstructionResources final {
 struct StrategyAttemptRecord final {
 	std::string_view method;
 	int precision_digits{};
+	ScalarPrecision precision;
 	std::size_t producer_attempts{};
 	std::optional<Failure> failure;
 	bool accepted{};
@@ -199,22 +204,35 @@ struct StrategyAttemptRecord final {
  * Only the first stage_count compact records were entered. History remains
  * optional and contains completed criterion observations only.
  */
-template <critical_point::interval_real Real, std::size_t StageCount>
+template <critical_point::interval_real Real,
+          critical_point::interval_real... Native>
+	requires(sizeof...(Native) > 0)
 struct StrategyResult final {
-	using candidate_type = std::variant<ChebyshevApproximation<Real>>;
+	using candidate_type = boost::mp11::mp_rename<
+			boost::mp11::mp_unique<
+					boost::mp11::mp_list<ChebyshevApproximation<Native>...>>,
+			std::variant>;
+	using observation_type = boost::mp11::mp_rename<
+			boost::mp11::mp_unique<boost::mp11::mp_append<
+					boost::mp11::mp_list<SampledMaximum<Native>,
+					                     UniformUpperBound<Native>>...>>,
+			std::variant>;
+	using history_record_type = boost::mp11::mp_rename<
+			boost::mp11::mp_unique<boost::mp11::mp_list<AttemptRecord<Native>...>>,
+			std::variant>;
 	std::optional<candidate_type> result;
-	std::optional<CriterionObservation<Real>> accepted_error;
+	std::optional<observation_type> accepted_error;
 	std::optional<candidate_type> last;
-	std::optional<CriterionObservation<Real>> last_error;
+	std::optional<observation_type> last_error;
 	std::optional<candidate_type> best;
-	std::optional<CriterionObservation<Real>> best_error;
-	std::vector<AttemptRecord<Real>> history;
+	std::optional<observation_type> best_error;
+	std::vector<history_record_type> history;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
 	std::size_t charged_work{};
 	std::size_t planned_peak_bytes{};
-	std::array<StrategyAttemptRecord, StageCount> outcomes{};
+	std::array<StrategyAttemptRecord, sizeof...(Native)> outcomes{};
 	std::size_t stage_count{};
 };
 
@@ -326,6 +344,113 @@ template <typename... Candidates>
 			[](auto const& candidate) { return candidate_identity(candidate); }, value);
 }
 
+template <typename Outcome>
+[[nodiscard]] auto retained_payload(Outcome const& outcome)
+		-> remez::detail::ResourceSize {
+	auto bytes = remez::detail::ResourceSize{
+			outcome.last ? candidate_bytes(*outcome.last) : 0U};
+	if (outcome.best &&
+	    (!outcome.last || candidate_identity(*outcome.best) !=
+	                          candidate_identity(*outcome.last))) {
+		bytes = bytes + candidate_bytes(*outcome.best);
+	}
+	return bytes;
+}
+
+template <typename Destination, critical_point::interval_real Real>
+auto assign_observation(std::optional<Destination>& destination,
+                        CriterionObservation<Real> const& observation) -> void {
+	std::visit([&](auto const& value) { destination = value; }, observation);
+}
+
+template <typename... Values>
+[[nodiscard]] auto observation_value(std::variant<Values...> const& observation)
+		-> long double {
+	return std::visit(
+			[](auto const& value) { return static_cast<long double>(value.value); },
+			observation);
+}
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto select_history_record(AttemptRecord<Real>& record)
+		-> AttemptRecord<Real>& {
+	return record;
+}
+template <critical_point::interval_real Real, typename... Records>
+[[nodiscard]] auto select_history_record(std::variant<Records...>& record)
+		-> AttemptRecord<Real>& {
+	return record.template emplace<AttemptRecord<Real>>();
+}
+
+[[nodiscard]] constexpr auto covers_precision(ScalarPrecision destination,
+                                               ScalarPrecision source) noexcept
+		-> bool {
+	auto const minimum = [](ScalarPrecision precision) {
+		return precision.min_exponent -
+		       (precision.has_subnormals ? precision.digits : 1);
+	};
+	return destination.radix == source.radix &&
+	       destination.digits >= source.digits &&
+	       destination.min_exponent <= source.min_exponent &&
+	       destination.max_exponent >= source.max_exponent &&
+	       minimum(destination) <= minimum(source);
+}
+
+// Called only after exact widening and all conversion payload/work have been
+// admitted. Factories retain their invariants. Rebuilding derived values may
+// differ from widening their canonical stored values, which is unsupported.
+template <critical_point::interval_real Destination,
+          critical_point::interval_real Source>
+[[nodiscard]] auto promote_request(ToleranceRequest<Source> const& source)
+		-> std::expected<ToleranceRequest<Destination>, Failure> {
+	auto const& original = source.construction();
+	auto const& options = original.options();
+	auto promoted = ToleranceOptions<Destination>{
+			.construction = {
+					.degree = options.degree,
+					.physical_domain = {
+							static_cast<Destination>(options.physical_domain.lower_unchecked()),
+							static_cast<Destination>(options.physical_domain.upper_unchecked())},
+					.normalization = static_cast<Destination>(options.normalization),
+					.strict_slack = static_cast<Destination>(options.strict_slack),
+					.required_contractivity_margin =
+							static_cast<Destination>(options.required_contractivity_margin),
+					.parity = options.parity,
+					.max_result_bytes = options.max_result_bytes},
+			.criterion = {
+					.tolerance = static_cast<Destination>(source.criterion().tolerance),
+					.evidence = source.criterion().evidence,
+					.norm = source.criterion().norm,
+					.samples_per_interval = source.criterion().samples_per_interval},
+			.limits = source.limits(),
+			.degree_step = source.degree_step(),
+			.retention = source.retention(),
+			.retain_history = source.retain_history()};
+	promoted.construction.fitting_set.reserve(original.fitting_set().size());
+	std::ranges::transform(
+			original.fitting_set(),
+			std::back_inserter(promoted.construction.fitting_set),
+			[](auto const& interval) {
+				return critical_point::interval_t<Destination>{
+						static_cast<Destination>(interval.lower_unchecked()),
+						static_cast<Destination>(interval.upper_unchecked())};
+			});
+	auto result = ToleranceRequest<Destination>::create(std::move(promoted));
+	if (!result) {
+		return std::unexpected(result.error());
+	}
+	auto const& mapped = result->construction();
+	if (mapped.output_scale() !=
+	        static_cast<Destination>(original.output_scale()) ||
+	    mapped.domain_map().center() !=
+	        static_cast<Destination>(original.domain_map().center()) ||
+	    mapped.domain_map().scale() !=
+	        static_cast<Destination>(original.domain_map().scale())) {
+		return std::unexpected(Failure{.code = FailureCode::unsupported_request});
+	}
+	return result;
+}
+
 template <critical_point::interval_real Real, typename Function>
 [[nodiscard]] auto observe_criterion(
 		ChebyshevApproximation<Real> const& candidate,
@@ -427,7 +552,9 @@ auto run_tolerance_search(
 			    : Size{0};
 	auto const history_bytes =
 			request.retain_history()
-	        ? history_capacity * sizeof(AttemptRecord<Real>) +
+	        ? history_capacity *
+	                  sizeof(typename std::remove_cvref_t<
+	                         decltype(outcome.history)>::value_type) +
 	              sizeof(outcome.history)
 	        : Size{0};
 	for (;;) {
@@ -467,12 +594,7 @@ auto run_tolerance_search(
 		// Old last/best stay alive until the new candidate is committed. Sharing
 		// is determined by immutable owner identity, never coefficient equality.
 		// The temporary degree-specific request and stored request also coexist.
-		auto retained = Size{outcome.last ? candidate_bytes(*outcome.last) : 0U};
-		if (outcome.best &&
-		    (!outcome.last || candidate_identity(*outcome.best) !=
-		                          candidate_identity(*outcome.last))) {
-			retained = retained + candidate_bytes(*outcome.best);
-		}
+		auto const retained = retained_payload(outcome);
 		auto const peak = retained + plan->peak_bytes + result_bytes + fitting +
 		                  sizeof(FixedDegreeRequest<Real>) + sample_bytes +
 		                  history_bytes + additional_bytes;
@@ -527,16 +649,14 @@ auto run_tolerance_search(
 				return fail(std::move(observation.error()));
 			}
 			if (retain_last) {
-				outcome.last_error = *observation;
+				assign_observation(outcome.last_error, *observation);
 			}
-			auto const error = std::visit(
-					[](auto const& value) { return value.value; }, *observation);
+			auto const error = observation_value(*observation);
 			if (retain_best &&
 			    (!outcome.best_error ||
-			     error < std::visit([](auto const& value) { return value.value; },
-			                        *outcome.best_error))) {
+			     error < observation_value(*outcome.best_error))) {
 				outcome.best = *candidate;
-				outcome.best_error = *observation;
+				assign_observation(outcome.best_error, *observation);
 			}
 			auto const accepted = error <= request.criterion().tolerance;
 			if (request.retain_history()) {
@@ -546,7 +666,8 @@ auto run_tolerance_search(
 						std::is_nothrow_default_constructible_v<AttemptRecord<Real>>);
 				static_assert(
 						std::is_nothrow_copy_assignable_v<CriterionObservation<Real>>);
-				auto& record = outcome.history.emplace_back();
+				auto& record =
+						select_history_record<Real>(outcome.history.emplace_back());
 				record.degree = static_cast<int>(degree);
 				record.method = candidate->method();
 				record.precision_digits = candidate->precision_digits();
@@ -557,7 +678,7 @@ auto run_tolerance_search(
 			}
 			if (accepted) {
 				outcome.result = std::move(*candidate);
-				outcome.accepted_error = std::move(*observation);
+				assign_observation(outcome.accepted_error, *observation);
 				return;
 			}
 		} catch (std::bad_alloc const&) {
@@ -596,6 +717,74 @@ template <typename Executor,
 	return failure.code == FailureCode::nonconvergence ||
 	       (failure.code == FailureCode::resource_limit && failure.exhausted &&
 	        failure.exhausted->resource == Resource::degree);
+}
+
+template <typename Executor,
+          typename Method,
+          typename Function,
+          critical_point::interval_real Real,
+          typename Outcome>
+auto run_native_search(Executor executor,
+                       Method const& method,
+                       Function const& function,
+                       ToleranceRequest<Real> const& request,
+                       Outcome& outcome,
+                       std::size_t history_capacity) -> void {
+	using Native = typename Method::real_type;
+	auto const records = sizeof(outcome.outcomes);
+	if constexpr (std::same_as<Native, Real>) {
+		run_tolerance_search(executor, method, function, request,
+		                     qsp_tools::detail::SharedOwnerAllocator{}, outcome,
+		                     records, history_capacity);
+	} else {
+		using Size = remez::detail::ResourceSize;
+		using Promoted = std::expected<ToleranceRequest<Native>, Failure>;
+		using Fixed = std::expected<FixedDegreeRequest<Native>, Failure>;
+		auto const intervals = Size{request.construction().fitting_set().size()};
+		auto const fitting = intervals * sizeof(critical_point::interval_t<Native>);
+		auto const history =
+				request.retain_history()
+				    ? Size{history_capacity} *
+				              sizeof(typename Outcome::history_record_type) +
+				          sizeof(outcome.history)
+				    : Size{0};
+		// Factories move one fitting buffer through their option/request values.
+		// Conservatively count their coexisting descriptors and return envelopes.
+		auto const conversion =
+				fitting + Size{4} * sizeof(ToleranceOptions<Native>) +
+				Size{3} * sizeof(Promoted) + Size{2} * sizeof(Fixed);
+		auto const peak = retained_payload(outcome) + records + history + conversion;
+		auto const live_request = fitting + sizeof(Promoted) + records;
+		// Fixed scalar-field, map, criterion and factory visits plus interval
+		// endpoint conversion and validation. No candidate coefficients convert.
+		auto const work = Size{outcome.charged_work} + 32U + Size{8} * intervals;
+		if (!peak.value || !live_request.value || !work.value) {
+			outcome.failure = Failure{.code = FailureCode::resource_overflow};
+			return;
+		}
+		if (*work.value > request.limits().max_work) {
+			outcome.failure = search_resource_failure(
+					Resource::logical_work, *work.value, request.limits().max_work);
+			return;
+		}
+		if (*peak.value > request.limits().max_resident_bytes) {
+			outcome.failure = search_resource_failure(
+					Resource::modeled_bytes, *peak.value,
+					request.limits().max_resident_bytes);
+			return;
+		}
+		outcome.charged_work = *work.value;
+		outcome.planned_peak_bytes =
+				std::max(outcome.planned_peak_bytes, *peak.value);
+		auto promoted = promote_request<Native>(request);
+		if (!promoted) {
+			outcome.failure = std::move(promoted.error());
+			return;
+		}
+		run_tolerance_search(executor, method, function, *promoted,
+		                     qsp_tools::detail::SharedOwnerAllocator{}, outcome,
+		                     *live_request.value, history_capacity);
+	}
 }
 }  // namespace detail
 /** @endcond */
@@ -650,6 +839,15 @@ template <typename Executor,
  * method receives the original interpretation and shared resource limits.
  * Compact outcomes and optional history are admitted before production; later
  * failure preserves previously committed candidate ownership without copies.
+ *
+ * Native precision may stay the same or increase in significand and range.
+ * Promotion is prepaid and preserves the original criterion, fitting set,
+ * normalization/slack and required margin. A changed stored affine map or
+ * output scale is unsupported and stops before the target is called. Results,
+ * retained candidates, observations and history keep their native precision;
+ * no coefficient narrowing or transfer of evidence to rounded coefficients
+ * occurs. The callable must represent the same mathematical target at every
+ * selected precision.
  */
 template <typename Executor,
           typename... Methods,
@@ -657,16 +855,16 @@ template <typename Executor,
           typename Function>
 	requires hpx::traits::is_two_way_executor_v<Executor> &&
 	         (sizeof...(Methods) > 0) &&
-	         (std::same_as<typename Methods::real_type, Real> && ...) &&
 	         (detail::ResourcePlannedConstructor<
-							Methods, Executor, std::remove_cvref_t<Function>, Real> && ...)
+							Methods, Executor, std::remove_cvref_t<Function>,
+							typename Methods::real_type> && ...)
 [[nodiscard]] auto approximate_tolerance(
 		Executor executor,
 		std::tuple<Methods...> const& strategy,
 		Function&& function,
 		ToleranceRequest<Real> const& request)
-		-> StrategyResult<Real, sizeof...(Methods)> {
-	auto outcome = StrategyResult<Real, sizeof...(Methods)>{};
+		-> StrategyResult<Real, typename Methods::real_type...> {
+	auto outcome = StrategyResult<Real, typename Methods::real_type...>{};
 	outcome.criterion = request.criterion();
 	using Size = remez::detail::ResourceSize;
 	auto const first = static_cast<std::size_t>(request.construction().degree());
@@ -680,6 +878,7 @@ template <typename Executor,
 		outcome.failure = Failure{.code = FailureCode::resource_overflow};
 		return outcome;
 	}
+	auto previous_precision = ScalarPrecision::of<Real>();
 	auto invoke = [&](auto const& method) {
 		if (outcome.result ||
 		    (outcome.failure && !detail::permits_retry(*outcome.failure))) {
@@ -688,13 +887,18 @@ template <typename Executor,
 		using Method = std::remove_cvref_t<decltype(method)>;
 		auto& record = outcome.outcomes[outcome.stage_count++];
 		record.method = Method::name;
-		record.precision_digits = std::numeric_limits<Real>::digits;
+		using Native = typename Method::real_type;
+		record.precision = ScalarPrecision::of<Native>();
+		record.precision_digits = record.precision.digits;
 		auto const preceding_attempts = outcome.attempts;
 		try {
-			detail::run_tolerance_search(
-					executor, method, function, request,
-					qsp_tools::detail::SharedOwnerAllocator{}, outcome,
-					sizeof(outcome.outcomes), *count.value);
+			if (!detail::covers_precision(record.precision, previous_precision)) {
+				outcome.failure = Failure{.code = FailureCode::unsupported_request};
+			} else {
+				previous_precision = record.precision;
+				detail::run_native_search(executor, method, function, request, outcome,
+				                          *count.value);
+			}
 		} catch (std::bad_alloc const&) {
 			outcome.failure = Failure{.code = FailureCode::allocation_failure};
 		} catch (std::length_error const&) {
