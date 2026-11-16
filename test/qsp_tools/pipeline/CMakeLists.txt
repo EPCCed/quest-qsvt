@@ -35,6 +35,11 @@ target_sources(
 			numerical_default_control_tests.cpp
 			numerical_default_control_runtime_tests.cpp
 			numerical_default_test_support.hpp
+			synthesis_admission_phase_tests.cpp
+			synthesis_admission_phase_runtime_tests.cpp
+			synthesis_admission_control_tests.cpp
+			synthesis_admission_control_runtime_tests.cpp
+			synthesis_admission_test_support.hpp
 			numerical_root_publication_tests.cpp
 			optional_phase_analysis_tests.cpp
 			optional_diagnostic_tests.cpp

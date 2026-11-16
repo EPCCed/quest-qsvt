@@ -97,4 +97,40 @@ TEST_CASE("A total-source ownership cap preserves the target phase certificate",
 	CHECK(accepted.error().result.analysis.phase_certificate->has_value());
 }
 
+TEST_CASE("Total acceptance rejects another output's certificate",
+          "[unit][qsp][pipeline][phase-total-binding][phase][sequenced]") {
+	auto options = Options{};
+	options.analysis.phase_total_certificate = true;
+	auto run = [&](Real coefficient) {
+		auto request = make_polynomial_phase_request(
+				Polynomial{{Scalar{coefficient, 0.0}}, 0}, options);
+		REQUIRE(request);
+		return run_qsp(qsp_tools::execution::SequencedExecutor{},
+		               std::move(*request));
+	};
+	auto first = run(0.25);
+	auto second = run(0.125);
+	REQUIRE(first);
+	REQUIRE(second);
+	auto const requirements = PhaseRequirements<Real>{.max_response_error = 1e-8,
+	                                                 .max_total_error = 1e-8};
+	REQUIRE(require_certified(*first, requirements));
+	REQUIRE(require_certified(*second, requirements));
+	auto const output = first->numerical;
+	REQUIRE(output != second->numerical);
+	// Preserve A's numerical value and phase proof; replace only its total.
+	first->analysis.total_certificate = second->analysis.total_certificate;
+	REQUIRE(first->analysis.phase_certificate->value().numerical() == output);
+	REQUIRE(first->analysis.total_certificate->value().numerical() ==
+	        second->numerical);
+	auto rejected = require_certified(std::move(*first), requirements);
+	REQUIRE_FALSE(rejected);
+	CHECK(rejected.error().reason == CertifiedAcceptanceFailure::output_mismatch);
+	CHECK(rejected.error().result.numerical == output);
+	CHECK(rejected.error().result.analysis.phase_certificate->value().numerical() ==
+	      output);
+	CHECK(rejected.error().result.analysis.total_certificate->value().numerical() ==
+	      second->numerical);
+}
+
 }  // namespace
