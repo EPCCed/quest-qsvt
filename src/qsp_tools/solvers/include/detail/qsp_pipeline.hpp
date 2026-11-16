@@ -222,8 +222,9 @@ struct PipelineAnalysisOptions final {
 	bool fast_diagnostic{false};
 	direct_certificate::Options direct_certificate{};
 	nlft::Options forward_nlft{};
-	/** Retained exact target association and analysis values, excluding allocator
-	 * metadata. */
+	/** Cumulative selected-analysis payload and exact associations, including
+	 * original-source evidence for a total certificate; excludes mandatory
+	 * numerical output and allocator metadata. */
 	std::size_t max_owned_bytes{std::size_t{1} << 30U};
 };
 
@@ -456,7 +457,7 @@ struct PipelineExecutionFailure final {
 	PipelineExecutionFailureCause cause;
 };
 
-/** A selected additional analysis was attempted but is unavailable. */
+/** Selected additional analysis is unavailable, including planner failure. */
 template <PipelineReal Real>
 struct PipelineAnalysisFailure final {
 	PipelineFailureLocation location;
@@ -464,7 +465,7 @@ struct PipelineAnalysisFailure final {
 	PipelineExecutionFailureCause cause;
 };
 
-/** Unrequested, completed, or attempted-but-unavailable additional analysis. */
+/** Unrequested, completed, or selected-but-unavailable additional analysis. */
 template <typename Value, PipelineReal Real>
 using AnalysisOutcome =
 		std::optional<std::expected<Value, PipelineAnalysisFailure<Real>>>;
