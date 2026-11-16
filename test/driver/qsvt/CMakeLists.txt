@@ -30,9 +30,17 @@ target_link_libraries(
 if(MPI_FOUND)
 	target_link_libraries(unit_tests_qsvt_driver PRIVATE MPI::MPI_CXX)
 endif()
+target_compile_definitions(
+	unit_tests_qsvt_driver PRIVATE
+		QSVT_PARITY_CMAKE_COMMAND="${CMAKE_COMMAND}"
+		QSVT_PARITY_CLI_EXECUTABLE="$<TARGET_FILE:qsvt_bin>"
+		QSVT_PARITY_CLI_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/verify_solve_phase_parity.cmake"
+)
+add_dependencies(unit_tests_qsvt_driver qsvt_bin)
 
 catch_discover_tests(
 	unit_tests_qsvt_driver
+	TEST_SPEC "~[.cli-parity]"
 	TEST_PREFIX
 	"unittests.qsvt_driver."
 	REPORTER
@@ -43,6 +51,11 @@ catch_discover_tests(
 	"unittests.qsvt_driver."
 	OUTPUT_SUFFIX
 	.xml
+)
+
+add_test(
+	NAME qsvt_cli.solve_explicit_phase_parity
+	COMMAND unit_tests_qsvt_driver "[.cli-parity]"
 )
 
 add_executable(unit_tests_qsp_execution qsp_execution_tests.cpp)

@@ -15,6 +15,7 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
 | `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
+| `TEMPLATE_TEST_COMPILE_JOBS` | `1` | Maximum concurrent Ninja compile jobs in the template-heavy QSP test pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
@@ -52,6 +53,18 @@ filesystem.
 GNU builds also apply these settings privately to `unit_tests_weiss_tasks`,
 whose translation unit instantiates the certified task graph. This test-specific
 setting is independent of the driver option and does not change consumer flags.
+
+`quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS` controls the shared Ninja compile pool
+for the existing template-heavy QSP test and harness targets, including Remez.
+The default `1` keeps these translation units serial even when the overall
+build allows more jobs. On a builder with enough memory, configure with
+`-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=4` and build with `--parallel 4` to
+allow up to four pool jobs. The overall build parallelism remains an upper
+bound. Choose the value to fit the builder's available memory; this setting is
+not a memory limit. It applies only when the top-level test tree is enabled
+with a Ninja generator; other generators retain their normal scheduling.
+Zero, negative, fractional, malformed, and out-of-range values fail at
+configuration. Compiler flags and installed consumer targets are unaffected.
 
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
@@ -203,6 +216,7 @@ target below has that baseline unless the availability column says otherwise.
 | IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
+| `documentation_example_qsp_tolerance_search` | Compile the exact tolerance-search guide example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
 | `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | The configured `Python3_EXECUTABLE` and installed oracle dependencies. |
 | `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. Validation prefers canonical `clang-format-22` and falls back to a plain `clang-format` executable for platforms that install version 22 without a major suffix. |
@@ -223,8 +237,9 @@ checking an installed package. The registered
 `install_tree.consumer_and_data_contract` test installs the package and
 builds and runs these consumers; the QuEST consumer and installed dataset
 check apply only to QuEST-enabled builds. The QSP graph consumer checks the
-installed executor/HPX dependency boundary and confirms that the private
-Caliper observer target is not exported. The QSP FFT consumer verifies that
+installed executor/HPX dependency boundary, builds and runs the tolerance-search
+example against `quest_qsvt::qsp_utils`, and confirms that the private Caliper
+observer target is not exported. The QSP FFT consumer verifies that
 the exported Eigen backend, dependency targets, and executable behavior agree
 for `float`, `double`, and `long double`. Consumers supply external autodiff
 separately; QuEST-QSVT does not install a standalone autodiff package.

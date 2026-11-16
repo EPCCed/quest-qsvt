@@ -1,5 +1,154 @@
 #include "qsvt_driver_test_helpers.hpp"
 
+#include <iomanip>
+#include <sstream>
+
+namespace {
+
+auto shell_argument(std::string_view argument) -> std::string {
+#if defined(_WIN32)
+	auto quoted = std::ostringstream{};
+	quoted << std::quoted(std::string{argument});
+	return quoted.str();
+#else
+	auto quoted = std::string{"'"};
+	for (auto character : argument) {
+		quoted += character == '\'' ? "'\\''" : std::string{character};
+	}
+	return quoted + "'";
+#endif
+}
+
+}  // namespace
+
+TEST_CASE("classic solve rejects explicit even-degree Wx phases before output",
+          "[qsvt-driver][integration][solve][explicit-phase-parity]") {
+	for (auto const convention : {"pyqsp-wx-symmetric", "pyqsp-wx-laurent"}) {
+		for (auto const& angles : {std::vector<double>{0.25},
+		                           std::vector<double>{0.25, -0.1, 0.25}}) {
+			DYNAMIC_SECTION(convention << ": degree " << angles.size() - 1) {
+				auto sandbox = TestSandbox{"solve-phase-parity"};
+				auto const matrix_file = sandbox.file("matrix", ".h5");
+				auto const rhs_file = sandbox.file("rhs", ".h5");
+				auto const qsp_file = sandbox.file("phases", ".json");
+				auto const state_output = sandbox.file("state", ".h5");
+				auto const solution_output = sandbox.file("solution", ".h5");
+				Eigen::Matrix2d const matrix =
+						(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished();
+				Eigen::Vector2cd const rhs{
+						std::complex<double>{0.63, 0.12},
+						std::complex<double>{-0.21, 0.74}};
+				write_dense_matrix_h5(matrix_file, matrix);
+				REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+				test::support::ClassicPhaseJson const payload{
+						.convention = convention,
+						.angles = angles,
+				};
+				REQUIRE_FALSE(
+						glz::write_file_json(payload, qsp_file.string(), std::string{}));
+
+				CHECK(run_driver_solve_with_rhs(
+								matrix_file, qsp_file, rhs_file, state_output, solution_output,
+								QSVTMethod::Classic, 0.5, true) == EXIT_FAILURE);
+				CHECK_FALSE(std::filesystem::exists(state_output));
+				CHECK_FALSE(std::filesystem::exists(solution_output));
+			}
+		}
+	}
+}
+
+TEST_CASE("classic explicit phases retain odd solve and even embedded routes",
+          "[qsvt-driver][integration][solve][explicit-phase-parity]") {
+	for (auto const convention : {"pyqsp-wx-symmetric", "pyqsp-wx-laurent"}) {
+		DYNAMIC_SECTION(convention) {
+			auto sandbox = TestSandbox{"solve-phase-controls"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("phases", ".json");
+			auto const state_output = sandbox.file("state", ".h5");
+			auto const solution_output = sandbox.file("solution", ".h5");
+			auto const embedded_output = sandbox.file("embedded", ".h5");
+			Eigen::Matrix2d const matrix =
+					(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished();
+			Eigen::Vector2cd const rhs =
+					Eigen::Vector2cd{std::complex<double>{0.63, 0.12},
+					                std::complex<double>{-0.21, 0.74}}
+							.normalized();
+			write_dense_matrix_h5(matrix_file, matrix);
+			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+			test::support::ClassicPhaseJson payload{
+					.convention = convention,
+					.angles = {0.25, 0.25},
+			};
+			REQUIRE_FALSE(
+					glz::write_file_json(payload, qsp_file.string(), std::string{}));
+			REQUIRE(run_driver_solve_with_rhs(
+							matrix_file, qsp_file, rhs_file, state_output, solution_output,
+							QSVTMethod::Classic, 0.5, true) == EXIT_SUCCESS);
+			CHECK(utils::io::state_vector::read_state_vector(state_output));
+			CHECK(utils::io::state_vector::read_state_vector(solution_output));
+
+			payload.angles = {0.25, -0.1, 0.25};
+			REQUIRE_FALSE(
+					glz::write_file_json(payload, qsp_file.string(), std::string{}));
+			REQUIRE(run_driver_with_data_state(
+							matrix_file, qsp_file, rhs_file, embedded_output,
+							PostselectionMode::None, false, QSVTMethod::Classic) ==
+			        EXIT_SUCCESS);
+			CHECK(utils::io::state_vector::read_state_vector(embedded_output));
+		}
+	}
+}
+
+TEST_CASE("classic CLI enforces explicit solve phase parity before output",
+          "[qsvt-driver][integration][solve][.cli-parity]") {
+	for (auto const convention : {"pyqsp-wx-symmetric", "pyqsp-wx-laurent"}) {
+		for (auto const& angles : {std::vector<double>{0.25},
+		                           std::vector<double>{0.25, 0.25},
+		                           std::vector<double>{0.25, -0.1, 0.25}}) {
+			DYNAMIC_SECTION(convention << ": degree " << angles.size() - 1) {
+				auto sandbox = TestSandbox{"cli-solve-phase-parity"};
+				auto const matrix_file = sandbox.file("matrix", ".h5");
+				auto const rhs_file = sandbox.file("rhs", ".h5");
+				auto const qsp_file = sandbox.file("phases", ".json");
+				auto const state_output = sandbox.file("state", ".h5");
+				auto const solution_output = sandbox.file("solution", ".h5");
+				Eigen::Matrix2d const matrix =
+						(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished();
+				Eigen::Vector2cd const rhs =
+						Eigen::Vector2cd{std::complex<double>{0.63, 0.12},
+						                std::complex<double>{-0.21, 0.74}}
+								.normalized();
+				write_dense_matrix_h5(matrix_file, matrix);
+				REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+				test::support::ClassicPhaseJson const payload{
+						.convention = convention,
+						.angles = angles,
+				};
+				REQUIRE_FALSE(
+						glz::write_file_json(payload, qsp_file.string(), std::string{}));
+
+				auto command = shell_argument(QSVT_PARITY_CMAKE_COMMAND);
+				for (auto const& argument : std::array{
+				             std::string{"-DQSVT_BIN="} + QSVT_PARITY_CLI_EXECUTABLE,
+				             "-DMATRIX=" + matrix_file.generic_string(),
+				             "-DRHS=" + rhs_file.generic_string(),
+				             "-DQSP=" + qsp_file.generic_string(),
+				             "-DSTATE_OUTPUT=" + state_output.generic_string(),
+				             "-DSOLUTION_OUTPUT=" + solution_output.generic_string(),
+				             "-DDEGREE=" + std::to_string(angles.size() - 1)}) {
+					command += " " + shell_argument(argument);
+				}
+				command += " -P " + shell_argument(QSVT_PARITY_CLI_SCRIPT);
+#if defined(_WIN32)
+				command = '"' + command + '"';
+#endif
+				REQUIRE(std::system(command.c_str()) == EXIT_SUCCESS);
+			}
+		}
+	}
+}
+
 TEST_CASE(
 		"solve workflow applies inverse polynomial end-to-end for both methods",
 		"[qsvt-driver][integration][solve][inverse]") {
