@@ -1,7 +1,9 @@
 #include "qsvt_driver_test_helpers.hpp"
 
 #include <iomanip>
+#include <limits>
 #include <sstream>
+#include <utility>
 
 namespace {
 
@@ -666,6 +668,185 @@ TEST_CASE("solve rejects unrepresentable physical output before writing files",
 							std::scalbn(1.0, 1023), true) == EXIT_FAILURE);
 			CHECK_FALSE(std::filesystem::exists(solution_output));
 			CHECK_FALSE(std::filesystem::exists(state_output));
+		}
+	}
+}
+
+TEST_CASE("solve preserves ordinary and small signed physical scales",
+          "[qsvt-driver][integration][solve][physical-scale-controls]") {
+	for (auto const& [reciprocal_exponent, rhs_exponent] :
+	     {std::pair{1, 0}, std::pair{-49, 500}}) {
+		DYNAMIC_SECTION("reciprocal exponent " << reciprocal_exponent) {
+			auto sandbox = TestSandbox{"solve-physical-scale-controls"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("linear-phases", ".json");
+			write_dense_matrix_h5(matrix_file, 4.0 * Eigen::Matrix2d::Identity());
+			write_qsp_angles_json(qsp_file,
+			                      {std::numbers::pi / 4.0, std::numbers::pi / 4.0});
+			Eigen::Vector2cd const reference{std::complex<double>{3.0, 4.0},
+			                                 std::complex<double>{-4.0, 3.0}};
+			REQUIRE(utils::io::state_vector::write_state_vector(
+					rhs_file, reference * std::scalbn(1.0, rhs_exponent)));
+			Eigen::Vector2cd positive_solution;
+			Eigen::Vector2cd positive_state;
+			for (double const sign : {1.0, -1.0}) {
+				auto const solution_output = sandbox.file(
+						sign > 0 ? "positive-solution" : "negative-solution", ".h5");
+				auto const state_output =
+						sandbox.file(sign > 0 ? "positive-state" : "negative-state", ".h5");
+				REQUIRE(run_driver_solve_with_rhs(
+										matrix_file, qsp_file, rhs_file, state_output,
+										solution_output, QSVTMethod::Classic,
+										sign * std::scalbn(1.0, reciprocal_exponent),
+										true) == EXIT_SUCCESS);
+				auto solution =
+						utils::io::state_vector::read_state_vector(solution_output);
+				auto state = utils::io::state_vector::read_state_vector(state_output);
+				REQUIRE(solution);
+				REQUIRE(state);
+				REQUIRE(solution->size() == 2);
+				REQUIRE(state->size() == 2);
+				REQUIRE(solution->allFinite());
+				REQUIRE(state->allFinite());
+				// Physical amplitudes equal sign * reference * 2^(rhs - 2 -
+				// reciprocal).
+				Eigen::Vector2cd const rescaled = solution->unaryExpr([&](auto value) {
+					int const exponent = 2 + reciprocal_exponent - rhs_exponent;
+					return std::complex<double>{std::scalbn(value.real(), exponent),
+					                            std::scalbn(value.imag(), exponent)};
+				});
+				CHECK((align_global_phase(rescaled, reference) - reference).norm() <
+				      1e-12);
+				Eigen::Vector2cd const expected_state = reference / std::sqrt(50.0);
+				CHECK((align_global_phase(Eigen::Vector2cd{*state}, expected_state) -
+				       expected_state)
+				          .norm() < 1e-12);
+				if (sign > 0) {
+					positive_solution = rescaled;
+					positive_state = *state;
+				} else {
+					CHECK((rescaled + positive_solution).norm() < 1e-12);
+					CHECK((*state + positive_state).norm() < 1e-12);
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("solve allows individual physical components to round to zero",
+          "[qsvt-driver][integration][solve][physical-component-rounding]") {
+	auto sandbox = TestSandbox{"solve-physical-component-rounding"};
+	auto const matrix_file = sandbox.file("matrix", ".h5");
+	auto const rhs_file = sandbox.file("rhs", ".h5");
+	auto const qsp_file = sandbox.file("linear-phases", ".json");
+	auto const solution_output = sandbox.file("solution", ".h5");
+	write_dense_matrix_h5(matrix_file, 4.0 * Eigen::Matrix2d::Identity());
+	write_qsp_angles_json(qsp_file,
+	                      {std::numbers::pi / 4.0, std::numbers::pi / 4.0});
+	Eigen::Vector2cd const rhs{
+			std::complex<double>{3.0, 4.0},
+			std::complex<double>{std::scalbn(1.0, -100), std::scalbn(1.0, -100)}};
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+	REQUIRE(run_driver_solve_with_rhs(matrix_file, qsp_file, rhs_file,
+	                                  std::nullopt, solution_output,
+	                                  QSVTMethod::Classic, std::scalbn(1.0, 1023),
+	                                  true) == EXIT_SUCCESS);
+	auto solution = utils::io::state_vector::read_state_vector(solution_output);
+	REQUIRE(solution);
+	REQUIRE(solution->size() == 2);
+	REQUIRE(solution->allFinite());
+	CHECK(std::fpclassify((*solution)(0).real()) == FP_SUBNORMAL);
+	CHECK(std::fpclassify((*solution)(0).imag()) == FP_SUBNORMAL);
+	CHECK((*solution)(1) == std::complex<double>{});
+	Eigen::Vector2cd const rescaled = solution->unaryExpr([](auto value) {
+		return std::complex<double>{std::scalbn(value.real(), 1025),
+		                            std::scalbn(value.imag(), 1025)};
+	});
+	Eigen::Vector2cd const expected{std::complex<double>{3.0, 4.0},
+	                                std::complex<double>{}};
+	CHECK((align_global_phase(rescaled, expected) - expected).norm() < 1e-12);
+}
+
+TEST_CASE("classic CLI separates physical range from normalized state output",
+          "[qsvt-driver][integration][solve][.cli-range]") {
+	struct OutputCase {
+		char const* name;
+		int sigma_exponent;
+		int reciprocal_exponent;
+		bool physical;
+		bool state;
+		bool success;
+	};
+	for (auto const& request :
+	     {OutputCase{"ordinary outputs", 2, 1, true, true, true},
+	      OutputCase{"subnormal physical output", 2, 1023, true, true, true},
+	      OutputCase{"state-only below physical range", 100, 1023, false, true,
+	                 true},
+	      OutputCase{"physical below range", 100, 1023, true, false, false},
+	      OutputCase{"both outputs below range", 100, 1023, true, true, false}}) {
+		DYNAMIC_SECTION(request.name) {
+			auto sandbox = TestSandbox{"cli-solve-output-range"};
+			auto const matrix_file = sandbox.file("matrix", ".h5");
+			auto const rhs_file = sandbox.file("rhs", ".h5");
+			auto const qsp_file = sandbox.file("linear-phases", ".json");
+			auto const state_output = sandbox.file("state", ".h5");
+			auto const solution_output = sandbox.file("solution", ".h5");
+			write_dense_matrix_h5(matrix_file,
+			                      std::scalbn(1.0, request.sigma_exponent) *
+			                          Eigen::Matrix2d::Identity());
+			write_qsp_angles_json(qsp_file,
+			                      {std::numbers::pi / 4.0, std::numbers::pi / 4.0});
+			Eigen::Vector2cd const reference{std::complex<double>{3.0, 4.0},
+			                                 std::complex<double>{-4.0, 3.0}};
+			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, reference));
+			auto scale = std::ostringstream{};
+			scale << std::setprecision(std::numeric_limits<double>::max_digits10)
+			      << std::scalbn(1.0, request.reciprocal_exponent);
+			auto command = shell_argument(QSVT_RANGE_CMAKE_COMMAND);
+			for (auto const& argument :
+			     std::array{std::string{"-DQSVT_BIN="} + QSVT_RANGE_CLI_EXECUTABLE,
+			                "-DMATRIX=" + matrix_file.generic_string(),
+			                "-DRHS=" + rhs_file.generic_string(),
+			                "-DQSP=" + qsp_file.generic_string(),
+			                "-DSTATE_OUTPUT=" + state_output.generic_string(),
+			                "-DSOLUTION_OUTPUT=" + solution_output.generic_string(),
+			                "-DTRANSFORM_SCALE=" + scale.str(),
+			                "-DPHYSICAL=" + std::to_string(request.physical),
+			                "-DSTATE=" + std::to_string(request.state),
+			                "-DEXPECT_SUCCESS=" + std::to_string(request.success)}) {
+				command += " " + shell_argument(argument);
+			}
+			command += " -P " + shell_argument(QSVT_RANGE_CLI_SCRIPT);
+#if defined(_WIN32)
+			command = '"' + command + '"';
+#endif
+			REQUIRE(std::system(command.c_str()) == EXIT_SUCCESS);
+			if (request.success && request.physical) {
+				auto solution =
+						utils::io::state_vector::read_state_vector(solution_output);
+				REQUIRE(solution);
+				REQUIRE(solution->size() == 2);
+				REQUIRE(solution->allFinite());
+				Eigen::Vector2cd const rescaled = solution->unaryExpr([&](auto value) {
+					int const exponent =
+							request.sigma_exponent + request.reciprocal_exponent;
+					return std::complex<double>{std::scalbn(value.real(), exponent),
+					                            std::scalbn(value.imag(), exponent)};
+				});
+				CHECK((align_global_phase(rescaled, reference) - reference).norm() <
+				      1e-12);
+			}
+			if (request.success && request.state) {
+				auto state = utils::io::state_vector::read_state_vector(state_output);
+				REQUIRE(state);
+				REQUIRE(state->size() == 2);
+				REQUIRE(state->allFinite());
+				Eigen::Vector2cd const expected = reference / std::sqrt(50.0);
+				CHECK(
+						(align_global_phase(Eigen::Vector2cd{*state}, expected) - expected)
+								.norm() < 1e-12);
+			}
 		}
 	}
 }
