@@ -15,6 +15,7 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
 | `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
+| `TEMPLATE_TEST_COMPILE_JOBS` | `1` | Maximum concurrent Ninja compile jobs in the template-heavy QSP test pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
@@ -52,6 +53,18 @@ filesystem.
 GNU builds also apply these settings privately to `unit_tests_weiss_tasks`,
 whose translation unit instantiates the certified task graph. This test-specific
 setting is independent of the driver option and does not change consumer flags.
+
+`quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS` controls the shared Ninja compile pool
+for the existing template-heavy QSP test and harness targets, including Remez.
+The default `1` keeps these translation units serial even when the overall
+build allows more jobs. On a builder with enough memory, configure with
+`-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=4` and build with `--parallel 4` to
+allow up to four pool jobs. The overall build parallelism remains an upper
+bound. Choose the value to fit the builder's available memory; this setting is
+not a memory limit. It applies only when the top-level test tree is enabled
+with a Ninja generator; other generators retain their normal scheduling.
+Zero, negative, fractional, malformed, and out-of-range values fail at
+configuration. Compiler flags and installed consumer targets are unaffected.
 
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
