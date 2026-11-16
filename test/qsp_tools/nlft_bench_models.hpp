@@ -74,6 +74,10 @@ class CandidateSynthesisReport final {
 		return result_.numerical->facts;
 	}
 	[[nodiscard]] auto tolerance() const noexcept -> double { return tolerance_; }
+	[[nodiscard]] auto execution_failure() const noexcept
+			-> std::optional<qsp_tools::solvers::PipelineExecutionFailure> const& {
+		return result_.execution_failure;
+	}
 	[[nodiscard]] auto phases() const noexcept
 			-> qsp_tools::solvers::WxSymmetricPhases<double> const&
 		requires(Route == qsp_tools::solvers::PipelineRoute::phases)
@@ -697,6 +701,122 @@ inline auto reflection_support_shift(Reflection const& reflection) -> int {
 
 }  // namespace api
 
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+inline auto pipeline_stage_name(qsp_tools::solvers::PipelineStage stage)
+		-> std::string_view {
+	using enum qsp_tools::solvers::PipelineStage;
+	switch (stage) {
+		case validation:
+			return "validation";
+		case approximation:
+			return "approximation";
+		case preparation:
+			return "preparation";
+		case normalization:
+			return "normalization";
+		case norm:
+			return "norm";
+		case completion:
+			return "completion";
+		case inverse_nlft:
+			return "inverse_nlft";
+		case reconstruction:
+			return "reconstruction";
+		case lowering:
+			return "lowering";
+		case report:
+			return "report";
+	}
+	return "unknown";
+}
+
+inline auto pipeline_infrastructure_name(
+		qsp_tools::solvers::PipelineInfrastructureFailureKind kind)
+		-> std::string_view {
+	using enum qsp_tools::solvers::PipelineInfrastructureFailureKind;
+	switch (kind) {
+		case coefficient_limit:
+			return "coefficient_limit";
+		case work_limit:
+			return "work_limit";
+		case workspace_limit:
+			return "workspace_limit";
+		case invalid_block_policy:
+			return "invalid_block_policy";
+		case index_overflow:
+			return "index_overflow";
+		case floating_environment_capture:
+			return "floating_environment_capture";
+		case floating_environment_install:
+			return "floating_environment_install";
+		case floating_environment_restore:
+			return "floating_environment_restore";
+		case allocation_failure:
+			return "allocation_failure";
+		case length_error:
+			return "length_error";
+		case retention_limit:
+			return "retention_limit";
+		case retention_allocation_failure:
+			return "retention_allocation_failure";
+		case unexpected_exception:
+			return "unexpected_exception";
+	}
+	return "unknown";
+}
+
+template <typename Report>
+inline auto candidate_execution_failure(Report const& report)
+		-> std::optional<StageError> {
+	namespace solvers = qsp_tools::solvers;
+	if (!report.execution_failure())
+		return std::nullopt;
+	auto const& failure = *report.execution_failure();
+	auto cause = std::visit(
+			[](auto const& value) -> std::string {
+				using Cause = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<Cause,
+				                           solvers::PipelineInfrastructureFailure>)
+					return fmt::format("{}:{}:{}",
+					                   pipeline_infrastructure_name(value.kind),
+					                   value.requested, value.available);
+				else if constexpr (std::same_as<Cause,
+				                                solvers::direct_certificate::Failure>)
+					return fmt::format("direct_certificate:{}",
+					                   static_cast<unsigned>(value));
+				else if constexpr (std::same_as<Cause, qsp_tools::nlft::Error>)
+					return "nlft:" + nlft_error_to_string(value);
+				else if constexpr (std::same_as<Cause, solvers::FastDiagnosticFailure>)
+					return fmt::format("fast_diagnostic:{}",
+					                   static_cast<unsigned>(value));
+				else
+					return fmt::format("analysis_scope:{}", static_cast<unsigned>(value));
+			},
+			failure.cause);
+	// Preserve distinctions collapsed by the legacy cross-version retry label.
+	auto code = [&] {
+		using enum solvers::PipelineFailureCode;
+		switch (failure.code) {
+			case invalid_request:
+				return std::string{"InvalidRequest"};
+			case invalid_configuration:
+				return std::string{"InvalidConfiguration"};
+			case approximation_failure:
+				return std::string{"ApproximationFailure"};
+			case executor_failure:
+				return std::string{"ExecutorFailure"};
+			default:
+				return qsp_error_to_string(failure.code);
+		}
+	}();
+	return stage_error(
+			fmt::format("pipeline.{}:{}", pipeline_stage_name(failure.location.stage),
+			            failure.location.index),
+			fmt::format("{}:{}", code, cause), false,
+			api::synthesis_resource_evidence(report));
+}
+#endif
+
 struct CanonicalTarget {
 	laurent_poly target;
 	int degree = 0;
@@ -1205,6 +1325,10 @@ inline auto reflection_state(Report const& report) -> CompletedInverseState {
 inline auto validate_phase_report(PhaseReport const& report,
                                   poly_variant const& poly)
 		-> std::expected<double, StageError> {
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+	if (auto failure = candidate_execution_failure(report))
+		return std::unexpected(std::move(*failure));
+#endif
 	auto const& values = report.phases().values();
 	auto response =
 			validate_phase_response(std::span<double const>{values}, poly,
@@ -1251,6 +1375,10 @@ inline auto validate_control_sequence(
 inline auto validate_control_report(ControlReport const& report,
                                     poly_variant const& poly)
 		-> std::expected<double, StageError> {
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+	if (auto failure = candidate_execution_failure(report))
+		return std::unexpected(std::move(*failure));
+#endif
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	auto intended = to_laurent(poly);
 	if (!intended) {
@@ -1379,8 +1507,11 @@ inline auto run_candidate_solver_once(Executor executor,
 															admission, options.completion_tolerance)));
 				}
 
-				return CandidateReport<Route>{std::move(*result),
-				                              options.completion_tolerance};
+				auto report = CandidateReport<Route>{std::move(*result),
+				                                     options.completion_tolerance};
+				if (auto failure = candidate_execution_failure(report))
+					return std::unexpected(std::move(*failure));
+				return report;
 			},
 			poly);
 }
