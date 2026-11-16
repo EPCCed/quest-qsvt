@@ -1672,10 +1672,11 @@ TEST_CASE(
 	auto preprocessed_controls = test::nlft_bench::run_solver_once(
 			*monomial_control_poly, control_item.degree);
 	REQUIRE(preprocessed_controls);
-	CHECK(test::nlft_bench::max_abs_diff(
-						test::nlft_bench::api::reflection_target(
-								preprocessed_controls->reflection()),
-						std::get<test::nlft_bench::laurent_poly>(*control_poly)) > 1.0e-3);
+	REQUIRE(test::nlft_bench::validate_control_report(*preprocessed_controls,
+	                                                  *monomial_control_poly));
+	CHECK_FALSE(test::nlft_bench::validate_control_response(
+			preprocessed_controls->controls().gates, *control_poly, 5.0e-8));
+
 	auto changed_controls = controls->controls().gates;
 	REQUIRE_FALSE(changed_controls.empty());
 	changed_controls.front().setZero();
