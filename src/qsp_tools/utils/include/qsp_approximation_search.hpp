@@ -723,18 +723,19 @@ template <typename Executor,
           typename Method,
           typename Function,
           critical_point::interval_real Real,
+          typename Allocator,
           typename Outcome>
 auto run_native_search(Executor executor,
                        Method const& method,
                        Function const& function,
                        ToleranceRequest<Real> const& request,
+                       Allocator const& allocate,
                        Outcome& outcome,
                        std::size_t history_capacity) -> void {
 	using Native = typename Method::real_type;
 	auto const records = sizeof(outcome.outcomes);
 	if constexpr (std::same_as<Native, Real>) {
-		run_tolerance_search(executor, method, function, request,
-		                     qsp_tools::detail::SharedOwnerAllocator{}, outcome,
+		run_tolerance_search(executor, method, function, request, allocate, outcome,
 		                     records, history_capacity);
 	} else {
 		using Size = remez::detail::ResourceSize;
@@ -781,10 +782,76 @@ auto run_native_search(Executor executor,
 			outcome.failure = std::move(promoted.error());
 			return;
 		}
-		run_tolerance_search(executor, method, function, *promoted,
-		                     qsp_tools::detail::SharedOwnerAllocator{}, outcome,
+		run_tolerance_search(executor, method, function, *promoted, allocate, outcome,
 		                     *live_request.value, history_capacity);
 	}
+}
+
+template <typename Executor,
+          typename... Methods,
+          critical_point::interval_real Real,
+          typename Function,
+          typename Allocator>
+	requires hpx::traits::is_two_way_executor_v<Executor> &&
+	         (sizeof...(Methods) > 0) &&
+	         (detail::ResourcePlannedConstructor<
+							Methods, Executor, std::remove_cvref_t<Function>,
+							typename Methods::real_type> && ...)
+[[nodiscard]] auto approximate_tolerance(
+		Executor executor,
+		std::tuple<Methods...> const& strategy,
+		Function&& function,
+		ToleranceRequest<Real> const& request,
+		Allocator const& allocate)
+		-> StrategyResult<Real, typename Methods::real_type...> {
+	auto outcome = StrategyResult<Real, typename Methods::real_type...>{};
+	outcome.criterion = request.criterion();
+	using Size = remez::detail::ResourceSize;
+	auto const first = static_cast<std::size_t>(request.construction().degree());
+	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
+	auto const count = request.retain_history() && first <= maximum
+	                       ? (Size{(maximum - first) /
+	                               static_cast<std::size_t>(request.degree_step())} + 1U) *
+	                             sizeof...(Methods)
+	                       : Size{0};
+	if (!count.value) {
+		outcome.failure = Failure{.code = FailureCode::resource_overflow};
+		return outcome;
+	}
+	auto previous_precision = ScalarPrecision::of<Real>();
+	auto invoke = [&](auto const& method) {
+		if (outcome.result ||
+		    (outcome.failure && !detail::permits_retry(*outcome.failure))) {
+			return;
+		}
+		using Method = std::remove_cvref_t<decltype(method)>;
+		auto& record = outcome.outcomes[outcome.stage_count++];
+		record.method = Method::name;
+		using Native = typename Method::real_type;
+		record.precision = ScalarPrecision::of<Native>();
+		record.precision_digits = record.precision.digits;
+		auto const preceding_attempts = outcome.attempts;
+		try {
+			if (!detail::covers_precision(record.precision, previous_precision)) {
+				outcome.failure = Failure{.code = FailureCode::unsupported_request};
+			} else {
+				previous_precision = record.precision;
+				detail::run_native_search(executor, method, function, request, allocate,
+				                          outcome, *count.value);
+			}
+		} catch (std::bad_alloc const&) {
+			outcome.failure = Failure{.code = FailureCode::allocation_failure};
+		} catch (std::length_error const&) {
+			outcome.failure = Failure{.code = FailureCode::allocation_failure};
+		} catch (...) {
+			outcome.failure = Failure{.code = FailureCode::construction_failure};
+		}
+		record.producer_attempts = outcome.attempts - preceding_attempts;
+		record.failure = outcome.failure;
+		record.accepted = outcome.result.has_value();
+	};
+	std::apply([&](auto const&... methods) { (invoke(methods), ...); }, strategy);
+	return outcome;
 }
 }  // namespace detail
 /** @endcond */
@@ -864,54 +931,9 @@ template <typename Executor,
 		Function&& function,
 		ToleranceRequest<Real> const& request)
 		-> StrategyResult<Real, typename Methods::real_type...> {
-	auto outcome = StrategyResult<Real, typename Methods::real_type...>{};
-	outcome.criterion = request.criterion();
-	using Size = remez::detail::ResourceSize;
-	auto const first = static_cast<std::size_t>(request.construction().degree());
-	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
-	auto const count = request.retain_history() && first <= maximum
-	                       ? (Size{(maximum - first) /
-	                               static_cast<std::size_t>(request.degree_step())} + 1U) *
-	                             sizeof...(Methods)
-	                       : Size{0};
-	if (!count.value) {
-		outcome.failure = Failure{.code = FailureCode::resource_overflow};
-		return outcome;
-	}
-	auto previous_precision = ScalarPrecision::of<Real>();
-	auto invoke = [&](auto const& method) {
-		if (outcome.result ||
-		    (outcome.failure && !detail::permits_retry(*outcome.failure))) {
-			return;
-		}
-		using Method = std::remove_cvref_t<decltype(method)>;
-		auto& record = outcome.outcomes[outcome.stage_count++];
-		record.method = Method::name;
-		using Native = typename Method::real_type;
-		record.precision = ScalarPrecision::of<Native>();
-		record.precision_digits = record.precision.digits;
-		auto const preceding_attempts = outcome.attempts;
-		try {
-			if (!detail::covers_precision(record.precision, previous_precision)) {
-				outcome.failure = Failure{.code = FailureCode::unsupported_request};
-			} else {
-				previous_precision = record.precision;
-				detail::run_native_search(executor, method, function, request, outcome,
-				                          *count.value);
-			}
-		} catch (std::bad_alloc const&) {
-			outcome.failure = Failure{.code = FailureCode::allocation_failure};
-		} catch (std::length_error const&) {
-			outcome.failure = Failure{.code = FailureCode::allocation_failure};
-		} catch (...) {
-			outcome.failure = Failure{.code = FailureCode::construction_failure};
-		}
-		record.producer_attempts = outcome.attempts - preceding_attempts;
-		record.failure = outcome.failure;
-		record.accepted = outcome.result.has_value();
-	};
-	std::apply([&](auto const&... methods) { (invoke(methods), ...); }, strategy);
-	return outcome;
+	return detail::approximate_tolerance(
+			std::move(executor), strategy, std::forward<Function>(function), request,
+			qsp_tools::detail::SharedOwnerAllocator{});
 }
 
 }  // namespace qsp_tools::approximation
