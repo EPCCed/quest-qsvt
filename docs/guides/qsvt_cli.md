@@ -30,7 +30,7 @@ Polynomial synthesis uses numerical defaults with mandatory contractivity
 admission and completion stopping. The driver requires clean execution before
 consuming phases or controls. Response analysis and certified acceptance are
 library selections, with no corresponding CLI switches; see
-[QSP error and result policy](../reference/cli_and_errors.md#error-domains).
+[QSP error and result policy](../reference/cli_and_errors.md).
 
 A build configured with `quest_qsvt_ENABLE_CALIPER_PROFILING=ON` also accepts
 the paired root options `--caliper-config` and `--profile-output`. For example:
