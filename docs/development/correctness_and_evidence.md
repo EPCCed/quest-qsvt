@@ -34,7 +34,7 @@ test does not prove that an installed package exports every intended target.
 | Payload values | Factories, exact canonical content, directed numeric checks | Factory, signed-zero, finite-value, and identity tests. |
 | Circuit expression | Typed gate and operand values | Compile-time concepts and expression unit tests. |
 | Frozen circuit | Two-pass freeze, register checks, immutable arena | Freeze, traversal, recording, sharing, and storage tests. |
-| QSP synthesis | Certified Weiss admission/completion and outward NLFT or standard phase-response report; generalized controls retain pre-control reflection evidence only | Directed-bound tests, dense-grid action, and committed or live external oracles. |
+| QSP synthesis | Mandatory contractivity admission and Weiss stopping; optional scoped response certificates; generalized certification ends at recovered reflections | Numerical-default, selected-analysis, retention and acceptance tests; directed bounds, dense-grid action, and committed or live external oracles. |
 | Projected encoding | Oracle/isometry/layout factories and source guarantee | Encoding tests and transform prevalidation tests. |
 | Standard/generalized transform | Phase/control, parity, route, projection, and normalization checks | Transform action, route, guarantee, and error-analysis tests. |
 | QuEST preparation | Transactional lowering, validation, capacity admission, proof-bound native publication | Fault injection, cache/accounting, and no-mutation preflight tests. |
@@ -65,15 +65,18 @@ tolerance.
 The QSP task graph preserves a narrower, exact within-build contract. A public
 request carries its concrete target type into one caller-executor HPX graph for
 optional Remez approximation, certified disc-norm admission, Weiss completion,
-inverse NLFT, reconstruction, lowering, and report sealing. Every parallel
-stage writes fixed indexed slots, joins, then selects the lowest-index failure
+inverse NLFT and numerical lowering. Selected reconstruction diagnostics and
+response certificates have independent outcomes and resource caps. Publication
+waits for submitted work, observation and resource release to finish. Every
+parallel stage writes fixed indexed slots, joins, then selects the lowest-index failure
 and commits in the documented sequenced order. Numerical callbacks return
 typed errors rather than logging or throwing across the executor boundary.
 
 Each interval task installs and restores the required rounding mode, and the
 caller floating-point environment is restored when the operation returns.
-Focused driver tests compare one-worker sequenced and two-worker scheduled
-coefficients and certified evidence bitwise where the contract requires it.
+Focused tests compare one-worker sequenced and two-worker scheduled
+coefficients, mandatory numerical facts, and explicitly selected certified
+evidence bitwise where the contract requires it.
 Graph tests separately cover future flattening, stable node order, concurrent
 roots, dual-failure precedence, weighted admission, cleanup, and sequenced
 floating-environment restoration. Runtime start/stop failures remain an outer
@@ -85,8 +88,18 @@ the build-tree CLI edge. Caliper callbacks bracket their own native
 floating-point environment and cannot become an erased numerical callback or
 change Remez callable dispatch.
 
-QSP report scopes must not be silently widened. The phase projection and
-exported-phase direct certificates begin after conversion to Chebyshev form.
+QSP report scopes must not be silently widened. Numerical success does not
+establish a response-error certificate. Optional analysis failure preserves the
+completed numerical owner, and `require_certified` evaluates available bounds
+without repeating synthesis or analysis. Callers must also inspect the separate
+`execution_failure` channel before treating a drained result as clean execution.
+Requested retained artifacts keep their original scope after later failures;
+retention does not enable extra analysis. The
+[synthesis guide](../guides/qsp_synthesis.md) describes those ownership and
+acceptance rules.
+
+The mandatory phase projection bound and optional exported-phase direct
+certificate begin after conversion to Chebyshev form.
 The control route's shared direct reflection certificate ends before
 `atan`/`arg` lowering and matrix construction, so generalized control action
 remains test evidence rather than a certified consequence of that bound.

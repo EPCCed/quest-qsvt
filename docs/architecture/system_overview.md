@@ -18,10 +18,13 @@ QSP numerical tasking is an installed, executor-aware boundary. The caller
 supplies a concrete supported HPX executor, and one statically assembled
 future/dataflow graph spans optional Remez approximation, target preparation,
 certified disc-norm admission, Weiss completion, inverse NLFT,
-reconstruction, lowering, and report sealing. A sequenced executor preserves
-the same graph and evidence contract without starting a worker runtime; the
-build-tree drivers own a stock local HPX runtime when more than one QSP worker
-is requested.
+numerical lowering, and publication after submitted work drains. Additional
+reconstruction diagnostics and response certificates run only when selected.
+Numerical success, optional analysis, and explicit certified acceptance have
+separate outcomes; see the [synthesis guide](../guides/qsp_synthesis.md).
+A sequenced executor preserves the same graph and evidence contract without
+starting a worker runtime; the build-tree drivers own a stock local HPX runtime
+when more than one QSP worker is requested.
 
 Graph observation is separately statically selected. Ordinary calls instantiate
 `NoopObserver`; a Caliper-enabled QSVT driver instantiates the same numerical
@@ -80,7 +83,7 @@ seams, not a promised embedding API.
 With QuEST enabled, the build installs the executable programs `qsvt_bin` and
 `hadamard_test_bin`. Installing an executable does not export the corresponding
 driver object library as a CMake target. The inverse-family HDF5 catalog is
-also installed as package data.
+installed as package data in both backend configurations.
 
 ## Developer-only boundaries
 

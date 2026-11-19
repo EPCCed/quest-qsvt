@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
+list(APPEND CMAKE_PROJECT_TOP_LEVEL_INCLUDES
+	"${CMAKE_CURRENT_LIST_DIR}/reject_quest_discovery.cmake")
 project(quest_qsvt_core_consumer LANGUAGES CXX)
 
 # These fixtures contain ordinary translation units only. Disable CMake's
