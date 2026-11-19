@@ -21,7 +21,7 @@ root, script, phase, scenario, output = map(str, sys.argv[1:])
 root, script, output = Path(root), Path(script), Path(output)
 source = root / '.worktrees/release-validation'
 candidate = 'a' * 40
-shared = source / 'out/build/system-debug-hpx2-core'
+shared = source / 'out/build/system-debug-core'
 sys.modules['require_policy'] = types.SimpleNamespace(ROOT=root, require=lambda *args: {'fixture': True})
 subprocess.check_output = lambda argv, **kwargs: candidate if argv[1:]==['rev-parse','HEAD'] else ''
 os.sched_getaffinity = lambda _pid: {0, 1, 2, 3}
@@ -70,6 +70,12 @@ os.environ['CMAKE_BUILD_PARALLEL_LEVEL'] = '4'
 os.environ['CTEST_PARALLEL_LEVEL'] = '1'
 os.environ['IN_NIX_SHELL'] = 'impure'
 os.environ['TMPDIR'] = str(root)
+os.environ['CC'] = sys.executable
+os.environ['CXX'] = sys.executable
+if scenario == 'missing-active-cc':
+    del os.environ['CC']
+if scenario == 'missing-active-cxx':
+    del os.environ['CXX']
 os.chdir(source)
 sys.argv = [str(script), phase, candidate, 'b'*40, str(output), '--jobs', '4',
             '--guard-tool', str(root/'guard.py'), '--guard-receipt', str(root/'guard-result')]
@@ -95,8 +101,23 @@ class WrapperTests(unittest.TestCase):
         (root / "guard.py").write_text("# immutable fixture guard")
         for name in ("CMakePresets.json", "flake.lock", "devenv.lock"):
             (source / name).write_text("{}")
-        shared = source / "out/build/system-debug-hpx2-core"
+        shared = source / "out/build/system-debug-core"
         (shared / "test/qsp_tools").mkdir(parents=True)
+        cache = {"CMAKE_HOME_DIRECTORY": str(source), "quest_qsvt_ENABLE_QUEST": "OFF",
+                 "CMAKE_C_COMPILER": sys.executable, "CMAKE_CXX_COMPILER": sys.executable}
+        if scenario == "wrong-cache-source":
+            cache["CMAKE_HOME_DIRECTORY"] = str(root / "another-source")
+        if scenario == "wrong-cache-quest":
+            cache["quest_qsvt_ENABLE_QUEST"] = "ON"
+        if scenario == "wrong-cache-cc":
+            cache["CMAKE_C_COMPILER"] = str(root / "another-cc")
+        if scenario == "wrong-cache-cxx":
+            cache["CMAKE_CXX_COMPILER"] = str(root / "another-cxx")
+        if scenario == "missing-cache-compiler":
+            del cache["CMAKE_CXX_COMPILER"]
+        if scenario != "fresh-acceptance-build":
+            (shared / "CMakeCache.txt").write_text("".join(
+                f"{key}:STRING={value}\n" for key, value in cache.items()))
         (shared / "test/qsp_tools/unittests.qsp_pipeline.stale.xml").write_text("stale")
         (shared / "Testing/Temporary").mkdir(parents=True)
         (shared / "Testing/Temporary/LastTestsFailed.log").write_text("stale failure")
@@ -138,11 +159,19 @@ class WrapperTests(unittest.TestCase):
         configure = next(command for command in commands if "--preset" in command)
         self.assertEqual(Path(configure[configure.index("-B") + 1]), shared)
         self.assertIn("-U", configure)
-        self.assertEqual(configure[configure.index("-U") + 1], "CMAKE_PROJECT_quest_qsvt_INCLUDE*")
+        unset = [configure[index + 1] for index, value in enumerate(configure) if value == "-U"]
+        self.assertIn("CMAKE_PROJECT*INCLUDE*", unset)
+        self.assertIn("MPI*", unset)
+        self.assertIn("CMAKE_INTERPROCEDURAL_OPTIMIZATION*", unset)
         self.assertIn("-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=4", configure)
         self.assertIn("-Dquest_qsvt_ENABLE_CACHE=OFF", configure)
         self.assertIn("-DCMAKE_C_COMPILER_LAUNCHER=", configure)
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=", configure)
+        for option in ("quest_qsvt_ENABLE_PCH", "quest_qsvt_ENABLE_UNITY_BUILD",
+                       "quest_qsvt_ENABLE_IPO", "CMAKE_UNITY_BUILD",
+                       "CMAKE_INTERPROCEDURAL_OPTIMIZATION", "quest_qsvt_ENABLE_MPI_TESTS",
+                       "quest_qsvt_ENABLE_DOCS", "quest_qsvt_ENABLE_CALIPER_PROFILING"):
+            self.assertIn(f"-D{option}=OFF", configure)
         build = next(command for command in commands if "--build" in command)
         self.assertEqual(build[build.index("--parallel") + 1], "4")
         receipt = json.loads((output / "receipt.json").read_text())
@@ -154,6 +183,37 @@ class WrapperTests(unittest.TestCase):
         self.assertNotIn("unittests.qsp_pipeline.stale.xml", names)
         self.assertNotIn("LastTestsFailed.log", names)
         self.assertTrue((shared / "test/qsp_tools/unittests.qsp_pipeline.stale.xml").exists())
+        cache = json.loads((output / "acceptance-cache.json").read_text())
+        self.assertTrue(cache["reused"])
+        self.assertEqual(cache["source"], str(shared.parents[2]))
+        self.assertEqual(cache["compilers"]["CMAKE_CXX_COMPILER"], str(Path(sys.executable).resolve()))
+
+    def test_acceptance_rejects_incompatible_cache_before_configure(self):
+        scenarios = (("wrong-cache-source", "CMAKE_HOME_DIRECTORY"),
+                     ("wrong-cache-quest", "quest_qsvt_ENABLE_QUEST"),
+                     ("wrong-cache-cc", "CMAKE_C_COMPILER"),
+                     ("wrong-cache-cxx", "CMAKE_CXX_COMPILER"),
+                     ("missing-cache-compiler", "CMAKE_CXX_COMPILER"),
+                     ("missing-active-cc", "CC"), ("missing-active-cxx", "CXX"))
+        for scenario, reason in scenarios:
+            with self.subTest(scenario=scenario):
+                completed, output, root, shared = self.run_wrapper(scenario)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(reason, completed.stderr)
+                self.assertEqual(json.loads((output / "receipt.json").read_text())["exit"],
+                                 completed.returncode)
+                commands = json.loads((root / "child-commands.json").read_text())
+                self.assertEqual(len(commands), 1)
+                self.assertEqual(commands[0][:2], ["git", "merge-base"])
+                self.assertNotEqual((shared / "CMakeCache.txt").read_text(), "fixture cache")
+
+    def test_acceptance_without_existing_cache_uses_standard_core_path(self):
+        completed, output, root, shared = self.run_wrapper("fresh-acceptance-build")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        commands = json.loads((root / "child-commands.json").read_text())
+        configure = next(command for command in commands if "--preset" in command)
+        self.assertEqual(Path(configure[configure.index("-B") + 1]), shared)
+        self.assertFalse(json.loads((output / "acceptance-cache.json").read_text())["reused"])
 
     def test_measurement_rejects_existing_build_without_running_campaign(self):
         completed, output, root, _ = self.run_wrapper("existing-measure-build", "measure")
