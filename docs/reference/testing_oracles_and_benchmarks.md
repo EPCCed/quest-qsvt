@@ -132,14 +132,16 @@ cmake --build out/build/unix-clang-debug \
 The corresponding `pennylane_inverse_catalog_regen` target overwrites generated
 sources and is a deliberate maintainer action. The validation command uses
 available system HDF5 inspection tools or the configured Python tool runner.
-The QuEST-enabled install test also checks that the canonical dataset is
-installed at the package data path and that legacy catalog files are absent.
+Both backend variants of the installed-consumer test check that the canonical
+dataset is hydrated at the package data path and that legacy catalog files are
+absent. `install_tree.data_validator` includes a negative Git LFS pointer fixture.
 
-An ordinary solver regression requires default classic synthesis to certify the
-degree-3,883 \f$\kappa=1000\f$, \f$\epsilon=0.01\f$ family after exceeding the
-former \f$2^{30}\f$ logical-work policy. The hidden `inverse-catalog` and
+An ordinary solver regression explicitly selects phase and reflection
+certificates for the degree-3,883 \f$\kappa=1000\f$, \f$\epsilon=0.01\f$
+family, checks 3,884 output phases, and verifies the scoped bounds and work
+against the production stage limits. The hidden `inverse-catalog` and
 `resources` maintainer case runs every committed family once through the
-classic route's shared reflection solve under the production defaults. The
+classic route's shared reflection solve with those certificates selected. The
 intermediate Weiss completion tolerance is \f$2\times10^{-12}\f$; projection,
 direct response certification, and the iteration, grid, workspace, and
 logical-work limits retain their distinct production budgets. All recorded
@@ -469,7 +471,7 @@ correctness and protocol behavior; it does not select a faster method.
 The tree also contains programs that may compile but are not ordinary CTest
 tests:
 
-- `nlft_qsp_profile_harness` for the one-shot certified Caliper graph profile
+- `nlft_qsp_profile_harness` for the one-shot numerical Caliper graph profile
   above;
 - `nlft_bench_harness` for the explicit QSP/NLFT performance scopes above;
 - `approximation_bench_harness` for the frozen approximation comparison workflow;

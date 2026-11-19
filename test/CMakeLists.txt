@@ -165,6 +165,11 @@ add_subdirectory(driver)
 endif()
 
 if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
+	add_test(
+		NAME install_tree.data_validator
+		COMMAND "${Python3_EXECUTABLE}"
+			"${CMAKE_CURRENT_SOURCE_DIR}/data/test_installed_data_contract.py"
+	)
 	if(quest_qsvt_ENABLE_QUEST)
 		set(_quest_qsvt_installed_consumer
 			"${CMAKE_CURRENT_SOURCE_DIR}/install/quest_executor_consumer")
