@@ -14,8 +14,10 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
           "[unit][qsp_solver][resource][controls]") {
 	auto const zero = Laurent{{Scalar{}}, 0};
 	auto options = Options{};
-	options.retention = {
-			.source = true, .normalized_target = true, .completion = true};
+	options.retention = {.source = true,
+	                     .normalized_target = true,
+	                     .completion = true,
+	                     .reflection_coefficients = true};
 	options.lowering.max_workspace_bytes =
 			sizeof(GQSPControlSequence<Real>::gate_type) - 1U;
 
@@ -31,14 +33,15 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
 	CHECK(cause->requested > options.lowering.max_workspace_bytes);
 	CHECK(cause->available == options.lowering.max_workspace_bytes);
 
-	// Reflection is fully certified before route-specific control allocation.
+	// Completed numerical reflection coefficients precede control allocation.
+	// Additional response certification runs only after numerical lowering.
 	auto const& evidence = result.error().available_evidence();
 	REQUIRE(evidence);
 	REQUIRE(evidence->completion != nullptr);
 	REQUIRE(evidence->nlft.has_value());
 	REQUIRE(evidence->reflection_coefficients);
 	REQUIRE_FALSE(evidence->reflection_coefficients->empty());
-	REQUIRE(evidence->direct_certificate.has_value());
+	CHECK_FALSE(evidence->reflection_certificate);
 }
 
 TEST_CASE("QSP maps undecided certified norm resource evidence",

@@ -37,7 +37,7 @@ auto check_reuse(Target const& target) -> void {
 						.get();
 		REQUIRE(report);
 		CHECK(starts->load() == 0);
-		CHECK(report->reflection().completion.admission().gap_lower_bound() ==
+		CHECK(report->numerical->facts.admitted_gap_lower_bound ==
 		      target.gap_lower_bound());
 		options.required_contractivity_margin = 0.875;
 		auto uncovered = make_admitted_control_request(target, options);

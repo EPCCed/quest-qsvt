@@ -25,7 +25,6 @@ TEST_CASE("Function norm retention owns its target without unrelated artifacts",
           "[unit][qsp_solver][remez][function_admission_retention]") {
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
-	options.collect_fast_diagnostic = false;
 	options.nlft.max_resident_bytes = 1;
 	options.retention.norm_bound = true;
 	auto expected_stage = PipelineStage::inverse_nlft;
@@ -66,7 +65,6 @@ TEST_CASE("Failed function admission retains no admitted claim",
           "[unit][qsp_solver][remez][function_admission_retention]") {
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
-	options.collect_fast_diagnostic = false;
 	options.retention.admitted_target = true;
 	options.required_contractivity_margin = 0.9;
 	// Bounded function retention is supported at request construction; admission
@@ -100,7 +98,6 @@ TEST_CASE("Function admission retention prepays and preserves its full source",
           "[unit][qsp_solver][remez][function_admission_retention]") {
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
-	options.collect_fast_diagnostic = false;
 	options.nlft.max_resident_bytes = 1;
 	options.retention = {.admitted_target = true, .max_bytes = 0};
 	SECTION("admitted target alone selects its source") {}

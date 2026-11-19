@@ -214,7 +214,7 @@ TEST_CASE("Campaign rows declare the schema-0.4 timing contract",
 	});
 	CHECK(names == std::vector<std::string_view>{
 										 "inverse_only", "forward_only", "completion_inverse",
-										 "validated_roundtrip", "full_pipeline"});
+										 "validated_roundtrip", "full_pipeline_numerical"});
 }
 
 TEST_CASE("Campaign scopes retain the protocol order",
@@ -227,7 +227,7 @@ TEST_CASE("Campaign scopes retain the protocol order",
 	CHECK(test::nlft_bench::scope_name(scopes[1]) == "forward_only");
 	CHECK(test::nlft_bench::scope_name(scopes[2]) == "completion_inverse");
 	CHECK(test::nlft_bench::scope_name(scopes[3]) == "validated_roundtrip");
-	CHECK(test::nlft_bench::scope_name(scopes[4]) == "full_pipeline");
+	CHECK(test::nlft_bench::scope_name(scopes[4]) == "full_pipeline_numerical");
 	CHECK(test::nlft_bench::parse_scope("validated_roundtrip") ==
 	      Scope::ValidatedRoundtrip);
 	CHECK_FALSE(test::nlft_bench::parse_scope("kernel").has_value());
@@ -1071,7 +1071,7 @@ TEST_CASE("Full-pipeline timed identity binds solver basis and exact operands",
 	auto const generator = generator_identity('8');
 	auto identity = Identity{.corpus_sha256 = std::string(64, 'a'),
 	                         .case_id = "solver-input",
-	                         .scope_id = "full_pipeline",
+	                         .scope_id = "full_pipeline_numerical",
 	                         .degree = 1};
 	auto target =
 			SolverTarget{.identity = identity,
@@ -1397,9 +1397,9 @@ TEST_CASE("Campaign scope stages keep setup and validation outside timing",
 	      std::vector<std::string>{"validate_completion_certificate",
 	                               "forward_nlft", "check_residual"});
 	CHECK(test::nlft_bench::timed_stages(Scope::FullPipeline) ==
-	      std::vector<std::string>{"production_qsp_graph"});
+	      std::vector<std::string>{"numerical_qsp_graph"});
 	CHECK(test::nlft_bench::post_validation_stages(Scope::FullPipeline) ==
-	      std::vector<std::string>{"independent_pipeline_validation"});
+	      std::vector<std::string>{"sampled_phase_or_control_action"});
 }
 
 TEST_CASE("Dry-run plans are deterministic and are not campaign rows",
@@ -1407,7 +1407,7 @@ TEST_CASE("Dry-run plans are deterministic and are not campaign rows",
 	auto const line = test::nlft_bench::work_plan_line(
 			"dry-run", Scope::FullPipeline, SolverRoute::Phases);
 
-	CHECK(line == "dry-run\tfull_pipeline\tphases");
+	CHECK(line == "dry-run\tfull_pipeline_numerical\tphases");
 	CHECK(line.find("schema_version") == std::string::npos);
 }
 
@@ -1648,7 +1648,7 @@ TEST_CASE(
 	changed_phases.front() += 0.1;
 	auto changed_phase_result = test::nlft_bench::validate_phase_response(
 			std::span<double const>{changed_phases}, *phase_poly,
-			test::nlft_bench::api::phase_response_bound(*phases));
+			test::nlft_bench::api::phase_validation_tolerance(*phases));
 	CHECK_FALSE(changed_phase_result);
 
 	auto control_item = small_case("control-response");
@@ -1672,10 +1672,11 @@ TEST_CASE(
 	auto preprocessed_controls = test::nlft_bench::run_solver_once(
 			*monomial_control_poly, control_item.degree);
 	REQUIRE(preprocessed_controls);
-	CHECK(test::nlft_bench::max_abs_diff(
-						test::nlft_bench::api::reflection_target(
-								preprocessed_controls->reflection()),
-						std::get<test::nlft_bench::laurent_poly>(*control_poly)) > 1.0e-3);
+	REQUIRE(test::nlft_bench::validate_control_report(*preprocessed_controls,
+	                                                  *monomial_control_poly));
+	CHECK_FALSE(test::nlft_bench::validate_control_response(
+			preprocessed_controls->controls().gates, *control_poly, 5.0e-8));
+
 	auto changed_controls = controls->controls().gates;
 	REQUIRE_FALSE(changed_controls.empty());
 	changed_controls.front().setZero();

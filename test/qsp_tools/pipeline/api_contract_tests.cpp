@@ -26,14 +26,11 @@ static_assert(qsp_tools::solvers::PipelineReal<float>);
 static_assert(qsp_tools::solvers::PipelineReal<double>);
 static_assert(qsp_tools::solvers::PipelineReal<long double>);
 static_assert(!qsp_tools::solvers::PipelineReal<int>);
-static_assert(
-		std::same_as<
-				decltype(std::declval<qsp_tools::solvers::PipelineReport<Real>&&>()
-				             .into_outcome()),
-				qsp_tools::solvers::PipelineOutcome<Real>>);
+static_assert(!std::same_as<qsp_tools::solvers::PhaseSynthesisResult<Real>,
+                            qsp_tools::solvers::ControlSynthesisResult<Real>>);
 
 TEST_CASE("Chebyshev-to-Laurent indices remain representable at int limits",
-					"[unit][qsp][pipeline][preparation][index]") {
+          "[unit][qsp][pipeline][preparation][index]") {
 	constexpr auto maximum_degree = std::numeric_limits<int>::max() - 1;
 	constexpr auto indices =
 			qsp_tools::solvers::detail::chebyshev_to_laurent_indices(maximum_degree,
@@ -43,7 +40,7 @@ TEST_CASE("Chebyshev-to-Laurent indices remain representable at int limits",
 	STATIC_REQUIRE(indices->first == maximum_degree);
 	STATIC_REQUIRE(indices->second == 0);
 	STATIC_REQUIRE_FALSE(qsp_tools::solvers::detail::chebyshev_to_laurent_indices(
-											 maximum_degree, -1)
+													 maximum_degree, -1)
 	                         .has_value());
 }
 
@@ -96,27 +93,27 @@ static_assert(requires(Polynomial polynomial, Options options) {
 });
 
 TEST_CASE("Unified QSP requests expose executor-first submit and run roots",
-					"[unit][qsp][pipeline][api]") {
+          "[unit][qsp][pipeline][api]") {
 	auto request = qsp_tools::solvers::make_polynomial_phase_request(
 			Polynomial{{Scalar{0.0, 0.0}, Scalar{0.25, 0.0}}, 0}, Options{});
 	REQUIRE(request.has_value());
 
 	static_assert(std::same_as<decltype(qsp_tools::solvers::submit_qsp(
-														 hpx::execution::sequenced_executor{},
-														 std::move(*request))),
+																 hpx::execution::sequenced_executor{},
+																 std::move(*request))),
 	                           hpx::future<Result>>);
 
 	auto second = qsp_tools::solvers::make_polynomial_phase_request(
 			Polynomial{{Scalar{0.0, 0.0}, Scalar{0.25, 0.0}}, 0}, Options{});
 	REQUIRE(second.has_value());
 	static_assert(std::same_as<decltype(qsp_tools::solvers::run_qsp(
-														 hpx::execution::sequenced_executor{},
-														 std::move(*second))),
+																 hpx::execution::sequenced_executor{},
+																 std::move(*second))),
 	                           Result>);
 }
 
 TEST_CASE("QSP function requests decay-own move-only certifying callables",
-					"[unit][qsp][pipeline][api][ownership]") {
+          "[unit][qsp][pipeline][api][ownership]") {
 	auto lifetime = std::make_shared<int>(17);
 	auto request = qsp_tools::solvers::make_function_phase_request<Real>(
 			MoveOnlyCertifiedConstant{lifetime}, 0,
@@ -126,7 +123,7 @@ TEST_CASE("QSP function requests decay-own move-only certifying callables",
 }
 
 TEST_CASE("QSP polynomial requests materialize owned coefficients",
-					"[unit][qsp][pipeline][api][ownership]") {
+          "[unit][qsp][pipeline][api][ownership]") {
 	auto polynomial = Polynomial{{Scalar{0.125, 0.0}, Scalar{0.25, 0.0}}, 0};
 	auto request =
 			qsp_tools::solvers::make_polynomial_phase_request(polynomial, Options{});
@@ -138,7 +135,7 @@ TEST_CASE("QSP polynomial requests materialize owned coefficients",
 }
 
 TEST_CASE("Polynomial coefficient admission precedes source snapshotting",
-					"[unit][qsp][pipeline][resources][materialization]") {
+          "[unit][qsp][pipeline][resources][materialization]") {
 	auto options = Options{};
 	options.preparation.max_coefficients = 1U;
 	auto request = qsp_tools::solvers::make_polynomial_phase_request(
@@ -150,8 +147,8 @@ TEST_CASE("Polynomial coefficient admission precedes source snapshotting",
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error().location() ==
 	      qsp_tools::solvers::PipelineFailureLocation{
-					.stage = qsp_tools::solvers::PipelineStage::materialization,
-					.index = 0});
+						.stage = qsp_tools::solvers::PipelineStage::materialization,
+						.index = 0});
 	CHECK(result.error().code() ==
 	      qsp_tools::solvers::PipelineFailureCode::resource_limit);
 	auto const* cause =

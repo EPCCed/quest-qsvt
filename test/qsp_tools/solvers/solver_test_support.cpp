@@ -9,16 +9,15 @@
 
 namespace test::qsp_solvers {
 
-auto phase_outcome(qsp_tools::solvers::PipelineReport<Real> const& report)
-		-> qsp_tools::solvers::PhasePipelineOutcome<Real> const* {
-	return std::get_if<qsp_tools::solvers::PhasePipelineOutcome<Real>>(
-			&report.outcome());
+auto phase_outcome(qsp_tools::solvers::PhaseSynthesisResult<Real> const& report)
+		-> qsp_tools::solvers::NumericalPhaseResult<Real> const* {
+	return report.numerical.get();
 }
 
-auto control_outcome(qsp_tools::solvers::PipelineReport<Real> const& report)
-		-> qsp_tools::solvers::ControlPipelineOutcome<Real> const* {
-	return std::get_if<qsp_tools::solvers::ControlPipelineOutcome<Real>>(
-			&report.outcome());
+auto control_outcome(
+		qsp_tools::solvers::ControlSynthesisResult<Real> const& report)
+		-> qsp_tools::solvers::NumericalControlResult<Real> const* {
+	return report.numerical.get();
 }
 
 namespace {

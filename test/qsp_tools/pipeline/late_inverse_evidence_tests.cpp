@@ -11,26 +11,24 @@ namespace qsp_pipeline_test {
 
 using namespace qsp_tools::solvers;
 
+template <PipelineRoute Route>
 auto submit_plan_rejection(
 		qsp_tools::detail::graph_execution::GraphContext<
 				hpx::execution::sequenced_executor,
 				qsp_tools::detail::graph_execution::NoopObserver> const& context,
-		bool controls,
 		std::shared_ptr<detail::PipelineEvidenceState<Real>> publication)
-		-> detail::PipelineNodeTask<Real> {
+		-> detail::PipelineNodeTask<Real, PipelineSynthesisValue<Real, Route>> {
 	auto options = Options{};
-	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	options.nlft.max_resident_bytes = 1;
 	auto polynomial = Polynomial{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-	if (controls) {
-		auto request = make_polynomial_control_request(polynomial, options);
-		REQUIRE(request);
-		return detail::PipelineBuilder<std::remove_cvref_t<decltype(*request)>>::
-				submit(context, std::move(*request), std::move(publication));
-	}
-	auto request = make_polynomial_phase_request(polynomial, options);
+	auto request = [&] {
+		if constexpr (Route == PipelineRoute::controls)
+			return make_polynomial_control_request(polynomial, options);
+		else
+			return make_polynomial_phase_request(polynomial, options);
+	}();
 	REQUIRE(request);
 	return detail::PipelineBuilder<
 			std::remove_cvref_t<decltype(*request)>>::submit(context,
@@ -38,28 +36,40 @@ auto submit_plan_rejection(
 			                                                 std::move(publication));
 }
 
+template auto submit_plan_rejection<PipelineRoute::phases>(
+		qsp_tools::detail::graph_execution::GraphContext<
+				hpx::execution::sequenced_executor,
+				qsp_tools::detail::graph_execution::NoopObserver> const&,
+		std::shared_ptr<detail::PipelineEvidenceState<Real>>)
+		-> detail::PipelineNodeTask<Real, PhaseSynthesisResult<Real>>;
+template auto submit_plan_rejection<PipelineRoute::controls>(
+		qsp_tools::detail::graph_execution::GraphContext<
+				hpx::execution::sequenced_executor,
+				qsp_tools::detail::graph_execution::NoopObserver> const&,
+		std::shared_ptr<detail::PipelineEvidenceState<Real>>)
+		-> detail::PipelineNodeTask<Real, ControlSynthesisResult<Real>>;
+
 // Obtain completed upstream artifacts through the supported public request.
 // The private tail seam supplies only faults that cannot be forced naturally.
-auto completed_input(int degree, bool controls)
+template <PipelineRoute Route>
+auto completed_input_for_route(int degree)
 		-> std::shared_ptr<detail::ReflectionInput<Real>> {
 	auto options = Options{};
-	options.collect_fast_diagnostic = false;
 	options.retention = {
 			.source = true, .normalized_target = true, .completion = true};
 	options.nlft.max_resident_bytes = 1;
 	auto coefficients = Eigen::VectorX<Scalar>::Zero(degree + 1).eval();
 	coefficients(degree) = Scalar{0.25, 0.0};
 	auto polynomial = Polynomial{std::move(coefficients), 0};
-	auto result = [&]() {
-		if (controls) {
-			auto request = make_polynomial_control_request(polynomial, options);
-			REQUIRE(request);
-			return run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
-		}
-		auto request = make_polynomial_phase_request(polynomial, options);
-		REQUIRE(request);
-		return run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
+	auto request = [&] {
+		if constexpr (Route == PipelineRoute::controls)
+			return make_polynomial_control_request(polynomial, options);
+		else
+			return make_polynomial_phase_request(polynomial, options);
 	}();
+	REQUIRE(request);
+	auto result =
+			run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
 	REQUIRE_FALSE(result);
 	auto const& evidence = result.error().available_evidence();
 	REQUIRE(evidence);
@@ -78,6 +88,12 @@ auto completed_input(int degree, bool controls)
 					                      std::make_shared<PipelinePartialEvidence<Real>>(
 																		*evidence)}},
 					.completion = evidence->completion});
+}
+
+auto completed_input(int degree, bool controls)
+		-> std::shared_ptr<detail::ReflectionInput<Real>> {
+	return controls ? completed_input_for_route<PipelineRoute::controls>(degree)
+	                : completed_input_for_route<PipelineRoute::phases>(degree);
 }
 
 }  // namespace qsp_pipeline_test
@@ -108,7 +124,7 @@ struct RejectedInverseSubmission final {
 
 TEST_CASE("Exceptional inverse root retains committed evidence after drainage",
           "[unit][qsp][pipeline][evidence][inverse-late][infrastructure]") {
-	using Report = PipelineReport<Real>;
+	using Report = PhaseSynthesisResult<Real>;
 	using Failure = detail::PipelineStageFailure<Real>;
 	auto input = completed_input();
 	auto retained = input->prepared.retention.evidence;

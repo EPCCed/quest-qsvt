@@ -15,15 +15,46 @@ target_sources(
 			admitted_retention_tests.cpp
 			api_contract_tests.cpp
 			graph_lifecycle_observer_tests.cpp
+			graph_phase_work_tests.cpp
+			graph_control_work_tests.cpp
+			graph_observer_test_support.hpp
 			late_inverse_evidence_tests.cpp
 			inverse_failure_lifecycle_tests.cpp
 			inverse_submission_tests.cpp
 			completion_setup_failure_tests.cpp
+			completion_failure_facts_tests.cpp
 			root_telemetry_failure_tests.cpp
 			root_telemetry_runtime_tests.cpp
+			root_telemetry_control_failure_tests.cpp
+			root_telemetry_control_runtime_tests.cpp
 			root_telemetry_test_support.hpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
+			numerical_default_phase_tests.cpp
+			numerical_default_phase_runtime_tests.cpp
+			numerical_default_control_tests.cpp
+			numerical_default_control_runtime_tests.cpp
+			numerical_default_test_support.hpp
+			synthesis_admission_phase_tests.cpp
+			synthesis_admission_phase_runtime_tests.cpp
+			synthesis_admission_control_tests.cpp
+			synthesis_admission_control_runtime_tests.cpp
+			synthesis_admission_test_support.hpp
+			numerical_root_publication_tests.cpp
+			optional_phase_analysis_tests.cpp
+			optional_diagnostic_tests.cpp
+			output_ownership_control_tests.cpp
+			reflection_ownership_tests.cpp
+			reflection_allocation_tests.cpp
+			phase_total_acceptance_tests.cpp
+			function_analysis_ownership_tests.cpp
+			optional_control_analysis_tests.cpp
+			optional_analysis_submission_tests.cpp
+			analysis_planner_phase_tests.cpp
+			analysis_planner_phase_runtime_tests.cpp
+			analysis_planner_control_tests.cpp
+			analysis_planner_control_runtime_tests.cpp
+			analysis_planner_test_support.hpp
 			reuse_phase_margin_tests.cpp
 			reuse_phase_margin_runtime_tests.cpp
 			reuse_control_margin_tests.cpp

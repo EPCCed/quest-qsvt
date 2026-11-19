@@ -100,9 +100,10 @@ TEST_CASE(
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error().location().stage == PipelineStage::completion);
 	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-	auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
+	auto const* cause =
+			std::get_if<PipelineCompletionFailure<Real>>(&result.error().cause());
 	REQUIRE(cause != nullptr);
-	CHECK(*cause == weiss::Error::GridLimit);
+	CHECK(cause->cause == weiss::Error::GridLimit);
 	auto const& evidence = result.error().available_evidence();
 	REQUIRE(evidence);
 	REQUIRE(evidence->normalized_target);

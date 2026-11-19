@@ -87,9 +87,10 @@ auto check_margins(Executor executor) -> void {
 			REQUIRE_FALSE(result);
 			CHECK(result.error().location().stage == PipelineStage::completion);
 			CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-			auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
+			auto const* cause =
+					std::get_if<PipelineCompletionFailure<Real>>(&result.error().cause());
 			REQUIRE(cause);
-			CHECK(*cause == weiss::Error::GridLimit);
+			CHECK(cause->cause == weiss::Error::GridLimit);
 			CHECK(counts->norm.load() == 0);
 			CHECK(counts->analysis.load() == 0);
 			auto const& evidence = result.error().available_evidence();

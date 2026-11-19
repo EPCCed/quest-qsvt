@@ -28,7 +28,7 @@ class CampaignContract04Tests(unittest.TestCase):
             ["sequenced", "hpx"],
         )
         self.assertNotIn(
-            "full_pipeline",
+            "full_pipeline_numerical",
             {
                 scope
                 for implementation in capabilities.values()
@@ -101,7 +101,7 @@ class CampaignContract04Tests(unittest.TestCase):
                 "forward_only",
                 "completion_inverse",
                 "validated_roundtrip",
-                "full_pipeline",
+                "full_pipeline_numerical",
             ),
         )
         self.assertEqual(

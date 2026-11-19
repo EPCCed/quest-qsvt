@@ -138,7 +138,7 @@ struct BuildDescription {
 		case Scope::ValidatedRoundtrip:
 			return "validated_roundtrip";
 		case Scope::FullPipeline:
-			return "full_pipeline";
+			return "full_pipeline_numerical";
 	}
 	return {};
 }
@@ -241,7 +241,7 @@ template <typename Range>
 		case Scope::ValidatedRoundtrip:
 			return {"weiss_completion", "inverse_nlft", "forward_nlft"};
 		case Scope::FullPipeline:
-			return {"production_qsp_graph"};
+			return {"numerical_qsp_graph"};
 	}
 	return {};
 }
@@ -259,7 +259,7 @@ template <typename Range>
 		case Scope::ValidatedRoundtrip:
 			return {"validate_completion_certificate", "check_residual"};
 		case Scope::FullPipeline:
-			return {"independent_pipeline_validation"};
+			return {"sampled_phase_or_control_action"};
 	}
 	return {};
 }

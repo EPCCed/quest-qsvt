@@ -95,7 +95,7 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--scope", args.scope, "Optional single scope contract")
 			->check(
 					CLI::IsMember({"inverse_only", "forward_only", "completion_inverse",
-					               "validated_roundtrip", "full_pipeline"}));
+					               "validated_roundtrip", "full_pipeline_numerical"}));
 	app.add_option("--output", args.output, "Single timing-result JSONL path");
 	app.add_option("--run-id", args.run_id, "Manifest run ID")->required();
 	app.add_option("--implementation-id", args.implementation_id,
@@ -609,9 +609,7 @@ template <typename Executor>
 					return std::unexpected(phases.error());
 				}
 				measurement.resource_policy =
-						test::nlft_bench::api::reflection_resource_evidence(
-								phases->reflection(),
-								test::nlft_bench::api::solver_tolerance(*phases));
+						test::nlft_bench::api::synthesis_resource_evidence(*phases);
 				measurement.synthesis.emplace<PhaseReport>(std::move(*phases));
 			} else {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
@@ -625,9 +623,7 @@ template <typename Executor>
 					return std::unexpected(controls.error());
 				}
 				measurement.resource_policy =
-						test::nlft_bench::api::reflection_resource_evidence(
-								controls->reflection(),
-								test::nlft_bench::api::solver_tolerance(*controls));
+						test::nlft_bench::api::synthesis_resource_evidence(*controls);
 				measurement.synthesis.emplace<ControlReport>(std::move(*controls));
 			}
 			return measurement;
@@ -656,12 +652,23 @@ template <typename Executor>
 					if (!response) {
 						return std::unexpected(response.error());
 					}
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 					auto metrics = test::nlft_bench::validate_roundtrip(
 							test::nlft_bench::reflection_state(report));
 					if (metrics) {
 						metrics->solver_response_linf = *response;
 					}
 					return metrics;
+#else
+					auto count = [&] {
+						if constexpr (std::same_as<Report, PhaseReport>)
+							return report.phases().values().size();
+						else
+							return report.controls().gates.size();
+					}();
+					return BenchMetrics{.gamma_count = count,
+					                    .solver_response_linf = *response};
+#endif
 				}
 			},
 			measurement.synthesis);
