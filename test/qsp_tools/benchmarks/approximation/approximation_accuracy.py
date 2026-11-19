@@ -186,6 +186,8 @@ def validate_candidate(case, records, reference):
             "repeat_until_success_expected_queries": str(D(queries)/success) if success > 0 else None,
             "input_eigenvalues": [str(x) for x, _ in app_points], "input_probabilities": list(map(str, weights)),
             "ideal_output_mass": str(ideal_mass),
+            "leakage_scope": "modeled_complement_of_selected_output_mass_not_measured_hardware_leakage",
+            "physical_operator_eigenvalues": [str(x*scalar(case["parameters"]["encoding_alpha"])) if case["family"] == "hamiltonian" else str(x) for x, _ in app_points],
             "accuracy_accepted": bool(maximum/scale_value <= scalar(case["normalized_accuracy_threshold"]) and
                                       normalized <= scalar(case["normalized_accuracy_threshold"]) and
                                       response_maximum <= scalar(reference["response_tolerance"]))})
@@ -214,7 +216,8 @@ def comparison_lanes(campaign, analyses):
                                         "construction_duration_samples_ns": row["construction_duration_samples_ns"],
                                         "admission_duration_samples_ns": row["admission_duration_samples_ns"],
                                         "synthesis_duration_samples_ns": row["synthesis_duration_samples_ns"],
-                                        "rss_pairs": row.get("rss_pairs", [])} for row in components]}
+                                        "rss_pairs": row.get("rss_pairs", []),
+                                        "stage_profile": row.get("stage_profile")} for row in components]}
         degree_groups.setdefault(key, []).append(member)
         if observation["accuracy_accepted"]:
             accepted.setdefault((item["case_id"], item["executor"], item["method"]), member)
@@ -237,7 +240,7 @@ def comparison_lanes(campaign, analyses):
 
 
 def main():
-    from approximation_campaign import digest, load_manifest
+    from approximation_campaign import artifact_identity, digest, load_manifest
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--campaign", type=Path, required=True)
@@ -250,6 +253,9 @@ def main():
     cases = {case["case_id"]: case for case in manifest["cases"] + manifest["diagnostic_controls"]}
     analyses = []
     for item in campaign["records"]:
+        for component in item.get("components", []):
+            if component.get("artifact_sha256") != artifact_identity(component):
+                raise ValueError("numerical artifact identity mismatch")
         if not item.get("components") or any(not x.get("stored_coefficients") for x in item["components"]):
             continue
         result = validate_candidate(cases[item["case_id"]], item["components"], manifest["reference"])

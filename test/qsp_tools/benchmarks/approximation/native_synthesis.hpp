@@ -5,6 +5,7 @@
 #include <qsp_solver.hpp>
 #include <type_traits>
 #include "native_dispatch.hpp"
+#include "native_observer.hpp"
 namespace test::approximation_bench {
 namespace synthesis = qsp_tools::solvers;
 using Clock = std::chrono::steady_clock;
@@ -149,9 +150,14 @@ inline auto policy(Request const& request)
 	options.analysis.fast_diagnostic = false;
 	return options;
 }
-template <synthesis::PipelineRoute Route, typename Executor>
+template <synthesis::PipelineRoute Route,
+          typename Executor,
+          bool Profile = false>
 auto numerical(Request const& input, Executor const& executor) -> Row {
 	auto row = metadata(input);
+	auto profile = std::shared_ptr<ProfileStore>{};
+	if constexpr (Profile)
+		profile = std::make_shared<ProfileStore>();
 	auto const begin = Clock::now();
 	auto made = construct(input, executor);
 	auto const construction_finished = Clock::now();
@@ -223,8 +229,20 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 		row.duration_samples_ns.push_back(nanos(begin, Clock::now()));
 		return row;
 	}
-	auto result = synthesis::run_qsp(executor, std::move(*reused));
+	auto result = [&] {
+		if constexpr (Profile)
+			return synthesis::detail::submit_qsp_observed(
+								 executor, std::move(*reused),
+								 observed_graph::RootDescriptor{.domain =
+								                                    0x415050524f585052ULL},
+								 input.workers, input.workers, ProfileObserver{profile})
+			    .get();
+		else
+			return synthesis::run_qsp(executor, std::move(*reused));
+	}();
 	auto const finished = Clock::now();
+	if constexpr (Profile)
+		export_profile(*profile, row);
 	row.synthesis_duration_samples_ns.push_back(nanos(admitted_time, finished));
 	row.duration_samples_ns.push_back(nanos(begin, finished));
 	// Serialization and all evidence copying occurs after numerical clocks stop.

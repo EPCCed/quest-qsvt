@@ -457,6 +457,13 @@ Its configuration names and removed parser operations are historical
 provenance, not supported commands for the HPX implementation. Use only the
 schema-0.4 commands above.
 
+## Approximation comparison campaigns
+
+The [approximation comparison workflow](../development/approximation_comparison.md)
+provides nineteen frozen workload cases, supported Remez controls, independent
+accuracy and separate timing/RSS/stage-profile processes. Its smoke run tests
+correctness and protocol behavior; it does not select a faster method.
+
 ## Unregistered developer programs
 
 The tree also contains programs that may compile but are not ordinary CTest
@@ -465,6 +472,7 @@ tests:
 - `nlft_qsp_profile_harness` for the one-shot certified Caliper graph profile
   above;
 - `nlft_bench_harness` for the explicit QSP/NLFT performance scopes above;
+- `approximation_bench_harness` for the frozen approximation comparison workflow;
 - `quest_test` for manual QuEST integration;
 - `poly_examples`, excluded from the default build; and
 - `json_tests`, excluded from the default build.

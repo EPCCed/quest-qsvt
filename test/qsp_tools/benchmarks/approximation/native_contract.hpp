@@ -37,6 +37,10 @@ struct Failure final {
 	std::size_t index{};
 	std::optional<Resource> exhausted;
 };
+struct ProfileEvent final {
+	std::string stage, task, kind;
+	std::int64_t ns{};
+};
 struct Row final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
 	std::string route, executor, mode, request_sha256, status{"not_run"};
@@ -86,6 +90,10 @@ struct Row final {
 	std::optional<std::size_t> backend_scratch_bytes, allocator_peak_bytes,
 			process_peak_rss_bytes;
 	bool repeated_artifacts_identical{true};
+	std::string profile_status{"not_selected"};
+	std::vector<ProfileEvent> profile_events;
+	std::optional<std::size_t> profile_buffer_payload_bytes,
+			profile_dropped_events;
 };
 struct Construction final {
 	std::vector<double> coefficients;

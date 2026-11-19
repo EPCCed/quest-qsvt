@@ -36,7 +36,7 @@ auto validate(bench::Request const& input) -> void {
 	    (input.method != "frozen_chebyshev_fixture" &&
 	     input.method != "certified_remez") ||
 	    (input.mode != "timing" && input.mode != "rss_case" &&
-	     input.mode != "rss_control") ||
+	     input.mode != "rss_control" && input.mode != "profile") ||
 	    input.samples == 0 || input.samples > 1000 || input.warmups > 1000 ||
 	    !std::isfinite(input.output_scale) || input.output_scale <= 0 ||
 	    input.degree < 0 || input.max_coefficients == 0 ||
@@ -97,6 +97,10 @@ int main(int argc, char** argv) {
 		} else {
 			auto invoke = [&] {
 				return (*owner)->visit([&](auto const& executor) {
+					if (input.mode == "profile")
+						return input.route == "phases"
+											 ? bench::profile_phase(input, executor)
+											 : bench::profile_control(input, executor);
 					return input.route == "phases" ? bench::run_phase(input, executor)
 					                               : bench::run_control(input, executor);
 				});

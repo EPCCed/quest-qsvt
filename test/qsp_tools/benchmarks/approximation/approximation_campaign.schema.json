@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://quest-qsvt.invalid/build-tree/approximation-campaign-1.0.0.schema.json",
+  "$id": "urn:quest-qsvt:build-tree:approximation-campaign:1.0.0",
   "title": "Build-tree approximation campaign 1.0.0",
   "type": "object",
   "required": [

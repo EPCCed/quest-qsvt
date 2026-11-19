@@ -133,7 +133,8 @@ def file_sha256(path):
 
 def artifact_identity(row):
     return digest({key: row.get(key) for key in ("stored_coefficients", "admitted_target",
-                   "admitted_target_offset", "phases", "controls", "native_precision", "scalar_format")})
+                   "admitted_target_offset", "phases", "controls", "native_precision", "scalar_format",
+                   "output_scale_native", "normalization_native", "strict_slack_native", "required_margin_native")})
 
 
 def capture_provenance(harness, build_directory, manifest_path):
@@ -231,8 +232,29 @@ def run_campaign(args):
                 stem = f"{number:04d}-{index}"
                 row, receipt = invoke(request, stem)
                 row["artifact_sha256"] = artifact_identity(row)
+                row["admitted_target_sha256"] = digest({"offset": row.get("admitted_target_offset"), "coefficients": row["admitted_target"]}) if row.get("admitted_target") else None
                 row["process_receipt"] = receipt
                 row["rss_pairs"] = []
+                row["stage_profile"] = None
+                if args.stage_profile and comparable_numerical(row):
+                    child = dict(request, mode="profile", warmups=0, samples=1)
+                    child.pop("request_sha256")
+                    child["request_sha256"] = digest(child)
+                    profiled, profile_receipt = invoke(child, stem+"-profile")
+                    match = artifact_identity(profiled) == row["artifact_sha256"]
+                    status = profiled.get("profile_status", "unavailable")
+                    costs, error = None, None
+                    if status == "completed" and comparable_numerical(profiled) and match:
+                        try: costs = profile_stage_costs(profiled["profile_events"])
+                        except ValueError as failure: error = str(failure); status = "incomplete_events"
+                    row["stage_profile"] = {"status": status, "artifact_matches_timing": match,
+                        "numerical_status": profiled["status"], "process_receipt": profile_receipt,
+                        "instrumented_whole_call_ns": profiled.get("duration_samples_ns"),
+                        "instrumented_admitted_solve_ns": profiled.get("synthesis_duration_samples_ns"),
+                        "buffer_payload_bytes": profiled.get("profile_buffer_payload_bytes"),
+                        "dropped_events": profiled.get("profile_dropped_events"), "stages": costs,
+                        "error": error, "stage_spans_are_additive": False}
+
                 if args.rss and time_program and comparable_numerical(row):
                     for repeat in range(manifest[args.profile]["rss_pairs"]):
                         paired = {}
@@ -264,6 +286,43 @@ def run_campaign(args):
     return campaign
 
 
+
+def profile_stage_costs(events):
+    """Instrumented task-body intervals; not CPU time or whole async stage latency."""
+    pending, intervals = {}, {}
+    for event in events:
+        if type(event["ns"]) is not int or event["ns"] < 0:
+            raise ValueError("profile timestamp must use nonnegative integer nanoseconds")
+        key = (event["stage"], event["task"])
+        if event["kind"] == "start":
+            if key in pending: raise ValueError("unmatched duplicate task start")
+            pending[key] = event["ns"]
+        elif event["kind"] == "finish":
+            if key not in pending: raise ValueError("unmatched task finish")
+            start = pending.pop(key)
+            if event["ns"] < start: raise ValueError("unmatched negative task interval")
+            intervals.setdefault(event["stage"], []).append((start, event["ns"]))
+        else: raise ValueError("unknown profile event")
+    if pending: raise ValueError("unmatched task start")
+    result = {}
+    for stage, spans in intervals.items():
+        spans.sort()
+        union, start, finish = 0, spans[0][0], spans[0][1]
+        for left, right in spans[1:]:
+            if left > finish:
+                union += finish-start
+                start, finish = left, right
+            else: finish = max(finish, right)
+        union += finish-start
+        result[stage] = {"task_count": len(spans), "summed_task_service_ns": sum(b-a for a, b in spans),
+                         "task_interval_union_ns": union,
+                         "first_start_to_last_finish_ns": max(b for _, b in spans)-min(a for a, _ in spans),
+                         "includes_all_submission_and_drainage": False,
+                         "service_scope": "task_body_elapsed_including_waits_not_cpu_time",
+                         "instrumented": True}
+    return result
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Run frozen approximation inputs; invoke accuracy separately.")
@@ -275,6 +334,7 @@ def main():
     parser.add_argument("--executors", default="sequenced,hpx")
     parser.add_argument("--hpx-workers", type=int, default=2)
     parser.add_argument("--rss", action="store_true")
+    parser.add_argument("--stage-profile", action="store_true", help="launch a separate instrumented child per clean component")
     run_campaign(parser.parse_args())
 
 
