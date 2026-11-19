@@ -5,7 +5,10 @@ import argparse, cmath, hashlib, json, math, os, random, shlex, shutil, statisti
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--setup-only',action='store_true',
     help='build, characterize and prepare inputs, then exit before timing/profile/RSS runs')
+parser.add_argument('--jobs', type=int, default=1,
+    help='positive compile-job count, including generator/native attestation rebuilds (default: 1)')
 options=parser.parse_args()
+if options.jobs < 1: parser.error('--jobs must be positive')
 source=Path.cwd().resolve()
 sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
 root=source/'out/ewh17-trials'/sha[:12]
@@ -18,7 +21,7 @@ def write(name,value):
     path=root/name;path.write_text(json.dumps(value,sort_keys=True,indent=2)+'\n');return path
 
 receipt={'commit':sha,'driver_sha256':digest(__file__),'commands':[],
-    'TMPDIR':os.environ['TMPDIR'],'compile_jobs':1,'diagnostics_during_timing':False,
+    'TMPDIR':os.environ['TMPDIR'],'compile_jobs':options.jobs,'diagnostics_during_timing':False,
     'orchestration_wall_scope':'receipt serialization, process launch, output collection and child execution',
     'measurement_scope':'supplementary independent Weiss exponential blocks; no completion/FFT/inverse/full-QSP timing'}
 shutil.copyfile(__file__,root/'trial-driver.py')
@@ -33,7 +36,7 @@ def execute(argv,**kwargs):
 
 cmake=Path(shutil.which('cmake')).resolve()
 configure=[str(cmake),'--preset','system-release','-B',str(build),
-    '-DCMAKE_BUILD_TYPE=Release','-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG',
+    '-DCMAKE_BUILD_TYPE=Release','-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS='+str(options.jobs),'-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG',
     '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-Dquest_qsvt_ENABLE_QUEST=OFF',
     '-DCMAKE_DISABLE_FIND_PACKAGE_QuEST=ON','-DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON',
     '-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON','-Dquest_qsvt_ENABLE_CACHE=OFF',
@@ -41,7 +44,7 @@ configure=[str(cmake),'--preset','system-release','-B',str(build),
     '-Dquest_qsvt_ENABLE_IPO=OFF','-Dquest_qsvt_ENABLE_INSTALL=OFF',
     '-Dquest_qsvt_FFT_BACKEND=POCKETFFT']
 execute(configure)
-execute([str(cmake),'--build',str(build),'--parallel','1','--target',
+execute([str(cmake),'--build',str(build),'--parallel',str(options.jobs),'--target',
          'hpx_feature_trial_tests','hpx_feature_trial_bench'])
 execute([str(binary.parent/'hpx_feature_trial_tests'),'[hpx-feature]','--reporter','compact'])
 shutil.copyfile(build/'compile_commands.json',root/'compile_commands.json')

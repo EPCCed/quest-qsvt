@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--setup-only', action='store_true',
     help='materialize and attest fresh builds, then exit before timing or RSS runs')
+parser.add_argument('--jobs', type=int, default=1,
+    help='positive compile-job count, including generator/native attestation rebuilds (default: 1)')
 options = parser.parse_args()
+if options.jobs < 1: parser.error('--jobs must be positive')
 source = Path.cwd().resolve()
 sys.path.insert(0, str(source / 'test/qsp_tools/benchmarks'))
 import campaign_validation as contract
@@ -47,7 +50,7 @@ jemalloc = next(p for p in prefixes if (p / 'include/jemalloc/jemalloc.h').is_fi
 toolchain_env = {k:v for k,v in os.environ.items() if k.startswith('NIX_')}
 receipt = {'commit':sha, 'driver_sha256':digest(Path(__file__)),
            'started_utc':datetime.now(timezone.utc).isoformat(), 'resource_environment_override':{'TMPDIR':str(disk_tmp)},
-           'compile_jobs':1, 'commands':[], 'scope':'baseline NLFT stages, not final release qualification'}
+           'compile_jobs':options.jobs, 'commands':[], 'scope':'baseline NLFT stages, not final release qualification'}
 
 shutil.copyfile(__file__, root/'campaign-driver.py')
 
@@ -70,7 +73,7 @@ else:
         cxx=cxx, cc=cc, cmake=cmake, ninja=ninja,
         dependency_prefixes=prefixes, toolchain_environment=toolchain_env,
         hpx_dir=hpx/'lib/cmake/HPX', dependency_manifests=[source/'flake.lock',source/'devenv.lock'],
-        overwrite=False,jobs=1,command_runner=lambda command,environment: execute(command,environment))
+        overwrite=False,jobs=options.jobs,command_runner=lambda command,environment: execute(command,environment))
 
 identity = gen.generator_identity(generator_stamp, stamp_sha256=digest(generator_stamp_path))
 bundle = {key:generator_stamp['build_inputs']['dependencies'][key]
@@ -162,7 +165,7 @@ manifest_path=write('manifest.json',manifest)
 contract._validate_manifest(manifest,manifest_path)
 identity_hash=runner.build_identity_sha256(manifest,implementation,build)
 configure=[str(cmake),'--preset','system-release','-S',str(source),'-B',str(build_dir),
-    '-DCMAKE_BUILD_TYPE=Release',
+    '-DCMAKE_BUILD_TYPE=Release','-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS='+str(options.jobs),
     '-DCMAKE_PREFIX_PATH='+';'.join(map(str,prefixes)), '-DCMAKE_MAKE_PROGRAM='+str(ninja),
     '-DCMAKE_CXX_COMPILER='+str(cxx),'-DCMAKE_C_COMPILER='+str(cc),
     '-DCMAKE_CXX_COMPILER_LAUNCHER=','-DCMAKE_C_COMPILER_LAUNCHER=',
@@ -179,7 +182,7 @@ base_env=gen.generator_environment(generator_stamp['build_inputs'])
 # attestation receives only PATH and the already recorded wrapper controls.
 clean_env={'PATH':base_env['PATH'],**toolchain_env}
 execute(configure,base_env)
-execute([str(cmake),'--build',str(build_dir),'--parallel','1','--target','nlft_bench_harness'],base_env)
+execute([str(cmake),'--build',str(build_dir),'--parallel',str(options.jobs),'--target','nlft_bench_harness'],base_env)
 # Capture selected effective driver arguments, including Nix wrapper hardening.
 # -### prints the real commands without running the frontend or assembler.
 commands=json.loads((build_dir/'compile_commands.json').read_text())
@@ -193,7 +196,7 @@ binary=build_dir/'test/qsp_tools/nlft_bench_harness'
 stamp_path=root/'native-stamp.json'
 stamp_result=materialize_native.materialize(manifest=manifest,build_id=build['id'],source=source,
     build_directory=build_dir,binary=binary,cmake=cmake,ninja=ninja,configure_command=configure,
-    output=stamp_path,measurement_contract=measurement,overwrite=True,jobs=1,
+    output=stamp_path,measurement_contract=measurement,overwrite=True,jobs=options.jobs,
     inherited_environment=clean_env,
     subprocess_runner=lambda command,environment:execute(command,environment))
 build['binary_sha256']=stamp_result['binary_sha256']
