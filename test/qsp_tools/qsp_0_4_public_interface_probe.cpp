@@ -125,7 +125,7 @@ static_assert(requires(scattering_pair const& pair,
 
 using pipeline_options = qsp_tools::solvers::PipelineOptions<double>;
 using pipeline_failure = qsp_tools::solvers::PipelineFailure<double>;
-using pipeline_report = qsp_tools::solvers::PipelineReport<double>;
+using pipeline_report = qsp_tools::solvers::PhaseSynthesisResult<double>;
 using pipeline_result = qsp_tools::solvers::PipelineResult<double>;
 using function_phase_request =
 		qsp_tools::solvers::FunctionPhaseRequest<double, StaticCertifiedConstant>;
@@ -137,9 +137,10 @@ using polynomial_control_request =
 		qsp_tools::solvers::PolynomialControlRequest<polynomial_type>;
 using phase_value = qsp_tools::solvers::WxSymmetricPhases<double>;
 using control_value = qsp_tools::solvers::GQSPControlSequence<double>;
-using phase_outcome = qsp_tools::solvers::PhasePipelineOutcome<double>;
-using control_outcome = qsp_tools::solvers::ControlPipelineOutcome<double>;
-using pipeline_outcome = qsp_tools::solvers::PipelineOutcome<double>;
+using phase_outcome = qsp_tools::solvers::NumericalPhaseResult<double>;
+using control_outcome = qsp_tools::solvers::NumericalControlResult<double>;
+using control_result = qsp_tools::solvers::
+		PipelineResult<double, qsp_tools::solvers::PipelineRoute::controls>;
 
 template <typename Function>
 concept PipelineFunctionRequest = requires(Function&& function) {
@@ -211,9 +212,6 @@ static_assert(std::is_default_constructible_v<pipeline_options>);
 static_assert(requires(pipeline_options options) {
 	{ options.projection_tolerance } -> std::same_as<double&>;
 	{ options.completion_tolerance } -> std::same_as<double&>;
-	{ options.gamma_reconstruction_tolerance } -> std::same_as<double&>;
-	{ options.gamma_response_tolerance } -> std::same_as<double&>;
-	{ options.phase_response_tolerance } -> std::same_as<double&>;
 	{
 		options.preparation
 	} -> std::same_as<qsp_tools::solvers::PipelinePreparationOptions&>;
@@ -221,15 +219,13 @@ static_assert(requires(pipeline_options options) {
 	{ options.completion } -> std::same_as<qsp_tools::weiss::Options&>;
 	{ options.nlft } -> std::same_as<qsp_tools::nlft::Options&>;
 	{
-		options.direct_certificate
+		options.analysis.direct_certificate
 	} -> std::same_as<qsp_tools::solvers::direct_certificate::Options&>;
 	{
 		options.lowering
 	} -> std::same_as<qsp_tools::solvers::PipelineLoweringOptions&>;
 	{ options.max_graph_transient_workspace_bytes } -> std::same_as<std::size_t&>;
-	{
-		options.max_outward_response_error
-	} -> std::same_as<std::optional<double>&>;
+	{ options.analysis.phase_certificate } -> std::same_as<bool&>;
 	{ options.verbose } -> std::same_as<bool&>;
 });
 static_assert(requires(hpx::execution::sequenced_executor executor,
@@ -244,25 +240,21 @@ static_assert(requires(hpx::execution::sequenced_executor executor,
 	} -> std::same_as<hpx::future<pipeline_result>>;
 	{
 		qsp_tools::solvers::run_qsp(executor, std::move(control_request))
-	} -> std::same_as<pipeline_result>;
+	} -> std::same_as<control_result>;
 });
 static_assert(std::same_as<pipeline_result,
                            std::expected<pipeline_report, pipeline_failure>>);
-static_assert(!std::is_default_constructible_v<pipeline_report>);
 static_assert(std::is_move_constructible_v<pipeline_report>);
-static_assert(!std::is_move_assignable_v<pipeline_report>);
-static_assert(requires(pipeline_report const& report, pipeline_report owned) {
+static_assert(!std::same_as<pipeline_result, control_result>);
+static_assert(requires(pipeline_report const& report) {
 	{
-		report.source()
-	} -> std::same_as<qsp_tools::solvers::PipelineSourceEvidence<double> const&>;
+		report.numerical
+	} -> std::same_as<std::shared_ptr<phase_outcome const> const&>;
+	{ report.analysis.phase_certificate };
 	{
-		report.reflection()
-	} -> std::same_as<
-			qsp_tools::solvers::PipelineReflectionEvidence<double> const&>;
-	{ report.outcome() } -> std::same_as<pipeline_outcome const&>;
-	{ report.options() } -> std::same_as<pipeline_options const&>;
-	{ report.outward_total_upper_bound() } -> std::same_as<std::optional<double>>;
-	{ std::move(owned).into_outcome() } -> std::same_as<pipeline_outcome>;
+		report.retained
+	} -> std::same_as<std::shared_ptr<
+			qsp_tools::solvers::PipelinePartialEvidence<double> const> const&>;
 });
 static_assert(requires(pipeline_failure const& failure) {
 	{
@@ -280,9 +272,7 @@ static_assert(requires(pipeline_failure const& failure) {
 static_assert(requires(phase_outcome const& phases,
                        control_outcome const& controls) {
 	{ phases.phases } -> std::same_as<phase_value const&>;
-	{
-		phases.evidence.exported_phase_certificate.response_upper_bound()
-	} -> std::same_as<double>;
+	{ phases.facts.admitted_gap_lower_bound } -> std::same_as<double const&>;
 	{ controls.controls } -> std::same_as<control_value const&>;
 });
 

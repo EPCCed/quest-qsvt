@@ -20,7 +20,6 @@ TEST_CASE("Typed control route exports the requested analytic action",
 	auto const* outcome = control_outcome(*result);
 	REQUIRE(outcome != nullptr);
 	REQUIRE(outcome->controls.gates.size() == 3U);
-	CHECK_FALSE(result->outward_total_upper_bound().has_value());
 
 	for (int sample = 0; sample < 24; ++sample) {
 		auto const theta =

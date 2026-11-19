@@ -113,7 +113,7 @@ using ApproximationSynthesisFailure =
 template <PipelineReal Real>
 struct ApproximationSynthesisResult final {
 	std::optional<approximation::ChebyshevApproximation<Real>> approximation;
-	std::expected<PipelineReport<Real>, ApproximationSynthesisFailure<Real>>
+	std::expected<PhaseSynthesisResult<Real>, ApproximationSynthesisFailure<Real>>
 			synthesis;
 };
 

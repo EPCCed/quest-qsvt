@@ -324,7 +324,8 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 	return sigma_max / sigma_min;
 }
 
-using PipelineResult = driver_common::qsp_solvers::PipelineResult<double>;
+using PipelineResult = driver_common::qsp_solvers::PipelineResult<
+		double, driver_common::qsp_solvers::PipelineRoute::controls>;
 using ControlResult = std::expected<ControlSequence, std::string>;
 
 template <typename Solve>
@@ -406,17 +407,14 @@ auto solve_polynomial_controls(driver_common::QspExecutionOwner& execution,
 				fmt::format("QSP phase solver failed: {}",
 		                driver_common::qsp_failure_to_string(code)));
 	}
-	auto outcome = std::move(*report_expected).into_outcome();
-	auto* control_outcome =
-			std::get_if<driver_common::qsp_solvers::ControlPipelineOutcome<double>>(
-					&outcome);
-	if (control_outcome == nullptr) {
-		return std::unexpected("QSP pipeline returned the wrong route outcome");
-	}
-	if (control_outcome->controls.gates.empty()) {
+	auto numerical = driver_common::qsp_numerical_output(*report_expected);
+	if (!numerical)
+		return std::unexpected(std::move(numerical.error()));
+	auto const& controls = (*numerical)->controls;
+	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return std::move(control_outcome->controls);
+	return controls;
 }
 
 auto solve_polynomial_payload(

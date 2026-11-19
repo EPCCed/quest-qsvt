@@ -66,7 +66,11 @@ add_test(
 	COMMAND unit_tests_qsvt_driver "[.cli-range]"
 )
 
-add_executable(unit_tests_qsp_execution qsp_execution_tests.cpp)
+add_executable(unit_tests_qsp_execution
+	qsp_execution_tests.cpp
+	qsp_phase_result_consumption_tests.cpp
+	qsp_control_result_consumption_tests.cpp
+	qsp_result_consumption_test_support.hpp)
 target_link_libraries(
 	unit_tests_qsp_execution
 	PRIVATE quest_qsvt::quest_qsvt_warnings

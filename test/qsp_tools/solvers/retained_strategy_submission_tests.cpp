@@ -110,10 +110,8 @@ auto check_strategy_and_submission(Executor executor)
 	CHECK(synthesis->options().required_contractivity_margin == 0.0625);
 	auto result = run_qsp(executor, std::move(*synthesis));
 	REQUIRE(result);
-	auto const* phase =
-			std::get_if<PhasePipelineOutcome<double>>(&result->outcome());
-	REQUIRE(phase);
-	CHECK_FALSE(phase->phases.values().empty());
+	REQUIRE(result->numerical);
+	CHECK_FALSE(result->numerical->phases.values().empty());
 	// Explicit synthesis cannot change the earlier fitting or budget outcome.
 	CHECK_FALSE(failed.result);
 	REQUIRE(failed.failure);

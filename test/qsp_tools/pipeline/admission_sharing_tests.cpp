@@ -39,12 +39,12 @@ auto target_polynomial() -> polynomial::Laurent<Scalar> {
 			{Scalar{0.1875, 0.0}, Scalar{0.1875, 0.0}, Scalar{-0.1875, 0.0}}, 0};
 }
 
-auto check_completion_rejection(Result const& result) -> void {
+auto check_completion_rejection(auto const& result) -> void {
 	REQUIRE_FALSE(result);
 	CHECK(result.error().location().stage == PipelineStage::completion);
 	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-	CHECK(std::get<weiss::Error>(result.error().cause()) ==
-	      weiss::Error::GridLimit);
+	CHECK(std::get<PipelineCompletionFailure<double>>(result.error().cause())
+	          .cause == weiss::Error::GridLimit);
 	auto const& evidence = result.error().available_evidence();
 	REQUIRE(evidence);
 	REQUIRE(evidence->normalized_target);

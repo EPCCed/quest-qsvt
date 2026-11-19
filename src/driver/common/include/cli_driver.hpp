@@ -10,6 +10,7 @@
 #include <complex>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -168,6 +169,19 @@ struct NonContractiveDiagnostic {
 
 [[nodiscard]] auto qsp_failure_to_string(
 		qsp_solvers::PipelineFailureCode code) noexcept -> std::string_view;
+
+/** Share numerical output for CLI use only when graph execution completed
+ * cleanly; unavailable optional analysis alone does not reject the output. */
+[[nodiscard]] auto qsp_numerical_output(
+		qsp_solvers::PhaseSynthesisResult<double> const& result)
+		-> std::expected<
+				std::shared_ptr<qsp_solvers::NumericalPhaseResult<double> const>,
+				std::string>;
+[[nodiscard]] auto qsp_numerical_output(
+		qsp_solvers::ControlSynthesisResult<double> const& result)
+		-> std::expected<
+				std::shared_ptr<qsp_solvers::NumericalControlResult<double> const>,
+				std::string>;
 
 [[nodiscard]] auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 		-> Eigen::MatrixXcd;

@@ -113,11 +113,30 @@ template <PipelineReal Real>
 	}
 }
 
+struct PipelineAnalysisSelection final {
+	bool phase{};
+	bool reflection{};
+	bool total{};
+	bool diagnostic{};
+
+	PipelineAnalysisSelection() = default;
+	explicit PipelineAnalysisSelection(
+			PipelineAnalysisOptions const& options) noexcept
+			: phase{options.phase_certificate || options.phase_total_certificate},
+				reflection{options.reflection_certificate},
+				total{options.phase_total_certificate},
+				diagnostic{options.fast_diagnostic} {}
+};
+
 template <PipelineReal Real>
 struct PipelineEvidenceState final {
 	// Producers update this sequentially. The public seal reads only after
 	// graph drainage, when no producer can still mutate a retained envelope.
 	std::shared_ptr<PipelinePartialEvidence<Real>> latest;
+	// Request facts survive every later planner and producer, independently of
+	// retained-history selection and any particular evidence envelope.
+	PipelineAnalysisSelection selection;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress;
 };
 
 template <PipelineReal Real>
@@ -125,6 +144,7 @@ struct PipelineRetentionState final {
 	PipelineRetentionOptions policy;
 	std::shared_ptr<PipelinePartialEvidence<Real>> evidence;
 	std::size_t admitted_bytes{};
+	std::size_t output_bytes{};
 	std::shared_ptr<PipelineEvidenceState<Real>> publication;
 };
 
@@ -152,34 +172,43 @@ template <typename Artifact,
 		PipelineRetentionState<Real> previous,
 		bool retain,
 		std::optional<std::size_t> payload_bytes,
-		Allocator const& allocate = {})
+		Allocator const& allocate = {},
+		std::optional<std::size_t> output_capacity = std::nullopt)
 		-> std::expected<PipelineArtifactReservation<Artifact, Real>,
 		                 PipelineStageFailure<Real>> {
 	auto admitted = std::optional<std::size_t>{previous.admitted_bytes};
-	if (retain) {
+	auto const owned = retain || output_capacity.has_value();
+	auto const capacity = output_capacity.value_or(previous.policy.max_bytes);
+	if (owned) {
 		auto const objects =
 				sizeof(std::optional<Artifact>) + sizeof(PipelinePartialEvidence<Real>);
 		auto const charge =
 				payload_bytes ? checked_add(*payload_bytes, objects) : std::nullopt;
-		admitted =
-				charge ? checked_add(previous.admitted_bytes, *charge) : std::nullopt;
-		if (!admitted || *admitted > previous.policy.max_bytes) {
+		admitted = charge ? checked_add(output_capacity ? previous.output_bytes
+		                                                : previous.admitted_bytes,
+		                                *charge)
+		                  : std::nullopt;
+		if (!admitted || *admitted > capacity) {
 			return std::unexpected(resource_failure<Real>(
-					PipelineInfrastructureFailureKind::retention_limit,
-					admitted.value_or(std::numeric_limits<std::size_t>::max()),
-					previous.policy.max_bytes, previous.evidence));
+					output_capacity ? PipelineInfrastructureFailureKind::workspace_limit
+					                : PipelineInfrastructureFailureKind::retention_limit,
+					admitted.value_or(std::numeric_limits<std::size_t>::max()), capacity,
+					previous.evidence));
 		}
 	}
 	try {
 		auto owner = allocate.template operator()<std::optional<Artifact>>();
 		auto next = previous;
-		if (retain) {
+		if (owned) {
 			next.evidence =
 					previous.evidence
 			        ? allocate.template operator()<PipelinePartialEvidence<Real>>(
 										*previous.evidence)
 			        : allocate.template operator()<PipelinePartialEvidence<Real>>();
-			next.admitted_bytes = *admitted;
+			if (output_capacity)
+				next.output_bytes = *admitted;
+			else
+				next.admitted_bytes = *admitted;
 		}
 		if (next.publication) {
 			next.publication->latest = next.evidence;
@@ -190,12 +219,12 @@ template <typename Artifact,
 		return std::unexpected(resource_failure<Real>(
 				retain ? PipelineInfrastructureFailureKind::retention_allocation_failure
 				       : PipelineInfrastructureFailureKind::allocation_failure,
-				*admitted, previous.policy.max_bytes, previous.evidence));
+				*admitted, capacity, previous.evidence));
 	} catch (std::length_error const&) {
 		return std::unexpected(resource_failure<Real>(
 				retain ? PipelineInfrastructureFailureKind::retention_allocation_failure
 				       : PipelineInfrastructureFailureKind::length_error,
-				*admitted, previous.policy.max_bytes, previous.evidence));
+				*admitted, capacity, previous.evidence));
 	}
 }
 
@@ -213,6 +242,7 @@ struct PreparedPipelineTarget final {
 	std::optional<AdmittedSynthesisTarget<Real>> admitted;
 	std::shared_ptr<std::optional<polynomial::SupNormEnclosure<Real>>> norm_owner;
 	std::shared_ptr<std::optional<AdmittedSynthesisTarget<Real>>> admitted_owner;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress;
 };
 
 // Committing the latest completed report shares immutable state into ownership
@@ -223,8 +253,8 @@ auto retain_completed_norm_bound(
 		polynomial::SupNormEnclosure<Real> const& enclosure) noexcept -> void {
 	if (prepared.norm_owner) {
 		prepared.norm_owner->emplace(enclosure);
-		prepared.retention.evidence->norm_bound = {
-				prepared.norm_owner, &**prepared.norm_owner};
+		prepared.retention.evidence->norm_bound = {prepared.norm_owner,
+		                                           &**prepared.norm_owner};
 	}
 }
 
@@ -243,7 +273,40 @@ auto retain_admitted_target(
 				prepared.admitted->gap_lower_bound();
 }
 
+template <PipelineReal Real>
+[[nodiscard]] auto pipeline_source_payload_bytes(
+		PipelineSourceEvidence<Real> const& source) -> std::optional<std::size_t> {
+	return std::visit(
+			[](auto const& source) -> std::optional<std::size_t> {
+				if constexpr (requires { source.coefficients; }) {
+					return checked_multiply(
+							static_cast<std::size_t>(source.coefficients.size()),
+							sizeof(std::complex<Real>));
+				} else {
+					// Sharing retains the full report, including its root histories.
+					// Reuse the original bounded payload model, not allocation cost.
+					auto const& report = source.approximation;
+					auto const count = report.polynomial().coefficients().size();
+					if (count <= 0 || !std::in_range<int>(count - 1)) {
+						return std::nullopt;
+					}
+					auto plan = remez::detail::plan_remez_report_resources<Real>(
+							static_cast<int>(count - 1), report.config());
+					return plan ? std::optional{plan->report_payload_bytes}
+					            : std::nullopt;
+				}
+			},
+			source);
+}
+
 struct PipelineAdmittedTargetFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto target_handle(
+			AdmittedSynthesisTarget<Real> const& target)
+			-> std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> {
+		return target.target_;
+	}
+
 	template <PipelineReal Real>
 	[[nodiscard]] static auto admission_work(
 			AdmittedSynthesisTarget<Real> const& target) noexcept -> std::size_t {
@@ -259,30 +322,12 @@ struct PipelineAdmittedTargetFactory final {
 			                 PipelineStageFailure<Real>> {
 		using Source = PipelineSourceEvidence<Real>;
 		using Polynomial = polynomial::Laurent<std::complex<Real>>;
+		if (publication)
+			publication->selection = PipelineAnalysisSelection{options.analysis};
 		auto retention = PipelineRetentionState<Real>{
 				.policy = options.retention, .publication = std::move(publication)};
 		if (options.retention.source || options.retention.admitted_target) {
-			auto bytes = std::visit(
-					[](auto const& source) -> std::optional<std::size_t> {
-						if constexpr (requires { source.coefficients; }) {
-							return checked_multiply(
-									static_cast<std::size_t>(source.coefficients.size()),
-									sizeof(std::complex<Real>));
-						} else {
-							// Sharing retains the full report, including its root histories.
-							// Reuse the original bounded payload model, not allocation cost.
-							auto const& report = source.approximation;
-							auto const count = report.polynomial().coefficients().size();
-							if (count <= 0 || !std::in_range<int>(count - 1)) {
-								return std::nullopt;
-							}
-							auto plan = remez::detail::plan_remez_report_resources<Real>(
-									static_cast<int>(count - 1), report.config());
-							return plan ? std::optional{plan->report_payload_bytes}
-							            : std::nullopt;
-						}
-					},
-					*target.source_);
+			auto bytes = pipeline_source_payload_bytes<Real>(*target.source_);
 			bytes = bytes ? checked_add(*bytes, sizeof(std::optional<Source>))
 			              : std::nullopt;
 			auto reserved = reserve_pipeline_artifact<std::shared_ptr<Source const>>(
@@ -316,9 +361,9 @@ struct PipelineAdmittedTargetFactory final {
 			retention.evidence->admitted_gap_lower_bound = target.gap_;
 		}
 		// Reuse performs only this dense execution copy: N stored coefficients,
-		// their complex payload bytes and N copy operations. Optional retained owners
-		// were admitted separately above; the ordinary conversion envelope does
-		// not apply because neither conversion nor normalization is repeated.
+		// their complex payload bytes and N copy operations. Optional retained
+		// owners were admitted separately above; the ordinary conversion envelope
+		// does not apply because neither conversion nor normalization is repeated.
 		auto const count = static_cast<std::size_t>(target.polynomial().size());
 		auto const& limits = options.preparation;
 		if (count > limits.max_coefficients) {
@@ -338,9 +383,9 @@ struct PipelineAdmittedTargetFactory final {
 					limits.max_workspace_bytes, retention.evidence));
 		}
 		if (count > limits.max_work) {
-			return std::unexpected(resource_failure<Real>(
-					PipelineInfrastructureFailureKind::work_limit, count,
-					limits.max_work, retention.evidence));
+			return std::unexpected(
+					resource_failure<Real>(PipelineInfrastructureFailureKind::work_limit,
+					                       count, limits.max_work, retention.evidence));
 		}
 		return PreparedPipelineTarget<Real>{
 				.source = target.source_,
@@ -460,9 +505,9 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 	if constexpr (Route == PipelineRoute::controls &&
 	              Polynomial::basis_v == polynomial::Basis::Laurent) {
 		// Inspect exact support without first copying or trimming the input.
-		auto const coefficients = std::span{
-				input.coeffs_dense().data(),
-				static_cast<std::size_t>(input.coeffs_dense().size())};
+		auto const coefficients =
+				std::span{input.coeffs_dense().data(),
+				          static_cast<std::size_t>(input.coeffs_dense().size())};
 		auto const nonzero = [](auto const& value) {
 			return std::abs(value) > real_t<typename Polynomial::scalar_type>{};
 		};
@@ -474,15 +519,14 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 					std::ranges::find_if(coefficients | std::views::reverse, nonzero);
 			auto const begin =
 					static_cast<int>(std::distance(coefficients.begin(), first));
-			auto const end =
-					input.size() -
-					static_cast<int>(std::distance(coefficients.rbegin(), last));
+			auto const end = input.size() - static_cast<int>(std::distance(
+																					coefficients.rbegin(), last));
 			auto const first_exponent =
 					static_cast<std::int64_t>(input.offset()) + begin;
 			if (first_exponent < 0) {
-				return std::unexpected(stage_failure<Real>(
-						PipelineFailureCode::invalid_polynomial,
-						polynomial::PolynomialError::InvalidArgument));
+				return std::unexpected(
+						stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+						                    polynomial::PolynomialError::InvalidArgument));
 			}
 			auto const count = static_cast<std::int64_t>(input.offset()) + end;
 			// Dense polynomial storage uses an int count as well as an Eigen index.
@@ -497,7 +541,7 @@ template <PipelineRoute Route, PipelineReal Real, typename Polynomial>
 		}
 	}
 	if (auto admitted = admit_preparation<Real>(
-				input, options, static_cast<std::size_t>(size.target_count));
+					input, options, static_cast<std::size_t>(size.target_count));
 	    !admitted) {
 		return std::unexpected(std::move(admitted.error()));
 	}
@@ -711,6 +755,9 @@ template <PipelineRoute Route,
 		Allocator const& allocate = {})
 		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
 	using Target = polynomial::Laurent<std::complex<Real>>;
+	if (retention.publication)
+		retention.publication->selection =
+				PipelineAnalysisSelection{options.analysis};
 	auto size = admit_target_preparation<Route, Real>(input, options.preparation);
 	if (!size) {
 		size.error().evidence = retention.evidence;
@@ -721,8 +768,9 @@ template <PipelineRoute Route,
 	if (reservation.state.policy.normalized_target ||
 	    reservation.state.policy.norm_bound ||
 	    reservation.state.policy.admitted_target) {
-		auto const bytes = checked_multiply(
-				static_cast<std::size_t>(size->target_count), sizeof(std::complex<Real>));
+		auto const bytes =
+				checked_multiply(static_cast<std::size_t>(size->target_count),
+				                 sizeof(std::complex<Real>));
 		auto admitted =
 				reserve_pipeline_artifact<Target>(reservation.state, true, bytes);
 		if (!admitted) {
@@ -737,8 +785,8 @@ template <PipelineRoute Route,
 				                                  std::move(options),
 				                                  outward_total_available);
 			} else {
-				return prepare_control_target<Real>(input, std::move(source),
-				                                    std::move(options), *size, allocate);
+				return prepare_control_target<Real>(
+						input, std::move(source), std::move(options), *size, allocate);
 			}
 		}();
 		if (!prepared) {

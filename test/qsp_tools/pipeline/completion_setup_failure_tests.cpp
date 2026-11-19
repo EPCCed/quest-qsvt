@@ -13,7 +13,7 @@ using namespace qsp_pipeline_test;
 using namespace qsp_tools::solvers;
 namespace graph = qsp_tools::detail::graph_execution;
 using Failure = detail::PipelineStageFailure<Real>;
-using Report = PipelineReport<Real>;
+using Report = PhaseSynthesisResult<Real>;
 
 struct RejectedCompletionStateAllocation final {
 	template <typename Value, typename... Arguments>
@@ -94,45 +94,53 @@ TEST_CASE(
 		"chain",
 		"[unit][qsp][pipeline][evidence][inverse-late][root-ownership]") {
 	auto const controls = GENERATE(false, true);
-	auto context = graph::make_graph_context(
-			hpx::execution::sequenced_executor{},
-			graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7e8U}});
-	REQUIRE(context);
-	auto seal = detail::make_pipeline_root_seal<Real>(
-			*context, {.stage = graph::StageId::validation, .index = 0});
-	auto root = submit_plan_rejection(*context, controls, seal.state->evidence);
-	auto const location =
-			PipelineFailureLocation{.stage = detail::pipeline_stage(root.node.stage),
-			                        .index = root.node.index};
-	root.task = std::move(root.task).then(
-			hpx::launch::sync,
-			[](auto completed) -> graph::NodeResult<Report, Failure> {
-				static_cast<void>(completed.get());
-				throw std::bad_alloc{};
-			});
-	detail::bind_pipeline_root(std::move(root), seal.state, seal.construction);
-	auto result = seal.public_result.get();
-	REQUIRE_FALSE(result);
-	CHECK(result.error().location() == location);
-	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-	CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause()).kind ==
-	      PipelineInfrastructureFailureKind::allocation_failure);
-	auto const& evidence = result.error().available_evidence();
-	REQUIRE(evidence);
-	REQUIRE(evidence->source);
-	REQUIRE(evidence->normalized_target);
-	REQUIRE(evidence->completion);
-	auto const& source =
-			std::get<PolynomialSourceSnapshot<Real>>(*evidence->source);
-	CHECK(source.coefficients.size() == 2);
-	CHECK(source.coefficients(1) == Scalar{0.25, 0.0});
-	CHECK(evidence->normalized_target->at(0) ==
-	      (controls ? Scalar{} : Scalar{0.125, 0.0}));
-	CHECK(evidence->normalized_target->at(1) ==
-	      (controls ? Scalar{0.25, 0.0} : Scalar{0.125, 0.0}));
-	CHECK(evidence->admitted_gap_lower_bound ==
-	      evidence->completion->admission().gap_lower_bound());
-	CHECK_FALSE(evidence->nlft);
+	auto check = []<PipelineRoute Route>() {
+		using RouteReport = PipelineSynthesisValue<Real, Route>;
+		auto context = graph::make_graph_context(
+				hpx::execution::sequenced_executor{},
+				graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7e8U}});
+		REQUIRE(context);
+		auto seal = detail::make_pipeline_root_seal<Real, RouteReport>(
+				*context, {.stage = graph::StageId::validation, .index = 0});
+		auto root = submit_plan_rejection<Route>(*context, seal.state->evidence);
+		auto const location =
+				PipelineFailureLocation{.stage = detail::pipeline_stage(root.node.stage),
+				                        .index = root.node.index};
+		root.task = std::move(root.task).then(
+				hpx::launch::sync,
+				[](auto completed) -> graph::NodeResult<RouteReport, Failure> {
+					static_cast<void>(completed.get());
+					throw std::bad_alloc{};
+				});
+		detail::bind_pipeline_root(std::move(root), seal.state, seal.construction);
+		auto result = seal.public_result.get();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().location() == location);
+		CHECK(result.error().code() == PipelineFailureCode::resource_limit);
+		CHECK(std::get<PipelineInfrastructureFailure>(result.error().cause()).kind ==
+		      PipelineInfrastructureFailureKind::allocation_failure);
+		auto const& evidence = result.error().available_evidence();
+		REQUIRE(evidence);
+		REQUIRE(evidence->source);
+		REQUIRE(evidence->normalized_target);
+		REQUIRE(evidence->completion);
+		auto const& source =
+				std::get<PolynomialSourceSnapshot<Real>>(*evidence->source);
+		CHECK(source.coefficients.size() == 2);
+		CHECK(source.coefficients(1) == Scalar{0.25, 0.0});
+		CHECK(evidence->normalized_target->at(0) ==
+		      (Route == PipelineRoute::controls ? Scalar{} : Scalar{0.125, 0.0}));
+		CHECK(evidence->normalized_target->at(1) ==
+		      (Route == PipelineRoute::controls ? Scalar{0.25, 0.0}
+		                                       : Scalar{0.125, 0.0}));
+		CHECK(evidence->admitted_gap_lower_bound ==
+		      evidence->completion->admission().gap_lower_bound());
+		CHECK_FALSE(evidence->nlft);
+	};
+	if (controls)
+		check.template operator()<PipelineRoute::controls>();
+	else
+		check.template operator()<PipelineRoute::phases>();
 }
 
 TEST_CASE("Root fallback preserves a richer existing failure envelope",

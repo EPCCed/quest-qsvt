@@ -7,25 +7,33 @@ using namespace qsp_tools::solvers;
 using qsp_pipeline_test::Options;
 using qsp_pipeline_test::Scalar;
 
-TEST_CASE("Phase reuse retains the source scope required by outward-total caps",
-          "[unit][qsp][pipeline][reuse-policy]") {
+TEST_CASE(
+		"Phase reuse retains original source scope for explicit total analysis",
+		"[unit][qsp][pipeline][reuse-policy]") {
 	auto monomial = make_polynomial_phase_request(
 			polynomial::Monomial<Scalar>{{Scalar{}, Scalar{0.25, 0.0}}, 0});
 	REQUIRE(monomial);
 	auto admitted =
 			admit_qsp(execution::SequencedExecutor{}, std::move(*monomial));
 	REQUIRE(admitted);
+	auto options = Options{};
+	options.analysis.phase_total_certificate = true;
 	for (auto const cap : {0.0, 0x1p-10}) {
-		DYNAMIC_SECTION("unsupported source cap " << cap) {
-			auto options = Options{};
-			options.max_outward_response_error = cap;
+		DYNAMIC_SECTION("unsupported source total " << cap) {
 			auto reuse = make_admitted_phase_request(*admitted, options);
-			REQUIRE_FALSE(reuse);
-			CHECK(reuse.error().code() == PipelineFailureCode::invalid_configuration);
-			auto const* cause =
-					std::get_if<PipelineRequestFailure>(&reuse.error().cause());
-			REQUIRE(cause);
-			CHECK(*cause == PipelineRequestFailure::invalid_stage_policy);
+			REQUIRE(reuse);
+			auto result = run_qsp(execution::SequencedExecutor{}, std::move(*reuse));
+			REQUIRE(result);
+			REQUIRE(result->analysis.total_certificate);
+			CHECK_FALSE(result->analysis.total_certificate->has_value());
+			CHECK(require_certified(*result));
+			auto accepted = require_certified(
+					*result, PhaseRequirements<double>{.max_response_error = 0x1p-10,
+					                                   .max_total_error = cap});
+			REQUIRE_FALSE(accepted);
+			CHECK(accepted.error().reason ==
+			      CertifiedAcceptanceFailure::analysis_unavailable);
+			CHECK(accepted.error().result.numerical == result->numerical);
 		}
 	}
 	SECTION("Chebyshev source scope remains supported") {
@@ -35,9 +43,13 @@ TEST_CASE("Phase reuse retains the source scope required by outward-total caps",
 		auto supported =
 				admit_qsp(execution::SequencedExecutor{}, std::move(*chebyshev));
 		REQUIRE(supported);
-		auto options = Options{};
-		options.max_outward_response_error = 0x1p-10;
-		CHECK(make_admitted_phase_request(*supported, options).has_value());
+		auto reuse = make_admitted_phase_request(*supported, options);
+		REQUIRE(reuse);
+		auto result = run_qsp(execution::SequencedExecutor{}, std::move(*reuse));
+		REQUIRE(result);
+		CHECK(require_certified(
+				*result, PhaseRequirements<double>{.max_response_error = 0x1p-10,
+				                                   .max_total_error = 0x1p-10}));
 	}
 }
 

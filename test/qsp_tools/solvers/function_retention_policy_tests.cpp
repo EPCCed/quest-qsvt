@@ -27,7 +27,6 @@ TEST_CASE(
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
 	options.nlft.max_resident_bytes = 1;
-	options.collect_fast_diagnostic = false;
 	options.retention = {.source = true,
 	                     .normalized_target = true,
 	                     .completion = true,
@@ -104,7 +103,6 @@ TEST_CASE("Function retention omits unselected upstream artifacts",
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
 	options.nlft.max_resident_bytes = 1;
-	options.collect_fast_diagnostic = false;
 	SECTION("normalized target only") {
 		options.retention.normalized_target = true;
 	}
@@ -168,11 +166,12 @@ TEST_CASE("Unretained function nonconvergence keeps its compact termination",
 	CHECK_FALSE(result.error().available_evidence());
 }
 
-TEST_CASE("Legacy default artifact selection preserves the declared finite cap",
-          "[unit][qsp_solver][remez][function_retention_policy]") {
+TEST_CASE("Explicit function source retention preserves the declared finite cap",
+          "[unit][qsp_solver][remez][function_retention_policy][explicit-source-cap]") {
 	auto evaluations = std::size_t{};
 	auto options = PipelineOptions<double>{};
 	options.preparation.max_coefficients = 1;
+	options.retention.source = true;
 	options.retention.max_bytes = 0;
 	auto run = [&] {
 		evaluations = 0;
@@ -180,7 +179,7 @@ TEST_CASE("Legacy default artifact selection preserves the declared finite cap",
 				CountedPolicyFunction{&evaluations}, 1,
 				critical_point::interval_t<double>{-1.0, 1.0}, options);
 		REQUIRE(request);
-		CHECK_FALSE(request->options().retention.source);
+		CHECK(request->options().retention.source);
 		CHECK_FALSE(request->options().retention.normalized_target);
 		CHECK_FALSE(request->options().retention.completion);
 		CHECK(request->options().retention.max_bytes ==

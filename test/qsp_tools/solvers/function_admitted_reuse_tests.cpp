@@ -21,7 +21,6 @@ TEST_CASE("Reusing function admission charges the complete retained source",
 			return Scalar{x * x};
 		};
 		auto options = PipelineOptions<double>{};
-		options.collect_fast_diagnostic = false;
 		options.nlft.max_resident_bytes = 1;
 		options.retention.admitted_target = true;
 		auto request = make_function_phase_request<double>(
@@ -57,7 +56,6 @@ TEST_CASE("Reusing function admission charges the complete retained source",
 			sizeof(std::optional<std::shared_ptr<Source const>>) +
 			sizeof(PipelinePartialEvidence<double>);
 	auto options = PipelineOptions<double>{};
-	options.collect_fast_diagnostic = false;
 	options.nlft.max_resident_bytes = 1;
 	SECTION("source-only reuse retains the full function report") {
 		options.retention.source = true;

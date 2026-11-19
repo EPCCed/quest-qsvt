@@ -16,6 +16,8 @@ using Real = double;
 using Scalar = std::complex<Real>;
 using Options = qsp_tools::solvers::PipelineOptions<Real>;
 using Result = qsp_tools::solvers::PipelineResult<Real>;
+using ControlResult = qsp_tools::solvers::
+		PipelineResult<Real, qsp_tools::solvers::PipelineRoute::controls>;
 using Monomial = qsp_tools::polynomial::Monomial<Scalar>;
 using Chebyshev = qsp_tools::polynomial::Chebyshev<Scalar>;
 using Laurent = qsp_tools::polynomial::Laurent<Scalar>;
@@ -27,15 +29,15 @@ using Laurent = qsp_tools::polynomial::Laurent<Scalar>;
 		-> Result;
 
 [[nodiscard]] auto run_control(Laurent polynomial, Options options = {})
-		-> Result;
+		-> ControlResult;
 
 [[nodiscard]] auto phase_outcome(
-		qsp_tools::solvers::PipelineReport<Real> const& report)
-		-> qsp_tools::solvers::PhasePipelineOutcome<Real> const*;
+		qsp_tools::solvers::PhaseSynthesisResult<Real> const& report)
+		-> qsp_tools::solvers::NumericalPhaseResult<Real> const*;
 
 [[nodiscard]] auto control_outcome(
-		qsp_tools::solvers::PipelineReport<Real> const& report)
-		-> qsp_tools::solvers::ControlPipelineOutcome<Real> const*;
+		qsp_tools::solvers::ControlSynthesisResult<Real> const& report)
+		-> qsp_tools::solvers::NumericalControlResult<Real> const*;
 
 [[nodiscard]] auto wx_signal(Real x) -> Eigen::Matrix2cd;
 

@@ -324,9 +324,10 @@ namespace detail {
 	auto const scope = std::string_view{evidence.identity.scope_id};
 	if (evidence.expected_failure) {
 		auto const expected_input =
-				(scope == "full_pipeline" &&
+				((scope == "full_pipeline" || scope == "full_pipeline_numerical") &&
 				 std::holds_alternative<exchange::SolverTarget>(input)) ||
 				(scope != "forward_only" && scope != "full_pipeline" &&
+				 scope != "full_pipeline_numerical" &&
 				 std::holds_alternative<exchange::Target>(input));
 		if (!expected_input || reference || evidence.reference_sha256 ||
 		    !evidence.resource_policy ||
@@ -359,7 +360,7 @@ namespace detail {
 		}
 		return {};
 	}
-	if (scope == "full_pipeline") {
+	if ((scope == "full_pipeline" || scope == "full_pipeline_numerical")) {
 		if (!std::holds_alternative<exchange::SolverTarget>(input) || reference ||
 		    evidence.resource_policy) {
 			return std::unexpected("solver input shape is invalid");

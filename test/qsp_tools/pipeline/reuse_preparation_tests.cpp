@@ -80,8 +80,8 @@ TEST_CASE("Reuse prospectively admits its actual dense execution copy",
 			auto next = run_qsp(execution::SequencedExecutor{}, std::move(*exact));
 			REQUIRE_FALSE(next);
 			CHECK(next.error().location().stage == PipelineStage::completion);
-			CHECK(std::get<weiss::Error>(next.error().cause()) ==
-			      weiss::Error::GridLimit);
+			CHECK(std::get<PipelineCompletionFailure<double>>(next.error().cause())
+			          .cause == weiss::Error::GridLimit);
 		}
 	}
 }
