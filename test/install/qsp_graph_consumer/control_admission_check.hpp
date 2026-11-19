@@ -2,7 +2,10 @@
 
 #include <qsp_solver.hpp>
 
+#include <fmt/format.h>
+
 #include <complex>
+#include <cstdio>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -39,8 +42,24 @@ auto check(execution::QSPExecutor auto executor) -> bool {
 		    !evidence->source || !evidence->normalized_target ||
 		    !evidence->norm_bound || !evidence->admitted_target ||
 		    evidence->completion ||
-		    evidence->normalized_target.get() != &admitted->polynomial())
+		    evidence->normalized_target.get() != &admitted->polynomial()) {
+			auto const* completion =
+					std::get_if<PipelineCompletionFailure<double>>(&result.error().cause());
+			fmt::print(stderr,
+			           "Control completion rejection: legacy cause={}, typed grid "
+			           "limit={}, source={}, target={}, bound={}, admitted={}, "
+			           "completion={}, target association={}\n",
+			           cause != nullptr,
+			           completion && completion->cause == weiss::Error::GridLimit,
+			           evidence && evidence->source,
+			           evidence && evidence->normalized_target,
+			           evidence && evidence->norm_bound,
+			           evidence && evidence->admitted_target,
+			           evidence && evidence->completion,
+			           evidence && evidence->normalized_target.get() ==
+			                           &admitted->polynomial());
 			return {};
+		}
 		return evidence->admitted_target;
 	}();
 	if (!retained || &retained->polynomial() != &admitted->polynomial())

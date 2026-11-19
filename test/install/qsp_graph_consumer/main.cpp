@@ -5,6 +5,8 @@
 #include <qsp_executor.hpp>
 #include <qsp_solver.hpp>
 
+#include <fmt/format.h>
+
 #include <hpx/manage_runtime.hpp>
 #include <hpx/modules/resource_partitioner.hpp>
 #include <hpx/runtime_local/run_as_hpx_thread.hpp>
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <complex>
 #include <concepts>
+#include <cstdio>
 #include <expected>
 #include <numeric>
 #include <ranges>
@@ -28,6 +31,12 @@ namespace qsp_solvers = qsp_tools::solvers;
 namespace qsp_approximation = qsp_tools::approximation;
 
 namespace {
+
+auto checked(bool passed, std::string_view label) -> bool {
+	if (!passed)
+		fmt::print(stderr, "QSP installed consumer failed: {}\n", label);
+	return passed;
+}
 
 static_assert(qsp_execution::QSPExecutor<qsp_execution::SequencedExecutor>);
 static_assert(qsp_execution::QSPExecutor<qsp_execution::ScheduledExecutor>);
@@ -128,12 +137,16 @@ struct EndpointLine final {
 }  // namespace
 
 int main() {
-	if (hpx::get_runtime_ptr() != nullptr ||
-	    !run_small_pipeline(qsp_execution::SequencedExecutor{}) ||
-	    !qsp_admission_consumer::phases(qsp_execution::SequencedExecutor{}) ||
-	    !qsp_admission_consumer::controls(qsp_execution::SequencedExecutor{}) ||
-	    !run_small_approximation(qsp_execution::SequencedExecutor{}) ||
-	    hpx::get_runtime_ptr() != nullptr) {
+	if (!checked(hpx::get_runtime_ptr() == nullptr, "initial runtime absence") ||
+	    !checked(run_small_pipeline(qsp_execution::SequencedExecutor{}),
+	             "sequenced phase pipeline") ||
+	    !checked(qsp_admission_consumer::phases(qsp_execution::SequencedExecutor{}),
+	             "sequenced phase admission") ||
+	    !checked(qsp_admission_consumer::controls(qsp_execution::SequencedExecutor{}),
+	             "sequenced control admission") ||
+	    !checked(run_small_approximation(qsp_execution::SequencedExecutor{}),
+	             "sequenced approximation") ||
+	    !checked(hpx::get_runtime_ptr() == nullptr, "sequenced runtime absence")) {
 		return 1;
 	}
 
@@ -153,10 +166,13 @@ int main() {
 			auto& pool = hpx::resource::get_thread_pool("default");
 			return qsp_execution::make_scheduled_executor(pool);
 		});
-		return run_small_pipeline(executor) &&
-		               qsp_admission_consumer::phases(executor) &&
-		               qsp_admission_consumer::controls(executor) &&
-		               run_small_approximation(std::move(executor))
+		return checked(run_small_pipeline(executor), "scheduled phase pipeline") &&
+		               checked(qsp_admission_consumer::phases(executor),
+		                       "scheduled phase admission") &&
+		               checked(qsp_admission_consumer::controls(executor),
+		                       "scheduled control admission") &&
+		               checked(run_small_approximation(std::move(executor)),
+		                       "scheduled approximation")
 							 ? 0
 							 : 3;
 	}();
