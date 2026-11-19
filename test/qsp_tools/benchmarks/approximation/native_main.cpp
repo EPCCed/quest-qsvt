@@ -13,6 +13,12 @@ namespace bench = test::approximation_bench;
 namespace {
 struct BuildDescription {
 	std::string schema_version{"1.0.0"}, compiler{__VERSION__};
+	std::string source_commit{QUEST_QSVT_APPROXIMATION_SOURCE_COMMIT},
+			source_tree{QUEST_QSVT_APPROXIMATION_SOURCE_TREE},
+			source_directory{QUEST_QSVT_APPROXIMATION_SOURCE_DIRECTORY},
+			build_directory{QUEST_QSVT_APPROXIMATION_BUILD_DIRECTORY};
+	std::string identity_scope{"configure_time_source_identity"};
+	bool source_clean_at_configure{QUEST_QSVT_APPROXIMATION_SOURCE_CLEAN};
 	std::string hpx{QUEST_QSVT_BENCH_HPX_VERSION},
 			fft_backend{QUEST_QSVT_BENCH_FFT_BACKEND};
 	std::string numerical_scope{

@@ -16,10 +16,36 @@ target_compile_definitions(approximation_bench_harness PRIVATE
 	"QUEST_QSVT_BENCH_HPX_VERSION=\"${HPX_VERSION_STRING}\""
 	"QUEST_QSVT_BENCH_FFT_BACKEND=\"${nlft_bench_fft_backend}\""
 )
+# Bind --describe-build to this configure. This is not a controlled rebuild
+# stamp; the runner also checks the live source, graph, objects and inputs.
+execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain=v1 --untracked-files=all
+	WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+	RESULT_VARIABLE approximation_git_status_result
+	OUTPUT_VARIABLE approximation_git_status OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(approximation_source_clean false)
+if(approximation_git_status_result EQUAL 0 AND "${approximation_git_status}" STREQUAL "")
+	set(approximation_source_clean true)
+endif()
+set_property(SOURCE native_main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+	"QUEST_QSVT_APPROXIMATION_SOURCE_COMMIT=\"${nlft_bench_generator_commit}\""
+	"QUEST_QSVT_APPROXIMATION_SOURCE_TREE=\"${nlft_bench_generator_tree}\""
+	"QUEST_QSVT_APPROXIMATION_SOURCE_DIRECTORY=\"${CMAKE_SOURCE_DIR}\""
+	"QUEST_QSVT_APPROXIMATION_BUILD_DIRECTORY=\"${CMAKE_BINARY_DIR}\""
+	"QUEST_QSVT_APPROXIMATION_SOURCE_CLEAN=${approximation_source_clean}")
 qsp_limit_template_test_compilation(approximation_bench_harness)
 set_target_properties(approximation_bench_harness PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
 add_test(NAME tooling.approximation_campaign_contract
-	COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py)
+	COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py test_provenance_contract.py)
 set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Explicit focused check: no solve or measurement is registered with CTest.
+add_executable(approximation_native_contract EXCLUDE_FROM_ALL
+	test_native_policy.cpp test_native_failure.cpp native_common.cpp)
+target_link_libraries(approximation_native_contract PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain glaze::glaze qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(approximation_native_contract)
+set_target_properties(approximation_native_contract PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")

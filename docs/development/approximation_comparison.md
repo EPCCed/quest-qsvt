@@ -69,11 +69,20 @@ python3 test/qsp_tools/benchmarks/approximation/approximation_campaign.py \
   --rss --stage-profile
 ```
 
-The output directory must be new and the implementation committed and clean.
+The output directory must be new and the implementation committed and clean
+before configuring. Reconfigure after changing the committed source identity.
 The runner records the exact invocation, source identities, binary digest,
 native compiler/HPX/FFT description, CMake cache and compile-command hashes,
 CPU, affinity, selected environment and input hashes outside measured calls.
-It reattests the binary, manifest and build metadata around every child.
+It matches the compiled configure-time commit/tree and source/build paths to
+the clean checkout and CMake cache. Read-only Ninja inspection rejects a stale
+target. The shared campaign provenance helpers retain ordered compile commands,
+compiler wrapper inputs, object files, consumed headers and absolute library
+inputs, and rehash these with the source snapshot around every child. These
+observations associate the current binary and build tree; they do not attest a
+controlled rebuild, the historical build environment, complete dependency-prefix
+closure or the process loader's library binding. Configure-time Git identity
+alone is not a complete native build attestation.
 `campaign.json` is published after each candidate; raw input, output, stdout,
 stderr and process receipts remain beside it. The baseline profile expands the
 candidate schedule and replication, without changing a case's problem.
@@ -139,7 +148,10 @@ Essential numerical facts record charged work, completion stopping, modeled
 workspace and inverse planning independently of wall time. A rejected workspace
 model is distinct from peak admitted workspace. Backend scratch, allocator
 high-water marks and absent counters remain null; zero is reserved for observed
-zero. Scalar facts describe the last attempt, while raw durations and statuses
+zero. `final_enclosure_work` describes the last public norm-enclosure call;
+cumulative `admission_charged_work` remains unavailable because that public
+report excludes earlier admission passes and refinements. Scalar facts describe
+the last attempt, while raw durations and statuses
 cover every attempted sample. Optional phase, total, reflection and diagnostic
 analysis remains disabled in all numerical and RSS children.
 

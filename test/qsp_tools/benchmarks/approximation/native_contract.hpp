@@ -78,7 +78,8 @@ struct Row final {
 			optimizer_termination;
 	std::optional<std::string> admitted_gap_lower_bound, norm_lower_bound,
 			norm_upper_bound;
-	std::optional<std::size_t> admission_charged_work, completion_charged_work;
+	std::optional<std::size_t> admission_charged_work, final_enclosure_work,
+			completion_charged_work;
 	std::optional<std::string> completion_residual_upper_bound;
 	std::optional<std::size_t> completion_iterations, completion_final_grid_size,
 			completion_peak_grid_size;

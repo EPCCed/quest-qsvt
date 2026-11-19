@@ -266,7 +266,9 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	row.admitted_gap_lower_bound = scalar_text(admitted->gap_lower_bound());
 	row.norm_lower_bound = scalar_text(admitted->norm_enclosure().lower_bound());
 	row.norm_upper_bound = scalar_text(admitted->norm_enclosure().upper_bound());
-	row.admission_charged_work =
+	// The public enclosure reports only its final call, not admission's
+	// coefficient pass and all threshold-driven refinements.
+	row.final_enclosure_work =
 			admitted->norm_enclosure().work().total_work_units();
 	if (!result) {
 		failure_row(row, result.error());

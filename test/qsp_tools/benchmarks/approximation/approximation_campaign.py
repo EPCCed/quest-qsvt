@@ -4,6 +4,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from approximation_provenance import (capture_build_association, verify_build_association,
+                                     validate_source_build_association)
 
 
 def rational(value):
@@ -148,6 +150,8 @@ def capture_provenance(harness, build_directory, manifest_path):
                 "stdout": completed.stdout, "stderr": completed.stderr}
     description = command([str(harness), "--describe-build"])
     if description["exit_code"] != 0: raise ValueError("native build description failed")
+    native_build = json.loads(description["stdout"])
+    build_association = capture_build_association(root, build_directory, harness, native_build)
     build_files = {name: file_sha256(build_directory/name) for name in ("CMakeCache.txt", "compile_commands.json")
                    if (build_directory/name).is_file()}
     if "CMakeCache.txt" not in build_files or "compile_commands.json" not in build_files:
@@ -159,7 +163,7 @@ def capture_provenance(harness, build_directory, manifest_path):
             "source_status": command(["git", "status", "--porcelain", "--untracked-files=no"]),
             "harness_path": str(harness), "harness_sha256": file_sha256(harness),
             "build_directory": str(build_directory), "build_files": build_files,
-            "native_build": json.loads(description["stdout"]), "source_files": source_files,
+            "native_build": native_build, "build_association": build_association, "source_files": source_files,
             "manifest_file_sha256": file_sha256(manifest_path), "platform": platform.uname()._asdict(),
             "cpuinfo": Path("/proc/cpuinfo").read_text() if Path("/proc/cpuinfo").is_file() else None,
             "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
@@ -187,6 +191,7 @@ def run_campaign(args):
                 "performance_claim": False, "independent_accuracy": "not_invoked", "records": []}
     expected_manifest = provenance["manifest_file_sha256"]
     def attest():
+        verify_build_association(provenance["build_association"])
         if file_sha256(harness) != provenance["harness_sha256"] or file_sha256(args.manifest) != expected_manifest:
             raise ValueError("immutable binary or manifest changed during campaign")
         for name, checksum in provenance["build_files"].items():
