@@ -374,10 +374,11 @@ must distinguish cold preparation from warm execution where both are relevant.
 Report medians and normalized MAD, paired target/reference ratios with 95%
 bootstrap intervals, and HPX speedup, scaling efficiency, and crossover. Report
 peak RSS and retained workspace or cache capacity beside timing results; never
-infer memory behavior from timing alone. The report must include the correctness comparisons, residual and certificate
-evidence actually produced, termination state, output count, and modeled
-resource evidence for every measured case. Unavailable analysis remains absent
-and must be interpreted using the recorded scope contract.
+infer memory behavior from timing alone. The report must include all correctness
+comparisons, residual and certificate evidence actually produced, termination
+state, output count, and modeled resource evidence for every measured case.
+Unavailable analysis remains absent and must be interpreted using the recorded
+scope contract.
 
 State the limitations of the historical reference, especially that
 `plan/result.gcc.xml` lacks the identities needed for a regression ratio. Give
