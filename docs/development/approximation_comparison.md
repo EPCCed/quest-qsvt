@@ -77,7 +77,7 @@ CPU, affinity, selected environment and input hashes outside measured calls.
 It matches the compiled configure-time commit/tree and source/build paths to
 the clean checkout and CMake cache. Read-only Ninja inspection rejects a stale
 target. The shared campaign provenance helpers retain ordered compile commands,
-compiler wrapper inputs, object files, consumed headers and absolute library
+compiler wrapper inputs, object files, consumed headers and resolved library
 inputs, and rehash these with the source snapshot around every child. These
 observations associate the current binary and build tree; they do not attest a
 controlled rebuild, the historical build environment, complete dependency-prefix

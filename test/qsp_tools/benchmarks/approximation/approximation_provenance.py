@@ -54,6 +54,19 @@ def checked_command(argv, cwd):
     return result.stdout
 
 
+def capture_linked_files(tokens, build):
+    files, unresolved = set(), set()
+    for token in tokens:
+        path = Path(token)
+        path = path if path.is_absolute() else Path(build)/path
+        if not token.startswith("-") and path.is_file():
+            files.add(path.resolve())
+        else:
+            unresolved.add(token)
+    return {"files": [{"path": str(path), "sha256": dependencies._sha256_file(path)}
+                      for path in sorted(files)], "unresolved_tokens": sorted(unresolved)}
+
+
 def capture_build_association(source, build, binary, description):
     source, build, binary = (Path(path).resolve(strict=True) for path in (source, build, binary))
     snapshot = source_contract.inspect_clean_source(source)
@@ -121,16 +134,13 @@ def capture_build_association(source, build, binary, description):
     compiler_identity = dependencies._compiler_identity(compiler)
     if compiler_identity["version"] not in description["compiler"]:
         raise ValueError("native compiler banner disagrees with the configured compiler")
-    # Retain exact linker input spellings and hash existing absolute inputs.
+    # Resolve file operands in the link working directory, including project
+    # archives that CMake lists as implicit Ninja inputs.
     # -l resolution and process loader binding remain explicitly unattested.
-    linked_inputs, unresolved = [], []
+    linked = capture_linked_files(
+        [token for edge in edges for token in shlex.split(edge.variables.get("LINK_LIBRARIES", ""))], build)
+    files.update(Path(record["path"]) for record in linked["files"])
     for edge in edges:
-        for token in shlex.split(edge.variables.get("LINK_LIBRARIES", "")):
-            path = Path(token)
-            if path.is_absolute() and path.is_file():
-                files.add(path.resolve())
-                linked_inputs.append(str(path))
-            else: unresolved.append(token)
         for output in edge.outputs:
             path = build/output
             if path.is_file(): files.add(path.resolve())
@@ -142,8 +152,8 @@ def capture_build_association(source, build, binary, description):
         raise ValueError("source changed during native build inspection")
     return {"association": association, "source_snapshot": snapshot,
             "compiler_identity": compiler_identity,
-            "compile_units": records, "linked_absolute_inputs": sorted(set(linked_inputs)),
-            "unresolved_link_tokens": sorted(set(unresolved)),
+            "compile_units": records, "linked_file_inputs": linked["files"],
+            "unresolved_link_tokens": linked["unresolved_tokens"],
             "link_variables": link_edges[0].variables, "read_only_ninja_status": dry_run,
             "files": file_records}
 
