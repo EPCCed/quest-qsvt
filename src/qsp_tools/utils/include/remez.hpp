@@ -878,7 +878,9 @@ template <critical_point::interval_real Real>
 }
 
 template <critical_point::interval_real Real, typename Function>
-	requires CertifyingRemezFunction<Function, Real>
+	requires requires(Function const& function, Real point) {
+		{ std::invoke(function, point) } -> std::convertible_to<Real>;
+	}
 [[nodiscard]] auto point_value(Function const& function, Real point)
 		-> std::expected<Real, RemezFailure> {
 	try {
