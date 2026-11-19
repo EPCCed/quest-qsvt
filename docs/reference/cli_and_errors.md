@@ -116,7 +116,7 @@ The implementation keeps errors close to the component that has evidence:
 | State HDF5 | `StateIoError` | Dataset/metadata missing, length, dtype, read/write. |
 | Stored block encoding | `BlockEncodingIoError` | Group/dataset/metadata, shape, read/write. |
 | JSON | `std::string` diagnostic | Glaze structure, unsupported convention, phase admission, obsolete generalized keys. |
-| QSP pipeline | `PipelineFailure<Real>` | Located request, approximation, polynomial/norm, Weiss, NLFT, direct-certificate, tolerance, phase, and infrastructure causes. |
+| QSP pipeline | `PipelineFailure<Real>` before a numerical endpoint; separate analysis and execution outcomes afterward | Located request, approximation, polynomial/norm, Weiss, NLFT, tolerance, lowering, and infrastructure causes; optional analysis retains its own typed failure. |
 | Circuit freeze | typed build result | Register, operand, payload, allocation, and expression admission. |
 | Transform factory | `TransformBuildErrorCode` plus detail | Encoding, phases/controls, parity, layout, route, normalization, guarantee. |
 | QuEST preparation | `PrepareErrorCode` plus detail | Environment, lowering, validation, capacity, proof, native resource publication. |
@@ -142,13 +142,21 @@ generalized synthesis rejects negative support instead of silently shifting the
 requested polynomial.
 
 Polynomial-driven workflows construct an owned phase or control request and
-run the unified executor-aware graph. The phase outcome bounds projection and
-the exported phase response only against the converted Chebyshev target. The
-control outcome shares `PipelineReflectionEvidence`; its direct certificate
-ends before control lowering and does not certify the returned matrices. If the
-CLI prints an estimated sup norm after a non-contractivity error, that estimate
-is explanatory diagnostics rather than the directed enclosure used by solver
-admission.
+run the unified executor-aware graph with numerical defaults. The CLI consumes
+completed phases or controls only after clean execution; an `execution_failure`
+is rejected even when the numerical owner survives. Optional analysis failure
+alone does not discard usable numerical output. There are no CLI switches for
+selecting response certificates or requiring certified acceptance.
+
+Library callers can select phase-response analysis against the converted
+Chebyshev target and explicitly call `require_certified`. Generalized-control
+analysis supplies a `ReflectionResponseCertificate` whose scope ends before
+control lowering; it does not certify the returned matrices. See the
+[synthesis guide](../guides/qsp_synthesis.md) for original-source totals,
+retention and acceptance. Catalog approximation-error buckets are not synthesis
+or executed-transform certificates. If the CLI prints an estimated sup norm
+after a non-contractivity error, that estimate is explanatory diagnostics
+rather than the directed enclosure used by solver admission.
 
 ## Debugging sequence
 
