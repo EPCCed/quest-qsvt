@@ -190,17 +190,20 @@ struct ConstructionResources final {
 	std::size_t peak_bytes{};
 };
 
-/** One selected method invocation, including unsuccessful producers. */
+/** One entered strategy stage, including rejection before construction. */
 struct StrategyAttemptRecord final {
 	std::string_view method;
 	int precision_digits{};
 	ScalarPrecision precision;
+	/** Admitted construction attempts, including owner-allocation failure before
+	 * the producer callback. Preflight rejection contributes no attempt. */
 	std::size_t producer_attempts{};
 	std::optional<Failure> failure;
 	bool accepted{};
 };
 
 /** Native candidate ownership and one cumulative budget for a static strategy.
+ * Success requires result to be present and failure to be absent.
  * Only the first stage_count compact records were entered. History remains
  * optional and contains completed criterion observations only.
  */
@@ -220,17 +223,26 @@ struct StrategyResult final {
 	using history_record_type = boost::mp11::mp_rename<
 			boost::mp11::mp_unique<boost::mp11::mp_list<AttemptRecord<Native>...>>,
 			std::variant>;
+	/** First native candidate meeting the original criterion. */
 	std::optional<candidate_type> result;
+	/** Classified native observation associated with result. */
 	std::optional<observation_type> accepted_error;
+	/** Requested last complete owner, including an unobserved candidate. */
 	std::optional<candidate_type> last;
+	/** Absent when last's criterion evaluation did not complete. */
 	std::optional<observation_type> last_error;
+	/** Requested best owner under comparable observations; ties keep the earlier. */
 	std::optional<candidate_type> best;
+	/** Native observation belonging to best. */
 	std::optional<observation_type> best_error;
+	/** Optional completed observations in strategy and degree order. */
 	std::vector<history_record_type> history;
 	std::optional<Failure> failure;
 	AcceptanceCriterion<Real> criterion;
 	std::size_t attempts{};
+	/** Cumulative prepaid work, including request promotion. */
 	std::size_t charged_work{};
+	/** Greatest admitted live-payload estimate, including retained-owner overlap. */
 	std::size_t planned_peak_bytes{};
 	std::array<StrategyAttemptRecord, sizeof...(Native)> outcomes{};
 	std::size_t stage_count{};

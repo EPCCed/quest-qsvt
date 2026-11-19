@@ -266,6 +266,53 @@ through ordinary contractivity admission. Search never submits a candidate
 automatically, relaxes its required margin, or changes failed tolerance
 satisfaction into success.
 
+## Explicit approximation retries
+
+Pass a nonempty `std::tuple` of concrete constructors to
+`approximate_tolerance()` to select a retry strategy. For example,
+`std::tuple{CertifiedRemez<float>{}, CertifiedRemez<double>{}}` declares a native
+float attempt followed by a native double attempt. Each entry runs its declared
+degree schedule. The first accepted candidate stops the strategy; numerical
+`nonconvergence` or exhaustion of that schedule permits the next entry. Other
+typed failures, including work or memory exhaustion, stop immediately. The
+single-constructor overload continues to invoke only the selected method.
+
+All entries consume the original `SearchLimits`. Previously charged work is
+not reset, and memory admission includes retained candidates, optional history,
+compact method outcomes, and overlapping request-promotion storage. The same
+modeled-payload exclusions described above apply. Concrete custom constructors
+must provide the resource-plan and complete-candidate interfaces documented on
+the overload; a one-shot constructor alone does not establish a bounded retry
+contract. `CertifiedRemez` supplies the audited plan.
+
+Native precision may remain equal or increase. This compares radix, significand
+digits, exponent range, and subnormal support rather than type names or object
+sizes. Each entry must cover both the original request and the preceding
+precision. Promotion preserves the stored physical map, fitting set, output
+scale, normalization, strict slack, requested fitting accuracy, and required
+contractivity margin. If rebuilding a request would change its stored map or
+output scale, the strategy returns `unsupported_request` before invoking that
+entry's target. A callable used at several precisions must represent the same
+mathematical function at each precision.
+
+`StrategyResult::result`, `last`, and `best` contain native candidate variants;
+inspect the selected alternative with `std::visit` or `std::get_if`.
+`producing_precision()` and `stored_precision()` identify the actual native
+representation, while `method()` identifies its constructor. The strategy does
+not convert candidate coefficients or transfer evidence to a rounded
+polynomial. Observations and optional history retain their associated native
+types. Only the first `stage_count` entries of `outcomes` were entered; each
+records the selected method and precision, producer-attempt count, and typed
+failure or acceptance.
+
+A later failed entry preserves previously committed owners under the selected
+retention policy. An incomplete observation can supply a new `last` without
+replacing the earlier `best`. A failed strategy remains failed even when a
+retained candidate is useful. Explicitly submit a selected native candidate
+through `make_approximation_phase_request()` to establish its ordinary synthesis
+admission; its fitting observation does not establish contractivity or change
+the strategy outcome.
+
 ## Compose approximation with synthesis
 
 Include `qsp_approximation_synthesis.hpp` through the installed
