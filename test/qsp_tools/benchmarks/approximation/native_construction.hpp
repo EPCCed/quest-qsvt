@@ -64,6 +64,54 @@ inline auto termination(qsp_tools::remez::RemezTermination value)
 	}
 	return "unknown";
 }
+inline auto remez_code(qsp_tools::remez::RemezFailure value) -> std::string {
+	using enum qsp_tools::remez::RemezFailure;
+	switch (value) {
+		case InvalidDegree:
+			return "invalid_degree";
+		case InvalidDomain:
+			return "invalid_domain";
+		case InvalidConfiguration:
+			return "invalid_configuration";
+		case InvalidReferenceSet:
+			return "invalid_reference_set";
+		case TargetEvaluationFailure:
+			return "target_evaluation_failure";
+		case NonFiniteTargetValue:
+			return "nonfinite_target_value";
+		case InvalidIntervalEnclosure:
+			return "invalid_interval_enclosure";
+		case DirectedRoundingFailure:
+			return "directed_rounding_failure";
+		case RoundingModeFailure:
+			return "rounding_mode_failure";
+		case RootIsolationFailure:
+			return "root_isolation_failure";
+		case RootCallbackFailure:
+			return "root_callback_failure";
+		case RootInvalidConfiguration:
+			return "root_invalid_configuration";
+		case RootArithmeticFailure:
+			return "root_arithmetic_failure";
+		case RankDeficientSystem:
+			return "rank_deficient_system";
+		case SolveResidualTooLarge:
+			return "solve_residual_too_large";
+		case NonFiniteIterate:
+			return "nonfinite_iterate";
+		case ExchangeFailure:
+			return "exchange_failure";
+		case ArithmeticInvariantFailure:
+			return "arithmetic_invariant_failure";
+		case ResourceLimit:
+			return "resource_limit";
+		case ResourceOverflow:
+			return "resource_overflow";
+		case AllocationFailure:
+			return "allocation_failure";
+	}
+	return "unknown_failure";
+}
 template <typename Executor>
 auto construction(Request const& input, Executor const& executor)
 		-> Construction {
@@ -132,6 +180,8 @@ auto construction(Request const& input, Executor const& executor)
 				"approximation", approximation_code(result.error().code), 0, {}};
 		if (result.error().termination)
 			output.optimizer_termination = termination(*result.error().termination);
+		if (result.error().remez_cause)
+			output.failure->remez_cause = remez_code(*result.error().remez_cause);
 		if (result.error().exhausted) {
 			auto const& resource = *result.error().exhausted;
 			output.failure->exhausted =
@@ -141,6 +191,11 @@ auto construction(Request const& input, Executor const& executor)
 			                        ? "logical_work"
 			                        : "bytes"),
 					         resource.requested, resource.available};
+		} else if (result.error().requested_bytes &&
+		           result.error().available_bytes) {
+			output.failure->exhausted =
+					Resource{"bytes", *result.error().requested_bytes,
+					         *result.error().available_bytes};
 		}
 		return output;
 	}

@@ -144,6 +144,9 @@ inline auto policy(Request const& request)
 	options.completion.max_workspace_bytes = request.max_workspace_bytes;
 	options.completion.max_work = request.max_work;
 	options.nlft.max_resident_bytes = request.max_workspace_bytes;
+	options.nlft.max_work = request.max_work;
+	options.lowering.max_workspace_bytes = request.max_workspace_bytes;
+	options.lowering.max_work = request.max_work;
 	options.analysis.phase_certificate = false;
 	options.analysis.phase_total_certificate = false;
 	options.analysis.reflection_certificate = false;

@@ -36,6 +36,7 @@ struct Failure final {
 	std::string stage, code;
 	std::size_t index{};
 	std::optional<Resource> exhausted;
+	std::optional<std::string> remez_cause{};
 };
 struct ProfileEvent final {
 	std::string stage, task, kind;
