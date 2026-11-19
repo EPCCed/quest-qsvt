@@ -35,12 +35,15 @@ target_compile_definitions(
 		QSVT_PARITY_CMAKE_COMMAND="${CMAKE_COMMAND}"
 		QSVT_PARITY_CLI_EXECUTABLE="$<TARGET_FILE:qsvt_bin>"
 		QSVT_PARITY_CLI_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/verify_solve_phase_parity.cmake"
+		QSVT_RANGE_CMAKE_COMMAND="${CMAKE_COMMAND}"
+		QSVT_RANGE_CLI_EXECUTABLE="$<TARGET_FILE:qsvt_bin>"
+		QSVT_RANGE_CLI_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/verify_solve_output_range.cmake"
 )
 add_dependencies(unit_tests_qsvt_driver qsvt_bin)
 
 catch_discover_tests(
 	unit_tests_qsvt_driver
-	TEST_SPEC "~[.cli-parity]"
+	TEST_SPEC "~[.cli-parity]~[.cli-range]"
 	TEST_PREFIX
 	"unittests.qsvt_driver."
 	REPORTER
@@ -56,6 +59,11 @@ catch_discover_tests(
 add_test(
 	NAME qsvt_cli.solve_explicit_phase_parity
 	COMMAND unit_tests_qsvt_driver "[.cli-parity]"
+)
+
+add_test(
+	NAME qsvt_cli.solve_output_range
+	COMMAND unit_tests_qsvt_driver "[.cli-range]"
 )
 
 add_executable(unit_tests_qsp_execution
