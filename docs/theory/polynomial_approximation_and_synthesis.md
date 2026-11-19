@@ -217,12 +217,12 @@ Copies share immutable owners. Optional failure retention distinguishes the
 prepared target, a completed bound, and a successfully admitted target; none
 implies that Weiss completion or later response analysis succeeded.
 
-`run_qsp()` returns a `PipelineReport<Real>`. Its `source()` retains either the
-concrete function's `RemezReport<Real>` or the admitted polynomial snapshot.
-Its `reflection()` retains the `weiss::CompletionReport`, normalized Laurent
-target, shared recovered reflection coefficients, original support shift,
-required direct reconstruction certificate, NLFT plan/resource evidence,
-and an optional fast reconstruction diagnostic.
+`run_qsp()` returns a route-specific numerical result. `PhaseSynthesisResult`
+and `ControlSynthesisResult` own immutable numerical endpoints and compact
+admission, completion and inverse facts. Optional retention keeps the exact
+source, prepared target, completed factor or reflection coefficients. Optional
+analysis produces separately scoped certificate or diagnostic outcomes; it is
+not an admission or numerical-success requirement.
 
 The retained completion groups its evidence by scope. `factor()` is the
 completed Laurent factor. `admission()` owns the certified norm enclosure and
@@ -239,14 +239,15 @@ exponent range attached to the polynomial and report exponent or resource
 failure without invalidating it.
 
 A phase request first converts the input to Chebyshev form, then projects it
-onto the dominant real parity class. Its `PhasePipelineOutcome` retains an
-outward `projection_upper_bound` for discarded components and a direct
-certificate for the actual exported symmetric phases. Both bounds start after
+onto the dominant real parity class. Its numerical facts retain an outward
+`projection_upper_bound` for discarded components. An explicitly requested
+`PhaseResponseCertificate` bounds the actual exported symmetric phases.
+Both bounds start after
 ordinary basis conversion, so neither certifies conversion from the caller's
 original basis.
 
-A control request produces `ControlPipelineOutcome`. Its shared reflection
-certificate applies before recovered coefficients are lowered through `atan`,
+A control request produces `ControlSynthesisResult`. Its optional
+`ReflectionResponseCertificate` applies before recovered coefficients are lowered through `atan`,
 `arg`, trigonometric evaluation, and matrix construction; it therefore does not
 certify the returned control matrices. Generalized control action remains
 numerical verification evidence.
@@ -262,8 +263,8 @@ graph on the concrete executor supplied by its caller. A function request
 starts with a Remez approximation leaf whose callable type is retained by the
 request; a polynomial request starts with materialization. Both then share
 target preparation, certified disc-norm admission, Weiss completion, inverse
-NLFT, reconstruction certificates and diagnostics, route-specific lowering,
-and report sealing in the same graph context. Admission executes its
+NLFT, route-specific lowering, selected reconstruction analysis and diagnostics,
+and drained result publication in the same graph context. Admission executes its
 coefficient-bound and bounded-refinement passes before publishing one immutable
 admitted target. A reusable request attaches its existing enclosure without a
 norm task. The explicit admission endpoint seals here; synthesis continues
@@ -376,30 +377,27 @@ substitute.
 ## Solver controls and typed failures
 
 `PipelineOptions<Real>` owns independent approximation, preparation, norm,
-completion, NLFT, direct-certificate, lowering, and transient-graph policies.
-Its projection tolerance defaults to \f$10^{-12}\f$, and its independent
-required contractivity margin defaults to \f$2\times10^{-12}\f$. The intermediate
-certified Weiss stopping budget defaults to \f$2\times10^{-12}\f$; this admits the complete
-committed inverse catalog under the fixed \f$2^{20}\f$ grid and \f$2^{33}\f$
-logical-work policies. Final reflection and phase responses are reconstructed
-and certified independently, so this intermediate stopping budget is not used
-as the application-response bound. The three direct binary64 interval-
-certificate acceptance budgets default to \f$10^{-11}\f$: gamma \f$A+B\f$
-reconstruction, gamma \f$B\f$ response, and the independently reconstructed
-exported-phase \f$B\f$ response. These are fixed, catalog-calibrated numerical
-certification policies, not theorem-derived roundoff floors and not the
-polynomial-approximation tolerance. Each report retains its actual outward
-upper bound rather than replacing it with the policy limit. For a phase result,
-the outward application total composes the actual exported-phase bound—not the
-pair-reconstruction limit—with source approximation and parity projection.
-Explicit caller-provided budgets retain their exact acceptance semantics. A
-non-Chebyshev polynomial phase request with an outward-total cap is rejected
-because the ordinary basis conversion has no certified error bound; the same
-request remains valid without that cap. Control requests also reject this
-phase-result-only cap. The complete committed inverse catalog through degree
-8,105 is checked against these defaults by the maintainer catalog test. Every
-active tolerance must be finite and in its documented range, and every active
-resource cap must be positive.
+completion, NLFT, lowering and transient-graph policies. Its projection tolerance
+defaults to \f$10^{-12}\f$, and its independent required contractivity margin and
+Weiss residual stopping budget each default to \f$2\times10^{-12}\f$.
+The completion residual remains mandatory. It is not an application-response
+bound.
+
+Additional response certificates are explicitly selected under `analysis` and
+have their own work, workspace and retained-association bounds. Producing a
+certificate preserves its actual established bound without applying an
+application tolerance. `require_certified()` separately accepts or rejects the
+completed result against phase or reflection requirements; rejection retains
+that result and does not repeat any numerical work.
+
+A phase application total can compose its exported-phase response bound with
+source approximation and parity projection only where those scopes support the
+sum. Ordinary basis conversion has no certified conversion-error bound, so
+non-Chebyshev source conversion does not gain an application-total guarantee.
+Generalized controls have no lowered-control response certificate or total in
+this release. Reflection evidence remains useful within its pre-lowering scope.
+Disabled analysis does not validate dormant certificate resource limits.
+Active numerical tolerances and resource caps retain their documented ranges.
 
 `weiss::Options` defaults `max_grid_size` to \f$2^{20}\f$,
 `max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{33}\f$.
@@ -422,9 +420,15 @@ resource dimension to a located `PipelineFailure` with the corresponding typed
 Weiss cause at the norm stage.
 
 `PipelineFailure` separates request, approximation, tolerance, polynomial,
-norm, Weiss, NLFT, direct-certificate, phase-convention, and infrastructure
-causes. Its stable stage/index location identifies where the graph stopped;
-`available_evidence()` retains successfully published upstream evidence.
+norm, completion, NLFT, phase-convention, and infrastructure causes.
+`PipelineCompletionFailure` combines the Weiss cause with available scalar
+stopping/resource facts, without exposing unfinished factors. Additional
+analysis has a separately typed failure outcome. A failure's stable stage/index
+location identifies where the graph stopped; `available_evidence()` retains
+successfully published upstream evidence. After numerical output completes,
+recoverable publication or scheduling failure instead preserves that output in
+the route result with a separate `execution_failure`. Requested analysis that
+did not complete is unavailable; unrequested analysis remains absent.
 Resource exhaustion and representability overflow use the broad
 `resource_limit` code while retaining the more specific typed cause.
 Generalized Laurent targets must have nonnegative support; a negative support

@@ -38,11 +38,12 @@ flowchart LR
             IU --> IM --> IL --> IO
         end
 
-        D["Direct interval<br/>certificate authority"]
+        D["Selected direct interval<br/>reflection/phase analysis"]
         F["Optional fast forward-NLFT<br/>diagnostic subgraph"]
-        J["Join reconstruction evidence"]
+        J["Preserve independent<br/>analysis outcomes"]
         L["Phase or control lowering"]
-        R["Seal immutable report"]
+        O["Commit immutable<br/>numerical output"]
+        R["Drain and publish<br/>route-specific result"]
 
         E --> V
         V -. "function request" .-> A
@@ -54,13 +55,17 @@ flowchart LR
         NA -. "admit_qsp endpoint" .-> AR
         NA -- "synthesis" --> WP
         WC --> IU
-        IO --> D
-        IO -. "diagnostic requested" .-> F
+        IO --> L --> O
+        O -. "certificate requested" .-> D
+        O -. "diagnostic requested" .-> F
+        O -- "default: no additional analysis" --> R
         D --> J
         F --> J
-        J --> L --> R
+        J --> R
     end
 
+    C["Explicit certified acceptance<br/>retains result on rejection"]
+    R -. "when requested" .-> C
     P --> E
 
     classDef entry fill:#f2eafb,stroke:#7148a1,color:#3e2758
@@ -70,4 +75,4 @@ flowchart LR
     class P entry
     class A,WP,WR,IU,IL,F task
     class V,M,RP,NC,NR,NA,WF,WC,IM,IO,D,J,L ordered
-    class E,R,AR boundary
+    class E,O,R,C,AR boundary

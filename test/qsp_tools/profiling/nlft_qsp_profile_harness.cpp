@@ -75,7 +75,7 @@ struct CliArgs final {
 
 void configure_cli(CLI::App& app, CliArgs& args) {
 	app.description(
-			"One-shot Caliper profile of the complete certified QSP "
+			"One-shot Caliper profile of the complete numerical QSP "
 			"function-to-phase "
 			"task graph. This is not a timing benchmark.");
 	app.add_option("--caliper-config", args.configuration,
@@ -142,61 +142,38 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 				            static_cast<unsigned>(result.error().code()), detail));
 	}
 
-	auto const* source =
-			std::get_if<solvers::FunctionSourceEvidence<Real>>(&result->source());
-	if (source == nullptr || source->approximation.termination() !=
-	                             qsp_tools::remez::RemezTermination::Certified) {
-		return std::unexpected("Remez approximation lacks certified evidence");
+	if (!result->numerical || result->numerical->phases.values().empty()) {
+		return std::unexpected("phase lowering did not produce numerical output");
 	}
-
-	auto const& options = result->options();
-	auto const& reflection = result->reflection();
-	auto const completion = reflection.completion.termination();
-	if (completion != qsp_tools::weiss::Termination::CertifiedResidual &&
-	    completion != qsp_tools::weiss::Termination::ExactConstant) {
-		return std::unexpected("Weiss completion lacks certified termination");
+	auto const options = pipeline_options();
+	auto const& facts = result->numerical->facts;
+	if (facts.admitted_gap_lower_bound < options.required_contractivity_margin ||
+	    facts.completion_residual_upper_bound > options.completion_tolerance) {
+		return std::unexpected(
+				"mandatory admission or completion stopping was not established");
 	}
-	if (reflection.completion.residual().upper_bound() >
-	    options.completion_tolerance) {
-		return std::unexpected("Weiss residual exceeds the pipeline tolerance");
-	}
-	auto const& completion_resources = reflection.completion.resources();
-	if (completion_resources.peak_grid_size() >
-	        options.completion.max_grid_size ||
-	    completion_resources.peak_workspace_bytes() >
+	if (facts.completion_peak_grid_size > options.completion.max_grid_size ||
+	    facts.completion_peak_workspace_bytes >
 	        options.completion.max_workspace_bytes ||
-	    completion_resources.work() > options.completion.max_work) {
-		return std::unexpected("Weiss evidence exceeds an admitted resource cap");
+	    facts.completion_charged_work > options.completion.max_work) {
+		return std::unexpected("Weiss facts exceed an admitted resource cap");
 	}
-	if (reflection.nlft.logical_work > options.nlft.max_work ||
-	    reflection.nlft.known_resident_bytes > options.nlft.max_resident_bytes ||
-	    !reflection.nlft.final_telemetry ||
-	    reflection.nlft.final_telemetry->resident_coefficients_bytes != 0 ||
-	    reflection.nlft.final_telemetry->leased_physical_bytes != 0 ||
-	    reflection.nlft.final_telemetry->active_coefficient_leases != 0 ||
-	    reflection.nlft.final_telemetry->active_leases != 0) {
+	auto const& inverse = facts.inverse;
+	if (inverse.logical_work > options.nlft.max_work ||
+	    inverse.known_resident_bytes > options.nlft.max_resident_bytes ||
+	    !inverse.final_telemetry ||
+	    inverse.final_telemetry->resident_coefficients_bytes != 0 ||
+	    inverse.final_telemetry->leased_physical_bytes != 0 ||
+	    inverse.final_telemetry->active_coefficient_leases != 0 ||
+	    inverse.final_telemetry->active_leases != 0) {
 		return std::unexpected("NLFT evidence violates its resource contract");
 	}
-	if (reflection.direct_certificate.reconstruction_upper_bound().value_or(
-					std::numeric_limits<Real>::infinity()) >
-	        options.gamma_reconstruction_tolerance ||
-	    reflection.direct_certificate.response_upper_bound() >
-	        options.gamma_response_tolerance) {
-		return std::unexpected("reflection certificate exceeds its tolerance");
+	if (facts.projection_upper_bound > options.projection_tolerance ||
+	    result->analysis.phase_certificate) {
+		return std::unexpected(
+				"numerical profile violated projection or analysis selection");
 	}
 
-	auto const* phase =
-			std::get_if<solvers::PhasePipelineOutcome<Real>>(&result->outcome());
-	if (phase == nullptr || phase->phases.values().empty()) {
-		return std::unexpected("phase lowering did not produce a phase outcome");
-	}
-	if (phase->evidence.projection_upper_bound > options.projection_tolerance ||
-	    phase->evidence.exported_phase_certificate.response_upper_bound() >
-	        options.phase_response_tolerance ||
-	    !phase->evidence.outward_total_upper_bound.has_value() ||
-	    !std::isfinite(*phase->evidence.outward_total_upper_bound)) {
-		return std::unexpected("phase outcome lacks bounded certified evidence");
-	}
 	return {};
 }
 
@@ -285,8 +262,8 @@ class RuntimeOwner final {
 			started_ = true;
 			using ScheduledStartResult =
 					std::variant<graph::ScheduledExecutor, std::string>;
-			auto scheduled = hpx::run_as_hpx_thread(
-					[workers]() -> ScheduledStartResult {
+			auto scheduled =
+					hpx::run_as_hpx_thread([workers]() -> ScheduledStartResult {
 						auto& pool = hpx::resource::get_thread_pool("default");
 						if (pool.get_os_thread_count() != workers ||
 						    hpx::resource::get_num_threads() != workers ||

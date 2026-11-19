@@ -21,17 +21,19 @@ static_assert(std::is_nothrow_move_constructible_v<WxLaurentPhases<double>>);
 static_assert(
 		std::is_nothrow_move_constructible_v<CanonicalWxImagU00Phases<double>>);
 
-using Report = PipelineReport<double>;
-using Reflection = PipelineReflectionEvidence<double>;
+using PhaseResult = PhaseSynthesisResult<double>;
+using ControlResult = ControlSynthesisResult<double>;
 using Completion = weiss::CompletionReport<std::complex<double>>;
 
-static_assert(!std::default_initializable<Report>);
-static_assert(std::copy_constructible<Report>);
-static_assert(std::move_constructible<Report>);
-static_assert(!std::is_copy_assignable_v<Report>);
-static_assert(!std::is_move_assignable_v<Report>);
-static_assert(std::same_as<decltype(std::declval<Report const&>().reflection()),
-                           Reflection const&>);
+static_assert(!std::same_as<PhaseResult, ControlResult>);
+static_assert(std::copy_constructible<PhaseResult>);
+static_assert(std::is_nothrow_move_constructible_v<PhaseResult>);
+static_assert(
+		std::same_as<decltype(std::declval<PhaseResult>().numerical),
+		             std::shared_ptr<NumericalPhaseResult<double> const>>);
+static_assert(
+		std::same_as<decltype(std::declval<ControlResult>().numerical),
+		             std::shared_ptr<NumericalControlResult<double> const>>);
 static_assert(!std::is_copy_assignable_v<Completion>);
 static_assert(!std::is_move_assignable_v<Completion>);
 

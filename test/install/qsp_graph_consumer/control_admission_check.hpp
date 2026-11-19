@@ -2,7 +2,10 @@
 
 #include <qsp_solver.hpp>
 
+#include <fmt/format.h>
+
 #include <complex>
+#include <cstdio>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -33,14 +36,29 @@ auto check(execution::QSPExecutor auto executor) -> bool {
 		auto result = run_qsp(executor, std::move(*reuse));
 		if (result || result.error().location().stage != PipelineStage::completion)
 			return {};
-		auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
+		auto const* cause =
+				std::get_if<PipelineCompletionFailure<double>>(&result.error().cause());
 		auto const& evidence = result.error().available_evidence();
-		if (!cause || *cause != weiss::Error::GridLimit || !evidence ||
+		if (!cause || cause->cause != weiss::Error::GridLimit || !evidence ||
 		    !evidence->source || !evidence->normalized_target ||
 		    !evidence->norm_bound || !evidence->admitted_target ||
 		    evidence->completion ||
-		    evidence->normalized_target.get() != &admitted->polynomial())
+		    evidence->normalized_target.get() != &admitted->polynomial()) {
+			fmt::print(stderr,
+			           "Control completion rejection: typed cause={}, grid "
+			           "limit={}, source={}, target={}, bound={}, admitted={}, "
+			           "completion={}, target association={}\n",
+			           cause != nullptr,
+			           cause && cause->cause == weiss::Error::GridLimit,
+			           evidence && evidence->source,
+			           evidence && evidence->normalized_target,
+			           evidence && evidence->norm_bound,
+			           evidence && evidence->admitted_target,
+			           evidence && evidence->completion,
+			           evidence && evidence->normalized_target.get() ==
+			                           &admitted->polynomial());
 			return {};
+		}
 		return evidence->admitted_target;
 	}();
 	if (!retained || &retained->polynomial() != &admitted->polynomial())

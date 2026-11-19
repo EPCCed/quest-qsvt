@@ -94,7 +94,6 @@ auto check_admission(Executor executor) -> std::vector<Summary> {
 		CAPTURE(Route, scenario);
 		auto options = Options{};
 		options.retention.admitted_target = true;
-		options.collect_fast_diagnostic = false;
 		options.required_contractivity_margin = 0.125;
 		auto source = interpretation_source();
 		auto is_constant = false;

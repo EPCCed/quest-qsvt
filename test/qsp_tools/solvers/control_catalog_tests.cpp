@@ -22,7 +22,7 @@ namespace {
 
 template <typename Polynomial>
 [[nodiscard]] auto run_typed_control(Polynomial polynomial,
-                                     Options options = {}) -> Result {
+                                     Options options = {}) -> ControlResult {
 	auto request = make_polynomial_control_request(std::move(polynomial),
 	                                               std::move(options));
 	if (!request) {

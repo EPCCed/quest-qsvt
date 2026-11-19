@@ -16,33 +16,51 @@ invalid policy, domain, degree, empty data, and non-finite data before a graph
 is submitted.
 
 Pass a successful request and a concrete supported HPX executor to `run_qsp()`
-for a joined result, or to `submit_qsp()` for an `hpx::future`. Both return one
-`PipelineReport<Real>` on success. Its `outcome()` is a
-`PhasePipelineOutcome<Real>` or `ControlPipelineOutcome<Real>` selected by the
-request type; there is no run-time route switch inside the numerical graph.
+for a joined result, or to `submit_qsp()` for an `hpx::future`. A phase request
+returns `PhaseSynthesisResult<Real>` and a control request returns
+`ControlSynthesisResult<Real>`, each inside `std::expected` with
+`PipelineFailure<Real>`. There is no phase/control value variant inside the
+numerical graph.
 
-The phase outcome owns tagged `WxSymmetricPhases`. Its
-`evidence.projection_upper_bound` begins after ordinary conversion to
-Chebyshev form, while
-`evidence.exported_phase_certificate.response_upper_bound()` covers the actual
-exported phase response against that converted target. Neither value certifies
-error introduced by the basis conversion itself. The returned phase type
-carries the convention; transform construction does not accept a bare vector
-of angles. Function requests and Chebyshev polynomial requests therefore have
-certified outward-total scope. Other polynomial bases remain valid without a
-total-error cap, but a capped request is rejected because its basis-conversion
-error is not certified.
+The default performs contractivity admission, Weiss residual stopping, inverse
+NLFT, and phase or control lowering. Additional response certificates and fast
+reconstruction diagnostics are disabled. Numerical convergence establishes no
+final response-error bound. A successful result's `numerical` handle owns either
+`numerical->phases` or `numerical->controls`, together with compact `facts` for
+admission, completion, inverse planning and available final telemetry.
 
-The control outcome owns explicit unitary matrices. The shared
-`reflection()` evidence certifies the normalized Laurent target and recovered
-reflection coefficients before `atan`, `arg`, trigonometric evaluation, and
-matrix lowering. It therefore does not certify the returned matrices. The
-last control already contains the fixed right multiplication that places the
-target polynomial in the upper-left block used by the generalized transform.
+The phase value carries the `WxSymmetricPhases` convention; transform
+construction does not accept a bare vector of angles. Its projection bound
+begins after ordinary conversion to Chebyshev form. An explicitly requested
+`PhaseResponseCertificate` covers the exported phase response against that
+converted target, and owns the exact target/output association. It does not
+certify basis-conversion error. An original-source total is a separately selected
+certificate and can be formed only where source, projection and phase bounds
+have compatible established scopes.
 
-Both routes share norm admission, Weiss completion, inverse NLFT, and direct
-reconstruction certification. Their mathematical contract and phase-lowering
-details are covered in
+The control value owns explicit unitary matrices. An optional
+`ReflectionResponseCertificate` ends at the normalized Laurent target and recovered
+reflection coefficients, before `atan`, `arg`, trigonometric evaluation and
+matrix lowering. It does not certify the returned matrices. `ControlAnalysis`
+has no exported phase/control response certificate. The last control already
+contains the fixed right multiplication that places the target polynomial in
+the upper-left block used by the generalized transform.
+
+Select `options.analysis.phase_certificate`,
+`options.analysis.reflection_certificate`,
+`options.analysis.phase_total_certificate`, or
+`options.analysis.fast_diagnostic` explicitly. Each analysis has an independent
+outcome: an absent optional means unrequested, a value means completed, and an
+error means selected but unavailable, including failure before its producer
+starts. A work-cap failure in optional analysis
+preserves numerical success and the numerical owner. Certificate production
+retains an established bound even if an application would reject its magnitude.
+`require_certified(result, PhaseRequirements<Real>{...})` or the control
+`ReflectionRequirements<Real>` overload performs acceptance without rerunning
+synthesis or analysis. Rejection owns the supplied completed result. A phase
+requirement cannot be applied to a control result.
+
+The mathematical contract and phase-lowering details are covered in
 [polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
@@ -86,9 +104,8 @@ bound is never promoted to an admitted value.
 Pass an admitted value to `make_admitted_phase_request()` or
 `make_admitted_control_request()` with new `PipelineOptions`, then use
 `run_qsp()` or `submit_qsp()` as usual. The factory checks the original route,
-covered margin, source scope for a requested outward-total cap, and any tighter
-projection budget. A covered margin reuses the exact target and bound without
-another norm computation. An uncovered margin is rejected explicitly; the
+covered margin and any tighter projection budget. A covered margin reuses the
+exact target and bound without another norm computation. An uncovered margin is rejected explicitly; the
 immutable evidence is unchanged. To request new refinement, admit the original
 polynomial again with the new policy.
 
@@ -288,7 +305,7 @@ The polynomial acts on the standard variable
 `t = (x - domain_map().center()) / domain_map().scale()`. The physical block
 encoding must use this same variable. Approximation fitting errors concern the
 recorded physical fitting set, while the nested synthesis certificates and
-`max_outward_response_error` concern the polynomial's response. The new
+explicit phase acceptance requirements concern the polynomial's response. The new
 composition does not automatically combine these into a function-response
 certificate, and a sampled fitting observation supplies no uniform guarantee.
 
@@ -326,13 +343,12 @@ One request is assembled as one future/dataflow DAG on the executor supplied by
 the caller. The graph context owns that concrete executor together with its
 floating-point environment, transient-workspace admission, stable graph
 identity, and observer. A legacy `make_function_phase_request()` adds Remez as
-the approximation node; the same context then carries materialization and preparation, certified
-disc-norm admission, Weiss completion, inverse NLFT, direct reconstruction
-certification, optional fast reconstruction diagnostics, route-specific
-lowering, and immutable report sealing. A polynomial request enters at
+the approximation node; the same context then carries materialization and preparation, mandatory
+disc-norm admission, Weiss completion, inverse NLFT, route-specific lowering,
+optional response analysis and diagnostics, and drained result publication. A polynomial request enters at
 materialization and follows the same tail.
 
-![Remez when requested, certified admission, Weiss completion, inverse NLFT, reconstruction, and lowering share one HPX dependency graph.](../figures/qsp_solver_task_session.svg)
+![Remez when requested, mandatory admission and numerical synthesis, followed by selected additional analysis in one HPX dependency graph.](../figures/qsp_solver_task_session.svg)
 
 The admission stage runs the coefficient-bound and, when needed, bounded
 refinement passes before publishing the immutable admitted target. Reused
@@ -421,14 +437,12 @@ project build and against the installed core package.
 
 #include <complex>
 #include <utility>
-#include <variant>
 
 #include <Eigen/Core>
 
 int main() {
 	using Scalar = std::complex<double>;
 	using qsp_tools::polynomial::Chebyshev;
-	using qsp_tools::solvers::PhasePipelineOutcome;
 
 	auto request = qsp_tools::solvers::make_polynomial_phase_request(
 			Chebyshev<Scalar>{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0});
@@ -449,20 +463,10 @@ int main() {
 	if (!synthesis) {
 		return 1;
 	}
-	auto const* phase_outcome =
-			std::get_if<PhasePipelineOutcome<double>>(&synthesis->outcome());
-	if (phase_outcome == nullptr ||
-	    phase_outcome->evidence.projection_upper_bound >
-	        synthesis->options().projection_tolerance ||
-	    phase_outcome->evidence.exported_phase_certificate
-	            .response_upper_bound() >
-	        synthesis->options().phase_response_tolerance) {
-		return 1;
-	}
 
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(2, 2);
 	auto transform =
-			qsvt_tools::create_qsvt_transform(matrix, phase_outcome->phases);
+			qsvt_tools::create_qsvt_transform(matrix, synthesis->numerical->phases);
 	if (!transform || transform->degree() == 0U ||
 	    qsvt_tools::circuit::required_qubits(transform->circuit()) == 0U) {
 		return 2;
@@ -557,28 +561,47 @@ and allocation failure are retained as a stage-specific `PipelineFailure`.
 
 ## Reading retained evidence
 
-`PipelineReport::source()` retains either the concrete function's certified
-Remez report or the admitted polynomial snapshot. `reflection()` retains the
-Weiss completion report, normalized target, shared reflection coefficients,
-authoritative direct certificate, NLFT plan/resource evidence, optional fast
-diagnostic, and original support shift. The completion report exposes its
-factor and its admission, residual, resource, and termination evidence.
+The successful route result owns its numerical endpoint before optional
+analysis begins. Required output/publication storage is admitted under
+`options.lowering.max_output_bytes`; it is independent of
+`options.retention.max_bytes`. Setting the latter to zero while selecting no
+extensive retention does not disable ordinary numerical output.
 
-The direct interval certificate is the success authority. The FFT-based fast
-reconstruction is an optional diagnostic and can be unavailable without
-invalidating an otherwise certified result. A phase outcome additionally owns
-its projection bound and exported-phase direct certificate; an optional
-`outward_total_upper_bound` combines admitted bounds when source and conversion
-scope are certified.
-Control requests reject an outward-total cap because that evidence is defined
-only for a phase result. Control action remains numerical test evidence because
-the retained reflection certificate ends before control lowering.
+`result.retained` contains selected source, prepared target, norm, admitted
+value, completion or reflection artifacts. It also carries completed numerical
+output needed for late-failure publication. Inspect a selected handle before
+dereferencing it. A completion report exposes its completed factor and its
+admission, residual, resource and termination evidence; unfinished iteration
+state is never presented as a completion report.
+
+The named optional certificate objects retain shared exact target/output
+associations. `analysis.max_owned_bytes` accounts for the content kept alive by
+those associations, separately from direct-certificate scratch/work caps and
+optional upstream retention. Fast reconstruction remains diagnostic evidence.
+No analysis is enabled merely to populate a failure.
+
+A certificate can finish while a later continuation submission fails. After
+graph drainage, publication preserves the completed certificate and its scope,
+while the route result's separate `execution_failure` and retained failure facts
+keep the original indexed execution cause. A completed certificate is not discarded
+or relabeled as unavailable solely because subsequent publication work failed.
+A root/publication failure after numerical completion also appears in this field
+when no analysis was selected. Such a result still owns valid numerical output;
+applications deciding whether an operation completed cleanly must inspect the
+execution failure separately. Requested analysis missing because its planner
+failed becomes a typed unavailable outcome with the original indexed cause;
+unrequested analysis remains absent.
+
+The QSVT and Hadamard CLI drivers require clean graph execution before using
+the numerical output. A post-numerical execution failure becomes a driver
+error with its original stage/index, cause and resource facts. Optional-analysis
+failure alone does not prevent numerical output from being used.
 
 A failed graph returns `PipelineFailure<Real>` with a stable stage/index
 location, a broad code, and a typed cause even when extensive retention is
 disabled. For polynomial requests, `options.retention` selects bounded
-upstream evidence. Every selection defaults to `false` and leaves response
-analysis and fast diagnostics unchanged.
+upstream evidence. Every selection defaults to `false`; selecting retention does not enable
+response analysis or fast diagnostics.
 
 | Selection | Retained evidence and prerequisites |
 |---|---|
@@ -587,6 +610,7 @@ analysis and fast diagnostics unchanged.
 | `norm_bound` | Latest completed disc-norm enclosure and its exact normalized target |
 | `admitted_target` | Reusable admitted value together with source, normalized target and norm bound |
 | `completion` | Completed Weiss report |
+| `reflection_coefficients` | Completed inverse-NLFT reflection coefficients |
 
 `retention.max_bytes` bounds their cumulative admitted storage independently
 of the numerical stage budgets. Selecting a prerequisite explicitly as well as
@@ -633,71 +657,104 @@ the workspace measurements are captured; an absent measurement differs from
 a measured value of zero. The other NLFT fields describe an admitted plan,
 including its estimated resource requirements, rather than measured execution.
 
-Legacy `make_function_phase_request()` supports selective `source`,
-`normalized_target`, `norm_bound`, `admitted_target`, and `completion` retention
-with the prerequisites listed above. Selecting `admitted_target` includes the
-full function source even when `source` is false. Selecting only `norm_bound`
-retains its normalized target without selecting source or completion evidence.
+`make_function_phase_request()` remains a certified-Remez approximation
+convenience operation followed by the numerical polynomial tail. It supports
+selective `source`, `normalized_target`, `norm_bound`, `admitted_target`,
+`completion`, and `reflection_coefficients` retention with the prerequisites
+listed above. Selecting `admitted_target` includes the full function source even
+when `source` is false. Selecting only `norm_bound` retains its normalized target
+without selecting source or completion evidence.
+
 Source retention admits a conservative bound for the full Remez report,
 including nested root histories, and reserves its owner before Remez runs. A
 complete report is sealed even when the optimizer terminates without
 certification; requested source evidence and the approximation failure share
 that report. Later stages retain earlier completed evidence without
-reconstructing it.
+reconstructing it. The declared `retention.max_bytes` applies cumulatively to
+this report and all explicitly selected pipeline artifacts.
 
-The declared `retention.max_bytes` applies to this report and all selected
-pipeline artifacts. When all five flags are false, the legacy API preserves
-its existing selection of source, normalized target, and completion, while
-honoring that cap (default: 1 GiB). Thus all-false flags do not express disabling
-every artifact on this legacy route. Select individual flags for selective
-retention, or use the standalone approximation and explicit composition APIs
-for compact approximation ownership. Under an explicit policy selecting neither
-`source` nor `admitted_target`, approximation failure records actual completed
+All-false retention flags select no extensive history, including for this
+convenience operation; `retention.max_bytes = 0` therefore permits numerical
+output. Select the required history explicitly. When neither `source` nor
+`admitted_target` is selected, approximation failure records actual completed
 optimizer termination without retaining the full report; preproduction failure
-has neither report nor termination.
+has neither report nor termination. The separately composed approximation APIs
+above retain their own approximation owner and error scope.
 
 Reusing a retained function-derived target through
 `make_admitted_phase_request()` applies the new request's retention cap to the
-full source report and selected downstream evidence. The source charge uses
-the same conservative report bound and source owner as the initial function
-request, plus its reuse ownership slot and evidence envelope. Sharing the
-report avoids copying its payload but still keeps that payload alive. An
-insufficient source cap
-rejects at preparation before publishing the source under the new request.
-The function retention and reuse tests in `test/qsp_tools/solvers/` check these
-caps and the shared source identity.
+explicitly selected full source report and downstream evidence. The source
+charge uses the same conservative report bound and source owner as the initial
+function request, plus its reuse ownership slot and evidence envelope. Sharing
+the report avoids copying its payload but still keeps that payload alive. An
+insufficient selected-source cap rejects at preparation before publishing that
+source under the new request. The function retention and reuse tests in
+`test/qsp_tools/solvers/` check these caps and the shared source identity.
 
 Infrastructure acquisition remains a distinct outer driver error, so an HPX
 life-cycle failure is not converted into a numerical failure or an
 inverse-catalog retry.
 
-### Migrating to 0.4
+### Migrating to numerical synthesis defaults
 
-Version 0.4 replaces the stateful solver facade with owned requests and one
-executor-aware graph result. There are no deprecated aliases.
+This default and result-type change is separate from the Laurent FFT
+exponent/residue correction. A caller wanting ordinary numerical synthesis can
+keep its request factory and executor. Replace outcome-variant inspection with
+`result->numerical->phases` or `result->numerical->controls`. The immutable
+numerical handle is shared by successful results, retained late-failure
+evidence and rejected acceptance results.
 
-For bounded polynomial failure evidence, explicitly select the desired
-`retention` fields. `PipelinePartialEvidence::source`, `normalized_target`,
-`norm_bound`, `admitted_target`, and `completion` hold `shared_ptr<const T>`:
-test their pointer truth value and use `*` or `->` to inspect the immutable
-artifact. Replace the four flattened `nlft.final_*` counters with a presence
-check on `nlft.final_telemetry` followed by its corresponding counter. These
-changes make ownership and unavailable measurements explicit.
-
-| Earlier boundary | 0.4 boundary |
+| Earlier boundary | Numerical-default boundary |
 |---|---|
-| solver object plus `synthesize_*()`/`find_*()` | `make_*_request()` plus `submit_qsp()` or `run_qsp()` |
-| one broad synthesis-options object | stage-scoped `PipelineOptions<Real>` |
-| separate phase/control report types | `PipelineReport<Real>` with a typed outcome variant |
-| flattened reflection fields | `PipelineReflectionEvidence<Real>` plus retained completion and direct-certificate reports |
-| broad synthesis enum | located `PipelineFailure<Real>` with a typed cause and partial evidence |
+| `PipelineReport<Real>` and `outcome()` variant | Route-specific `PhaseSynthesisResult` or `ControlSynthesisResult` |
+| Always-produced reflection and phase certificates | Explicit `options.analysis` selection and independently typed outcomes |
+| `collect_fast_diagnostic` | `analysis.fast_diagnostic`, disabled by default |
+| Direct-certificate policy on the numerical request | `analysis.direct_certificate`, checked as an analysis-local policy when selected |
+| Response tolerances and `max_outward_response_error` on the numerical request | Explicit certified acceptance requirements |
+| Always-retained `source()` and `reflection()` payloads | Selected shared handles in `retained`, plus compact numerical facts |
+| Outer failure after completed numerical output | Route result `execution_failure`, alongside preserved output and separate analysis outcomes |
+| Enum-only completion rejection | `PipelineCompletionFailure` with available stopping/resource facts |
+
+A phase-response certificate concerns the normalized target. It shares that
+exact target and the numerical phase owner, and does not retain a full Remez
+report merely because the request came from a function. Request
+`analysis.phase_total_certificate` when an original-source total is needed.
+That selection includes the phase proof as a prerequisite and produces the
+separate `analysis.total_certificate` outcome. Its owned source association
+and phase proof are charged under `analysis.max_owned_bytes`, independently of
+explicit history retention. Insufficient total-certificate ownership leaves a
+completed target-scoped phase certificate usable. A non-Chebyshev conversion
+with no certified source-to-target scope has no original-source total.
+
+Use `PhaseRequirements::max_total_error` to require that separately selected
+total. Selecting only a target-scoped phase certificate does not establish it.
+This separation prevents an application interested only in final phase response
+from retaining an unrelated full approximation history, and prevents an
+original-source total from outliving the source evidence supporting its claim.
+
+`PipelinePartialEvidence::source`, `normalized_target`, `norm_bound`,
+`admitted_target`, `completion`, and `reflection_coefficients` hold
+`shared_ptr<const T>`: test pointer
+presence, then use `*` or `->`. `PipelineNlftEvidence::final_telemetry` is
+optional; absence differs from a measured zero. Completion failure facts also
+use optional fields where no residual or completed iteration/grid exists.
+Charged logical work can include admitted work that later failed; modeled
+workspace is not a measured RSS value.
+
+Benchmark consumers record this numerical-only timing and validation contract
+as `full_pipeline_numerical`. Its independent sampled action check is not a
+response certificate, and unavailable reconstruction metrics remain null.
+Historical `full_pipeline` records include certification work and cannot be
+pooled with this scope. The `completion_inverse` scope is unchanged. A result
+with `execution_failure` retains its numerical data in the API, but campaign
+classification records the indexed failure and excludes its duration from
+successful timing statistics.
 
 Low-level `weiss::complete()`, `weiss::interpolate_laurent()`, and NLFT
-forward/inverse operations remain available for component work. Application
-synthesis should prefer the unified request graph so Remez, norm, completion,
-NLFT, certificates, lowering, and report publication share one executor and
-one evidence boundary. Mutation-sensitive compile probes keep representative
-pre-0.4 spellings unavailable.
+forward/inverse operations remain available for component work. The standalone
+Weiss error enum is unchanged. Application synthesis should use the owned
+request graph so admission, completion, inverse, lowering, selected analysis
+and drained publication share the supplied executor.
 
 For JSON polynomial payloads, the driver performs the same construction. The
 schema is:

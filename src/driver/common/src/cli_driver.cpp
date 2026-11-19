@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <cstdlib>
 #include <numbers>
 #include <type_traits>
@@ -338,6 +339,127 @@ auto qsp_failure_to_string(qsp_solvers::PipelineFailureCode code) noexcept
 			return "unknown error";
 	}
 	return "unknown error";
+}
+
+namespace {
+auto qsp_stage_name(qsp_solvers::PipelineStage stage) -> std::string_view {
+	using enum qsp_solvers::PipelineStage;
+	switch (stage) {
+		case validation:
+			return "validation";
+		case approximation:
+			return "approximation";
+		case materialization:
+			return "materialization";
+		case preparation:
+			return "preparation";
+		case normalization:
+			return "normalization";
+		case norm:
+			return "norm";
+		case completion:
+			return "completion";
+		case inverse_nlft:
+			return "inverse_nlft";
+		case reconstruction:
+			return "reconstruction";
+		case lowering:
+			return "lowering";
+		case report:
+			return "report";
+	}
+	return "unknown";
+}
+
+auto qsp_infrastructure_name(qsp_solvers::PipelineInfrastructureFailureKind kind)
+		-> std::string_view {
+	using enum qsp_solvers::PipelineInfrastructureFailureKind;
+	switch (kind) {
+		case coefficient_limit:
+			return "coefficient_limit";
+		case work_limit:
+			return "work_limit";
+		case workspace_limit:
+			return "workspace_limit";
+		case invalid_block_policy:
+			return "invalid_block_policy";
+		case index_overflow:
+			return "index_overflow";
+		case floating_environment_capture:
+			return "floating_environment_capture";
+		case floating_environment_install:
+			return "floating_environment_install";
+		case floating_environment_restore:
+			return "floating_environment_restore";
+		case allocation_failure:
+			return "allocation_failure";
+		case length_error:
+			return "length_error";
+		case retention_limit:
+			return "retention_limit";
+		case retention_allocation_failure:
+			return "retention_allocation_failure";
+		case unexpected_exception:
+			return "unexpected_exception";
+	}
+	return "unknown";
+}
+
+auto qsp_execution_failure_message(
+		qsp_solvers::PipelineExecutionFailure const& failure) -> std::string {
+	auto cause = std::visit(
+			[](auto const& value) -> std::string {
+				using Cause = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<Cause,
+				                           qsp_solvers::PipelineInfrastructureFailure>) {
+					return fmt::format("infrastructure {} (requested={}, available={})",
+					                   qsp_infrastructure_name(value.kind),
+					                   value.requested, value.available);
+				} else if constexpr (std::same_as<Cause,
+				                                  qsp_solvers::direct_certificate::Failure>) {
+					return fmt::format("direct_certificate:{}", std::to_underlying(value));
+				} else if constexpr (std::same_as<Cause, qsp_tools::nlft::Error>) {
+					return fmt::format("nlft:{}", std::to_underlying(value));
+				} else if constexpr (std::same_as<Cause,
+				                                  qsp_solvers::FastDiagnosticFailure>) {
+					return fmt::format("fast_diagnostic:{}", std::to_underlying(value));
+				} else {
+					return fmt::format("analysis_scope:{}", std::to_underlying(value));
+				}
+			},
+			failure.cause);
+	return fmt::format(
+			"QSP execution failed after numerical completion at {}:{}: {} "
+			"(code={}); {}",
+			qsp_stage_name(failure.location.stage), failure.location.index,
+			qsp_failure_to_string(failure.code), std::to_underlying(failure.code),
+			cause);
+}
+
+template <typename Result>
+auto qsp_numerical_output_impl(Result const& result)
+		-> std::expected<decltype(result.numerical), std::string> {
+	if (result.execution_failure)
+		return std::unexpected(
+				qsp_execution_failure_message(*result.execution_failure));
+	if (!result.numerical)
+		return std::unexpected("QSP numerical output is absent");
+	return result.numerical;
+}
+}  // namespace
+
+auto qsp_numerical_output(qsp_solvers::PhaseSynthesisResult<double> const& result)
+		-> std::expected<
+				std::shared_ptr<qsp_solvers::NumericalPhaseResult<double> const>,
+				std::string> {
+	return qsp_numerical_output_impl(result);
+}
+
+auto qsp_numerical_output(qsp_solvers::ControlSynthesisResult<double> const& result)
+		-> std::expected<
+				std::shared_ptr<qsp_solvers::NumericalControlResult<double> const>,
+				std::string> {
+	return qsp_numerical_output_impl(result);
 }
 
 auto matrix_to_dense(utils::reader::MatrixFormat const& variant)

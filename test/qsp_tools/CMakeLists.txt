@@ -901,7 +901,11 @@ target_sources(
 )
 
 add_executable(unit_tests_weiss_tasks)
-target_sources(unit_tests_weiss_tasks PRIVATE weiss_task_tests.cpp)
+target_sources(unit_tests_weiss_tasks PRIVATE weiss_task_tests.cpp
+	completion_progress_tests.cpp
+	completion_progress_later_tests.cpp
+	completion_progress_later_runtime_tests.cpp
+	completion_progress_later_test_support.hpp)
 qsp_add_test_headers(
 	unit_tests_weiss_tasks
 	weiss_task_test_headers

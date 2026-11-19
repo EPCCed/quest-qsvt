@@ -89,17 +89,14 @@ auto check_search_and_submission(Executor executor)
 	CHECK(search.last->error().uniform_upper_bound->value >
 	      search_options.criterion.tolerance);
 	auto synthesis_options = PipelineOptions<double>{};
-	synthesis_options.collect_fast_diagnostic = false;
 	auto synthesis =
 			make_approximation_phase_request(*search.last, synthesis_options);
 	REQUIRE(synthesis);
 	CHECK(&synthesis->polynomial() == &search.last->polynomial());
 	auto result = run_qsp(executor, std::move(*synthesis));
 	REQUIRE(result);
-	auto const* phase =
-			std::get_if<PhasePipelineOutcome<double>>(&result->outcome());
-	REQUIRE(phase);
-	CHECK_FALSE(phase->phases.values().empty());
+	REQUIRE(result->numerical);
+	CHECK_FALSE(result->numerical->phases.values().empty());
 	// Explicit synthesis does not retrospectively satisfy the fitting tolerance.
 	CHECK_FALSE(search.result);
 	REQUIRE(search.failure);

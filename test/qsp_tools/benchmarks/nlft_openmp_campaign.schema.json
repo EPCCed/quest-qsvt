@@ -37,7 +37,7 @@
         "forward_only",
         "completion_inverse",
         "validated_roundtrip",
-        "full_pipeline"
+        "full_pipeline_numerical"
       ]
     },
     "comparisonClass": {

@@ -14,6 +14,28 @@ from campaign_test_fixtures import make_fixture, make_row, write_campaign
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_numerical_pipeline_scope_cannot_pool_old_certified_pipeline(self) -> None:
+        scope = "full_pipeline_numerical"
+        self.assertIn(scope, contract.SCOPES)
+        self.assertNotIn("full_pipeline", contract.SCOPES)
+        self.assertEqual(
+            contract.SCOPE_CONTRACTS[scope]["timed_stages"],
+            ["numerical_qsp_graph"],
+        )
+        self.assertEqual(
+            contract.SCOPE_CONTRACTS[scope]["post_validation_stages"],
+            ["sampled_phase_or_control_action"],
+        )
+        self.assertEqual(
+            contract.SCOPE_CONTRACTS["completion_inverse"]["timed_stages"],
+            ["weiss_completion", "inverse_nlft"],
+        )
+        schema = json.loads(
+            Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
+        )
+        self.assertIn(scope, schema["$defs"]["scopeId"]["enum"])
+        self.assertNotIn("full_pipeline", schema["$defs"]["scopeId"]["enum"])
+
     def test_affinity_is_bounded_in_schema_and_authoritative_validation(self) -> None:
         schema = json.loads(
             Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
@@ -105,7 +127,7 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertNotIn(
             "validation", contracts["validated_roundtrip"]["timed_stages"]
         )
-        self.assertTrue(contracts["full_pipeline"]["candidate_only"])
+        self.assertTrue(contracts["full_pipeline_numerical"]["candidate_only"])
 
     def test_build_identity_is_reused_by_multiple_worker_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -860,7 +882,7 @@ class CampaignValidationTests(unittest.TestCase):
                 "non-gating": lambda changed: changed["comparisons"][4].__setitem__(
                     "require_timed_input_identity", True
                 ),
-                "full_pipeline": lambda changed: (
+                "full_pipeline_numerical": lambda changed: (
                     changed["comparisons"][3].__setitem__(
                         "comparison_class", "mathematical_non_gating"
                     ),

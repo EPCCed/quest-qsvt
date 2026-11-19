@@ -39,19 +39,21 @@ TEST_CASE(
 			auto source = approximation::approximate(executor, algorithm,
 			                                         MappedLinear{}, *fixed);
 			REQUIRE(source);
-			auto request = make_approximation_phase_request(*source);
+			auto options = PipelineOptions<double>{};
+			options.retention.source = true;
+			auto request = make_approximation_phase_request(*source, options);
 			REQUIRE(request);
 			CHECK(&request->polynomial() == &source->polynomial());
 			return request;
 		}();
 		auto result = run_qsp(executor, std::move(*request));
 		REQUIRE(result);
-		auto const* phase =
-				std::get_if<PhasePipelineOutcome<double>>(&result->outcome());
-		REQUIRE(phase != nullptr);
-		CHECK_FALSE(phase->phases.values().empty());
+		REQUIRE(result->numerical);
+		CHECK_FALSE(result->numerical->phases.values().empty());
+		REQUIRE(result->retained);
+		REQUIRE(result->retained->source);
 		CHECK(std::holds_alternative<PolynomialSourceSnapshot<double>>(
-				result->source()));
+				*result->retained->source));
 	}
 
 	SECTION(

@@ -371,7 +371,7 @@ template <typename Poly>
 	if (!solver_poly) {
 		return std::unexpected(solver_poly.error());
 	}
-	auto const full_identity = make_identity("full_pipeline");
+	auto const full_identity = make_identity("full_pipeline_numerical");
 	auto solver_input = std::visit(
 			[&](auto const& value)
 					-> std::expected<test::nlft_bench::exchange::Input, std::string> {
