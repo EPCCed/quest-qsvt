@@ -228,10 +228,16 @@ TEST_CASE("Unified QSP graph uses distinct cross-stage dependency identities",
 	}));
 	CHECK(std::ranges::any_of(edges, [](auto const& event) {
 		return event.subject ==
-		           graph::NodeId{.stage = graph::StageId::reconstruction,
-		                         .index = 2} &&
+		           graph::NodeId{.stage = graph::StageId::lowering, .index = 2} &&
 		       event.peer == graph::NodeId{.stage = graph::StageId::reconstruction,
 		                                   .index = 1};
+	}));
+	CHECK(std::ranges::any_of(edges, [](auto const& event) {
+		return event.subject ==
+		           graph::NodeId{.stage = graph::StageId::reconstruction,
+		                         .index = 2} &&
+		       event.peer ==
+		           graph::NodeId{.stage = graph::StageId::lowering, .index = 2};
 	}));
 }
 
