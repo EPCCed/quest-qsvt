@@ -227,7 +227,7 @@ target below has that baseline unless the availability column says otherwise.
 | `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
 | `critical_point_benchmarks` | Build the standalone root-isolation counter/runtime benchmark. | Explicit target only (`EXCLUDE_FROM_ALL`); backend neutral and never added to ordinary CTest. |
 | `unit_tests_qsp_caliper_profile` | Exercise the concrete observer, artifact, scheduler-counter, and floating-environment contracts. | `ENABLE_CALIPER_PROFILING=ON`. |
-| `nlft_qsp_profile_harness` | Record one complete certified function-to-phase graph with the concrete Caliper observer. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
+| `nlft_qsp_profile_harness` | Record one complete numerical function-to-phase graph with the concrete Caliper observer and response analysis disabled. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
 The `test/install/circuit_core_consumer`,
@@ -235,9 +235,14 @@ The `test/install/circuit_core_consumer`,
 `test/install/qsp_fft_consumer` directories are standalone CMake projects for
 checking an installed package. The registered
 `install_tree.consumer_and_data_contract` test installs the package and
-builds and runs these consumers; the QuEST consumer and installed dataset
-check apply only to QuEST-enabled builds. The QSP graph consumer checks the
-installed executor/HPX dependency boundary, builds and runs the tolerance-search
+builds and runs these consumers. It selects the QuEST executor consumer when
+QuEST is enabled and the circuit core consumer otherwise. The core fixture
+traps any QuEST package-discovery attempt. Both configurations check the
+installed inverse dataset and reject unhydrated Git LFS pointers; the focused
+`install_tree.data_validator` test exercises that rejection separately.
+The QSP graph consumer checks the installed executor/HPX dependency boundary,
+numerical defaults, scoped acceptance and numerical ownership after optional
+analysis failure under both executors. It builds and runs the tolerance-search
 example against `quest_qsvt::qsp_utils`, and confirms that the private Caliper
 observer target is not exported. The QSP FFT consumer verifies that
 the exported Eigen backend, dependency targets, and executable behavior agree
@@ -251,8 +256,11 @@ developer utilities are likewise unregistered; see
 ## Installed data
 
 Every installed package includes the canonical inverse dataset at
-`share/quest_qsvt/pennylane/inverse/inverse.h5`. A QuEST-enabled install test
-checks this location and rejects legacy data layouts. The compiled coefficient
+`share/quest_qsvt/pennylane/inverse/inverse.h5`. Both backend variants of the
+install test check this location and reject unhydrated Git LFS pointers and
+legacy data layouts. Hydrate `data/pennylane/inverse/inverse.h5` with Git LFS
+before packaging a Git checkout. A source archive containing the HDF5 payload
+needs no Git LFS runtime. The compiled coefficient
 tables used by the drivers are built into the internal JSON-reader library;
 the dataset is the canonical regeneration source, not a runtime file lookup
 performed for every selection.

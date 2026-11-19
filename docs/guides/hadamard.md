@@ -103,6 +103,12 @@ polynomial payload takes precedence and the inverse error option is ignored
 with a warning. Classic tagged phase arrays are not accepted by this
 generalized inverse route.
 
+Polynomial synthesis uses numerical defaults and requires clean execution
+before its controls are consumed. Catalog error buckets describe approximation
+accuracy. They do not certify synthesis or the executed overlap; optional
+reflection analysis and certified acceptance are library selections described
+in [QSP error and result policy](../reference/cli_and_errors.md#error-domains).
+
 Postselection accepts `auto`, `odd`, `even`, and `none`; `auto` resolves to the
 odd inverse route. An explicit mode still has to match the admitted transform.
 Every inverse run performs one overlap execution, which also computes the

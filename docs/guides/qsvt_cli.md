@@ -26,6 +26,12 @@ HPX; a larger local count starts one stock local HPX runtime and uses its
 `default` pool with the `local-priority-fifo` scheduler. Distributed QuEST
 execution is restricted to one QSP worker.
 
+Polynomial synthesis uses numerical defaults with mandatory contractivity
+admission and completion stopping. The driver requires clean execution before
+consuming phases or controls. Response analysis and certified acceptance are
+library selections, with no corresponding CLI switches; see
+[QSP error and result policy](../reference/cli_and_errors.md#error-domains).
+
 A build configured with `quest_qsvt_ENABLE_CALIPER_PROFILING=ON` also accepts
 the paired root options `--caliper-config` and `--profile-output`. For example:
 
@@ -89,6 +95,8 @@ If `--qsp` is absent, the driver chooses the smallest vendored inverse-family
 requested `--inverse-max-error` bucket and retries progressively looser
 families within that same `kappa` after NLFT synthesis failures. Supported
 error buckets are `0.001`, `0.01`, and `0.1`.
+These describe catalog approximation accuracy, not a certificate for synthesis
+or the executed transform.
 
 If `--qsp` is present, that payload takes precedence. The effective reciprocal
 transform scale—an explicit `--transform-scale` value or the default of one—must

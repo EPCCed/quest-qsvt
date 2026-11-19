@@ -97,11 +97,13 @@ The small build-tree harness is the fastest structural check:
   --case-id odd-dyadic-polynomial
 ```
 
-It runs one certified `FunctionPhaseRequest`. One effective worker uses the
+It runs one numerical `FunctionPhaseRequest`. One effective worker uses the
 sequenced executor; more than one uses a caller-owned, unmodified HPX runtime
 with the `local-priority-fifo` scheduler and `default` pool. The harness checks
-Remez and Weiss termination, resource evidence, the direct reflection
-certificate, and the lowered phase certificate before reporting success.
+mandatory admission, Weiss stopping, projection and inverse resource facts,
+released NLFT resources, numerical phases and the absence of phase-response
+analysis before reporting success. The selected Remez method retains its own
+stopping contract; this does not certify the synthesized phase response.
 
 To observe the graph selected by a real QSVT workflow, pass the paired root
 options to a profiling-enabled driver:
@@ -229,7 +231,8 @@ or numerical failures.
 
 For performance work, retain at least these non-overlapping boundaries:
 
-1. numerical admission, QSP synthesis, and certificate/evidence construction;
+1. numerical admission and QSP synthesis, recording any separately selected
+   analysis and retention;
 2. circuit expression construction and freezing;
 3. lowering, validation, and resource planning;
 4. native-resource preparation and cache construction;

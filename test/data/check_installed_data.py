@@ -86,6 +86,12 @@ def main() -> int:
     if not dataset_path.is_file() or dataset_path.stat().st_size <= 0:
         print(f"missing installed dataset: {dataset_path}", file=sys.stderr)
         return 1
+    with dataset_path.open("rb") as dataset:
+        header = dataset.readline(128).rstrip(b"\r\n")
+        if header == b"version https://git-lfs.github.com/spec/v1":
+            print(f"installed dataset is an unhydrated Git LFS pointer: {dataset_path}; "
+                  "hydrate the source dataset before installing", file=sys.stderr)
+            return 1
 
     legacy_path = prefix / LEGACY_DEFAULT
     if legacy_path.exists():
