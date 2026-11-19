@@ -59,26 +59,42 @@ cmake --preset=system-debug \
   -Dquest_qsvt_ENABLE_QUEST=OFF \
   -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build out/build/system-debug \
-  --target approximation_bench_harness -j1
+python3 test/qsp_tools/benchmarks/approximation/prepare_build.py \
+  --build-directory out/build/system-debug \
+  --harness out/build/system-debug/test/qsp_tools/approximation_bench_harness \
+  --output out/approximation-build-receipt.json --jobs 1
 python3 test/qsp_tools/benchmarks/approximation/approximation_campaign.py \
   --harness out/build/system-debug/test/qsp_tools/approximation_bench_harness \
   --build-directory out/build/system-debug \
+  --build-receipt out/approximation-build-receipt.json \
   --output-directory out/approximation-smoke \
   --profile smoke --executors sequenced,hpx --hpx-workers 2 \
   --rss --stage-profile
 ```
 
-The output directory must be new and the implementation committed and clean
-before configuring. Reconfigure after changing the committed source identity.
+The receipt path and campaign output directory must be new, and the implementation
+committed and clean before configuring. Reconfigure after changing the committed
+source identity. `prepare_build.py` runs the ordinary incremental
+`cmake --build` for the exact harness target, with one job by default. It then
+checks the compiled identity and records the successful command and bound
+source, graph, object, header, library and executable bytes. Failed builds preserve
+a separate `.failed-build.json` record and publish no successful receipt. A stale
+compiled identity or changed source also prevents receipt publication. Run this
+explicit build step under the same external resource guards as any other build;
+the campaign never invokes it implicitly.
 The runner records the exact invocation, source identities, binary digest,
 native compiler/HPX/FFT description, CMake cache and compile-command hashes,
 CPU, affinity, selected environment and input hashes outside measured calls.
 It matches the compiled configure-time commit/tree and source/build paths to
-the clean checkout and CMake cache. Read-only Ninja inspection rejects a stale
-target. The shared campaign provenance helpers retain ordered compile commands,
+the clean checkout and CMake cache. The required successful preflight receipt
+establishes ordinary incremental-build freshness. A Ninja dry run cannot supply
+that evidence when CMake's unconditional glob check causes simulated manifest
+regeneration: Ninja exits before inspecting the requested target
+([Ninja 1.13.2 source](https://github.com/ninja-build/ninja/blob/v1.13.2/src/ninja.cc#L1744-L1758)).
+The shared campaign provenance helpers retain ordered compile commands,
 compiler wrapper inputs, object files, consumed headers and resolved library
-inputs, and rehash these with the source snapshot around every child. These
+inputs, and rehash these with the receipt and source snapshot around every child.
+The receipt also binds its preflight implementation and shared helper sources. These
 observations associate the current binary and build tree; they do not attest a
 controlled rebuild, the historical build environment, complete dependency-prefix
 closure or the process loader's library binding. Configure-time Git identity

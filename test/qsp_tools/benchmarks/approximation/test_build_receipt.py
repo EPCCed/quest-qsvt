@@ -88,10 +88,14 @@ class ExplicitBuildReceipt(unittest.TestCase):
         library.write_bytes(b"library linked during the build")
         (build/"CMakeCache.txt").write_text(
             f"CMAKE_COMMAND:INTERNAL={Path(sys.executable).resolve()}\n"
+            f"CMAKE_CXX_COMPILER:FILEPATH={Path(sys.executable).resolve()}\nCMAKE_GENERATOR:INTERNAL=Ninja\n"
             f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\nCMAKE_CACHEFILE_DIR:INTERNAL={build}\n")
         snapshot = {"repository_root": str(source), "commit": "a"*40, "tree": "b"*40, "clean": True}
         description = {"source_directory": str(source), "build_directory": str(build),
-                       "source_commit": snapshot["commit"], "source_tree": snapshot["tree"]}
+                       "source_commit": snapshot["commit"], "source_tree": snapshot["tree"],
+                       "source_clean_at_configure": True, "compiler": "fixture compiler",
+                       "hpx": "fixture HPX", "fft_backend": "fixture FFT",
+                       "identity_scope": "configure_time_source_identity"}
         association = {"source_snapshot": snapshot,
                        "association": {"source_directory": str(source), "build_directory": str(build),
                                        "source_commit": snapshot["commit"], "source_tree": snapshot["tree"],

@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from approximation_provenance import (capture_build_association, verify_build_association,
+from approximation_provenance import (load_build_receipt, verify_build_association,
                                      validate_source_build_association)
 
 
@@ -139,11 +139,13 @@ def artifact_identity(row):
                    "output_scale_native", "normalization_native", "strict_slack_native", "required_margin_native")})
 
 
-def capture_provenance(harness, build_directory, manifest_path):
+def capture_provenance(harness, build_directory, manifest_path, build_receipt):
     import os
     import platform
     import subprocess
     root = Path(__file__).resolve().parents[4]
+    receipt_path = Path(build_receipt).resolve(strict=True)
+    receipt = load_build_receipt(receipt_path, root, build_directory, harness)
     def command(argv):
         completed = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False)
         return {"argv": list(map(str, argv)), "exit_code": completed.returncode,
@@ -151,7 +153,9 @@ def capture_provenance(harness, build_directory, manifest_path):
     description = command([str(harness), "--describe-build"])
     if description["exit_code"] != 0: raise ValueError("native build description failed")
     native_build = json.loads(description["stdout"])
-    build_association = capture_build_association(root, build_directory, harness, native_build)
+    if native_build != receipt["native_build"]:
+        raise ValueError("native build description changed after preflight")
+    build_association = receipt["build_association"]
     build_files = {name: file_sha256(build_directory/name) for name in ("CMakeCache.txt", "compile_commands.json")
                    if (build_directory/name).is_file()}
     if "CMakeCache.txt" not in build_files or "compile_commands.json" not in build_files:
@@ -164,6 +168,8 @@ def capture_provenance(harness, build_directory, manifest_path):
             "harness_path": str(harness), "harness_sha256": file_sha256(harness),
             "build_directory": str(build_directory), "build_files": build_files,
             "native_build": native_build, "build_association": build_association, "source_files": source_files,
+            "build_receipt": {"path": str(receipt_path), "file_sha256": file_sha256(receipt_path),
+                              "content": receipt},
             "manifest_file_sha256": file_sha256(manifest_path), "platform": platform.uname()._asdict(),
             "cpuinfo": Path("/proc/cpuinfo").read_text() if Path("/proc/cpuinfo").is_file() else None,
             "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
@@ -177,7 +183,7 @@ def run_campaign(args):
     manifest = load_manifest(args.manifest)
     harness, build_directory = args.harness.resolve(), args.build_directory.resolve()
     jobs = plan_campaign(manifest, args.profile, args.executors.split(","), args.hpx_workers)
-    provenance = capture_provenance(harness, build_directory, args.manifest)
+    provenance = capture_provenance(harness, build_directory, args.manifest, args.build_receipt)
     if provenance["source_status"]["exit_code"] != 0 or provenance["source_status"]["stdout"]:
         raise ValueError("campaign requires a clean committed implementation")
     provenance["invocation"] = sys.argv
@@ -191,6 +197,9 @@ def run_campaign(args):
                 "performance_claim": False, "independent_accuracy": "not_invoked", "records": []}
     expected_manifest = provenance["manifest_file_sha256"]
     def attest():
+        receipt_record = provenance["build_receipt"]
+        if file_sha256(receipt_record["path"]) != receipt_record["file_sha256"]:
+            raise ValueError("build receipt changed during campaign")
         verify_build_association(provenance["build_association"])
         if file_sha256(harness) != provenance["harness_sha256"] or file_sha256(args.manifest) != expected_manifest:
             raise ValueError("immutable binary or manifest changed during campaign")
@@ -334,6 +343,7 @@ def main():
     parser.add_argument("--manifest", type=Path, default=Path(__file__).with_name("baseline-v1.json"))
     parser.add_argument("--harness", type=Path, required=True)
     parser.add_argument("--build-directory", type=Path, required=True)
+    parser.add_argument("--build-receipt", type=Path, required=True)
     parser.add_argument("--output-directory", type=Path, required=True)
     parser.add_argument("--profile", choices=("smoke", "baseline"), default="smoke")
     parser.add_argument("--executors", default="sequenced,hpx")

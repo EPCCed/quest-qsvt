@@ -78,10 +78,9 @@ def capture_build_association(source, build, binary, description):
     ninja = Path(cache["CMAKE_MAKE_PROGRAM"]).resolve(strict=True)
     compiler = Path(cache["CMAKE_CXX_COMPILER"]).absolute()
     underlying, wrapper_inputs = dependencies._compiler_wrapper_inputs(compiler)
-    # -n is inspection only: no compiler, linker, generator or numerical call.
-    dry_run = checked_command([ninja, "-C", build, "-n", target], build)
-    if not dry_run.rstrip().endswith("ninja: no work to do."):
-        raise ValueError("native target is stale; reconfigure and build before the campaign")
+    # Freshness is established by the separately invoked ordinary build and
+    # its receipt. Ninja -n can exit after simulated manifest regeneration
+    # without inspecting the requested target (notably with CMake glob checks).
     edges = frozen._selected_ninja_edges(frozen._ninja_edges((build/"build.ninja").read_text()), target)
     compile_edges = [edge for edge in edges if edge.rule.startswith("CXX_COMPILER__")]
     link_edges = [edge for edge in edges if edge.rule.startswith("CXX_EXECUTABLE_LINKER__")]
@@ -147,6 +146,8 @@ def capture_build_association(source, build, binary, description):
     files.update([compiler, underlying, ninja, Path(cache["CMAKE_COMMAND"]),
                   binary, *wrapper_inputs])
     files.update(build/name for name in ("CMakeCache.txt", "compile_commands.json", "build.ninja", "CMakeFiles/rules.ninja"))
+    files.update(build/name for name in (".ninja_log", ".ninja_deps", "CMakeFiles/VerifyGlobs.cmake")
+                 if (build/name).is_file())
     file_records = [{"path": str(path), "sha256": dependencies._sha256_file(path)} for path in sorted(files)]
     if source_contract.inspect_clean_source(source) != snapshot:
         raise ValueError("source changed during native build inspection")
@@ -154,7 +155,7 @@ def capture_build_association(source, build, binary, description):
             "compiler_identity": compiler_identity,
             "compile_units": records, "linked_file_inputs": linked["files"],
             "unresolved_link_tokens": linked["unresolved_tokens"],
-            "link_variables": link_edges[0].variables, "read_only_ninja_status": dry_run,
+            "link_variables": link_edges[0].variables,
             "files": file_records}
 
 
@@ -165,3 +166,85 @@ def verify_build_association(value):
     for record in value["files"]:
         if dependencies._sha256_file(Path(record["path"])) != record["sha256"]:
             raise ValueError(f"campaign build input changed: {record['path']}")
+
+
+def preflight_implementation():
+    paths = [Path(__file__), Path(__file__).with_name("prepare_build.py"),
+             Path(source_contract.__file__), Path(dependencies.__file__), Path(frozen.__file__)]
+    return [{"path": str(path.resolve()), "sha256": dependencies._sha256_file(path)} for path in paths]
+
+
+def prepare_build_receipt(source, build, binary, output, *, jobs=1):
+    """Run an ordinary incremental target build explicitly, then bind its inputs."""
+    source, build = (Path(path).resolve(strict=True) for path in (source, build))
+    binary, output = Path(binary).resolve(), Path(output).resolve()
+    if output.exists(): raise ValueError("build receipt already exists")
+    if type(jobs) is not int or jobs < 1: raise ValueError("jobs must be a positive integer")
+    if binary != build/"test/qsp_tools/approximation_bench_harness":
+        raise ValueError("preflight requires the exact approximation target output")
+    snapshot = source_contract.inspect_clean_source(source)
+    implementation = preflight_implementation()
+    cache = read_cache(build/"CMakeCache.txt")
+    if cache.get("CMAKE_HOME_DIRECTORY") != str(source) or cache.get("CMAKE_CACHEFILE_DIR") != str(build):
+        raise ValueError("preflight source/build disagree with CMake")
+    cmake = Path(cache["CMAKE_COMMAND"]).resolve(strict=True)
+    argv = [str(cmake), "--build", str(build), "--target", "approximation_bench_harness", "--parallel", str(jobs)]
+    result = subprocess.run(argv, cwd=source, capture_output=True, text=True, check=False)
+    invocation = {"argv": argv, "cwd": str(source), "exit_code": result.returncode,
+                  "stdout": result.stdout, "stderr": result.stderr}
+    if result.returncode:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        failure_path = output.with_name(output.name+".failed-build.json")
+        with failure_path.open("x") as stream:
+            json.dump(invocation, stream, indent=2)
+            stream.write("\n")
+        raise ValueError(f"build failed with exit {result.returncode}; raw invocation: {failure_path}")
+    description = json.loads(checked_command([binary, "--describe-build"], source))
+    association = capture_build_association(source, build, binary, description)
+    if source_contract.inspect_clean_source(source) != snapshot or association["source_snapshot"] != snapshot:
+        raise ValueError("source changed during explicit build preflight")
+    if preflight_implementation() != implementation:
+        raise ValueError("preflight implementation changed")
+    verify_build_association(association)
+    value = {"schema_version": "approximation-build-receipt-1", "jobs": jobs,
+             "freshness_scope": "successful_explicit_incremental_target_build",
+             "build_invocation": invocation, "build_association": association,
+             "native_build": description, "preflight_implementation": implementation,
+             "harness_path": str(binary), "harness_sha256": dependencies._sha256_file(binary)}
+    value["sha256"] = dependencies._canonical_sha256(value)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+    return value
+
+
+def load_build_receipt(path, source, build, binary):
+    """Require the recorded successful build and unchanged current bound bytes."""
+    source, build, binary = (Path(value).resolve(strict=True) for value in (source, build, binary))
+    value = json.loads(Path(path).read_text())
+    if (value.get("schema_version") != "approximation-build-receipt-1"
+            or value.get("sha256") != dependencies._canonical_sha256({k: v for k, v in value.items() if k != "sha256"})
+            or value.get("freshness_scope") != "successful_explicit_incremental_target_build"):
+        raise ValueError("invalid approximation build receipt")
+    invocation = value.get("build_invocation", {})
+    jobs = value.get("jobs")
+    cache = read_cache(build/"CMakeCache.txt")
+    expected = [str(Path(cache["CMAKE_COMMAND"]).resolve(strict=True)), "--build", str(build),
+                "--target", "approximation_bench_harness", "--parallel", str(jobs)]
+    if (type(jobs) is not int or jobs < 1 or type(invocation.get("exit_code")) is not int
+            or invocation["exit_code"] != 0 or invocation.get("argv") != expected
+            or invocation.get("cwd") != str(source)):
+        raise ValueError("receipt does not identify a successful build of the requested target")
+    association = value["build_association"]
+    validate_source_build_association(association["source_snapshot"], cache,
+                                      value["native_build"], source, build)
+    if (association["source_snapshot"]["repository_root"] != str(source)
+            or association["association"]["build_directory"] != str(build)
+            or value["harness_path"] != str(binary)
+            or value["harness_sha256"] != dependencies._sha256_file(binary)):
+        raise ValueError("receipt does not match the current source/build/binary")
+    if value["preflight_implementation"] != preflight_implementation():
+        raise ValueError("preflight implementation changed")
+    verify_build_association(association)
+    return value
