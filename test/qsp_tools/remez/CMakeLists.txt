@@ -4,6 +4,11 @@ target_sources(
 	PRIVATE best_retention_tests.cpp
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
+			retry_precision_tests.cpp
+			retry_strategy_tests.cpp
+			strategy_contract_tests.cpp
+			strategy_precision_contract_tests.cpp
+			strategy_test_support.hpp
 			search_allocation_tests.cpp
 			search_history_tests.cpp
 			search_resource_tests.cpp
