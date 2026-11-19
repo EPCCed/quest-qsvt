@@ -65,7 +65,11 @@ TEST_CASE("QSP approximation returns the complete Remez report",
 	auto const exact_constant = []<typename Scalar>(Scalar) {
 		return Scalar{1.0};
 	};
-	auto request = make_function_phase_request<double>(exact_constant, 0);
+	auto options = PipelineOptions<double>{};
+	options.retention.source = true;
+	auto request = make_function_phase_request<double>(
+			exact_constant, 0, critical_point::interval_t<double>{-1.0, 1.0},
+			options);
 	REQUIRE(request.has_value());
 
 	auto result =

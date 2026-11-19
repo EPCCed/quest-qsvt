@@ -168,13 +168,15 @@ TEST_CASE(
 	auto const finite_report_charge = cause->requested;
 	REQUIRE(finite_report_charge > 0);
 
-	SECTION("legacy default retention") {
+	auto expect_source = true;
+	SECTION("default retention omits the completed report") {
 		options.retention = {};
+		expect_source = false;
 	}
 	SECTION("explicit source retention with its exact finite report charge") {
 		options.retention.max_bytes = finite_report_charge;
 	}
-	auto check_completed = [](PipelineResult<double> const& result) {
+	auto check_completed = [expect_source](PipelineResult<double> const& result) {
 		REQUIRE_FALSE(result);
 		CHECK(result.error().location().stage == PipelineStage::materialization);
 		auto const* materialization_cause =
@@ -182,7 +184,13 @@ TEST_CASE(
 		REQUIRE(materialization_cause);
 		CHECK(materialization_cause->kind ==
 		      PipelineInfrastructureFailureKind::coefficient_limit);
+		CHECK(materialization_cause->requested == 2);
+		CHECK(materialization_cause->available == 1);
 		auto const& evidence = result.error().available_evidence();
+		if (!expect_source) {
+			CHECK_FALSE(evidence);
+			return;
+		}
 		REQUIRE(evidence);
 		REQUIRE(evidence->source);
 		auto const* source =
