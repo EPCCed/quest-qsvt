@@ -223,7 +223,7 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	                       std::back_inserter(row.stored_coefficients),
 	                       scalar_text);
 	row.admitted_target_offset = admitted->polynomial().offset();
-	for (auto const coefficient : admitted->polynomial().coeffs())
+	for (auto const coefficient : admitted->polynomial().coeffs_dense())
 		row.admitted_target.push_back(
 				{scalar_text(coefficient.real()), scalar_text(coefficient.imag())});
 	row.admitted_gap_lower_bound = scalar_text(admitted->gap_lower_bound());
