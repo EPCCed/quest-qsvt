@@ -45,3 +45,33 @@ def load_manifest(path):
                 if component["actual_degree"] != len(coefficients)-1 or (len(coefficients)>1 and coefficients[-1] == 0):
                     raise ValueError("actual degree includes zero padding")
     return value
+
+
+def validate_child_record(row):
+    if row.get("schema_version") != "1.0.0":
+        raise ValueError("unsupported numerical record version")
+    if row.get("analysis_requested") or row.get("analysis_outcomes_present"):
+        raise ValueError("numerical process performed optional analysis")
+    if row.get("status") == "completed" and row.get("execution_failure") is not None:
+        raise ValueError("completed record carries execution failure")
+    for key, values in row.items():
+        if key.endswith("duration_samples_ns") and values is not None:
+            if not isinstance(values, list) or any(type(v) is not int or v < 0 for v in values):
+                raise ValueError("durations must be nonnegative integer nanoseconds")
+        if key.endswith("_bytes") and values is not None:
+            if type(values) is not int or values < 0:
+                raise ValueError("memory must use nonnegative integer bytes")
+    statuses = row.get("sample_statuses", [])
+    if row.get("status") == "completed" and (not row.get("numerical_completed") or
+                                              any(s != "completed" for s in statuses)):
+        raise ValueError("completed record has an incomplete numerical execution")
+    if len(statuses) != len(row.get("duration_samples_ns", [])):
+        raise ValueError("sample status/duration count mismatch")
+    return row
+
+
+def comparable_numerical(row):
+    return (row.get("status") == "completed" and row.get("numerical_completed") is True
+            and row.get("execution_failure") is None
+            and not row.get("analysis_requested") and not row.get("analysis_outcomes_present")
+            and all(status == "completed" for status in row.get("sample_statuses", [])))

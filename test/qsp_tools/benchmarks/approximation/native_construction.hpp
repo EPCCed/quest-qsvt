@@ -1,0 +1,144 @@
+#pragma once
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <qsp_approximation.hpp>
+#include "native_dispatch.hpp"
+namespace test::approximation_bench {
+struct TrigonometricTarget final {
+	bool cosine{};
+	std::atomic_size_t* evaluations{};
+	template <typename Scalar>
+	auto operator()(Scalar const& value) const -> Scalar {
+		evaluations->fetch_add(1, std::memory_order_relaxed);
+		using std::cos;
+		using std::sin;
+		return cosine ? Scalar{cos(value)} : Scalar{sin(value)};
+	}
+};
+inline auto approximation_code(qsp_tools::approximation::FailureCode code)
+		-> std::string {
+	using enum qsp_tools::approximation::FailureCode;
+	switch (code) {
+		case invalid_request:
+			return "invalid_request";
+		case unsupported_request:
+			return "unsupported_request";
+		case resource_limit:
+			return "resource_limit";
+		case resource_overflow:
+			return "resource_overflow";
+		case allocation_failure:
+			return "allocation_failure";
+		case construction_failure:
+			return "construction_failure";
+		case nonconvergence:
+			return "nonconvergence";
+		case invalid_output:
+			return "invalid_output";
+	}
+	return "unknown_failure";
+}
+inline auto termination(qsp_tools::remez::RemezTermination value)
+		-> std::string {
+	using enum qsp_tools::remez::RemezTermination;
+	switch (value) {
+		case Certified:
+			return "certified";
+		case IterationLimit:
+			return "iteration_limit";
+		case StationaryIsolationIncomplete:
+			return "stationary_isolation_incomplete";
+		case InsufficientAlternation:
+			return "insufficient_alternation";
+	}
+	return "unknown";
+}
+template <typename Executor>
+auto construction(Request const& input, Executor const& executor)
+		-> Construction {
+	if (input.method == "frozen_chebyshev_fixture")
+		return fixture(input);
+	namespace app = qsp_tools::approximation;
+	auto output = Construction{};
+	auto options = app::FixedDegreeOptions<double>{};
+	options.degree = input.degree;
+	options.physical_domain = {input.physical_domain[0],
+	                           input.physical_domain[1]};
+	for (auto const& interval : input.fitting_set)
+		options.fitting_set.emplace_back(interval[0], interval[1]);
+	options.normalization = input.normalization;
+	options.strict_slack = input.strict_slack;
+	options.required_contractivity_margin = input.required_contractivity_margin;
+	options.max_result_bytes = input.max_workspace_bytes;
+	options.parity =
+			input.parity == "even"
+	        ? app::ParityRequirement::even
+	        : (input.parity == "odd" || input.parity == "component_even_odd"
+	               ? app::ParityRequirement::odd
+	               : app::ParityRequirement::unrestricted);
+	auto fixed = app::FixedDegreeRequest<double>::create(std::move(options));
+	if (!fixed || !app::CertifiedRemez<double>::supports(*fixed)) {
+		output.failure = Failure{"approximation",
+		                         fixed ? "unsupported_request" : "invalid_request",
+		                         0,
+		                         {}};
+		output.target_evaluations = 0;
+		return output;
+	}
+	if (input.target != "cosine" && input.target != "sine") {
+		output.failure =
+				Failure{"approximation", "unsupported_target_adapter", 0, {}};
+		output.target_evaluations = 0;
+		return output;
+	}
+	auto remez_options = qsp_tools::remez::RemezOptions<double>{};
+	remez_options.max_iterations = input.max_iterations;
+	remez_options.max_workspace_bytes = input.max_workspace_bytes;
+	auto config = qsp_tools::remez::RemezConfig<double>::create(remez_options);
+	if (!config) {
+		output.failure = Failure{"approximation", "invalid_configuration", 0, {}};
+		return output;
+	}
+	auto evaluations = std::atomic_size_t{};
+	auto const begin = std::chrono::steady_clock::now();
+	auto result = app::approximate(
+			executor, app::CertifiedRemez<double>{*config},
+			TrigonometricTarget{input.target == "cosine", &evaluations}, *fixed);
+	auto const end = std::chrono::steady_clock::now();
+	output.elapsed_ns =
+			std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count();
+	output.target_evaluations = evaluations.load(std::memory_order_relaxed);
+	if (!result) {
+		output.failure = Failure{
+				"approximation", approximation_code(result.error().code), 0, {}};
+		if (result.error().termination)
+			output.optimizer_termination = termination(*result.error().termination);
+		if (result.error().exhausted) {
+			auto const& resource = *result.error().exhausted;
+			output.failure->exhausted =
+					Resource{resource.resource == app::Resource::degree
+			                 ? "degree"
+			                 : (resource.resource == app::Resource::logical_work
+			                        ? "logical_work"
+			                        : "bytes"),
+					         resource.requested, resource.available};
+		}
+		return output;
+	}
+	output.coefficients.assign(result->coefficients().begin(),
+	                           result->coefficients().end());
+	while (output.coefficients.size() > 1 && output.coefficients.back() == 0)
+		output.coefficients.pop_back();
+	if (result->error().uniform_upper_bound)
+		output.fitting_uniform_upper_bound =
+				scalar_text(result->error().uniform_upper_bound->value);
+	if (result->error().minimax_gap)
+		output.minimax_optimality_gap =
+				scalar_text(result->error().minimax_gap->upper_bound);
+	if (result->optimizer_termination())
+		output.optimizer_termination =
+				termination(*result->optimizer_termination());
+	return output;
+}
+}  // namespace test::approximation_bench

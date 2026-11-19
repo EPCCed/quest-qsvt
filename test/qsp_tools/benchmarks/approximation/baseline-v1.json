@@ -17968,7 +17968,7 @@
   },
   "cost_model": {
     "operator": "diagonal Hermitian block encoding of standard coordinate",
-    "input": "equal amplitudes on fitting-piece midpoints and endpoints; duplicate values removed",
+    "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
     "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
     "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
     "query_unit": "controlled signal-or-adjoint application",
@@ -17977,5 +17977,5 @@
     "hardware_circuit_execution": false
   },
   "ranking": "no speedup or default-method selection from smoke",
-  "sha256": "6554dd8fe492a8ae53b1a5d2644757fcfc9b48f4ccfd33dfae35b7a850148b6f"
+  "sha256": "46ead5f6320036f95e8fabfdd1d1730bfef49cb0e4c7a9cf1ad1b4aba293ccfc"
 }

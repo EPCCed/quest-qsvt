@@ -940,3 +940,5 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+
+add_subdirectory(benchmarks/approximation)

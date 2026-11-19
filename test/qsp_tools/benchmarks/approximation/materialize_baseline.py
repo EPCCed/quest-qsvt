@@ -202,7 +202,7 @@ def make_manifest():
         "reference": {"decimal_digits": 60, "samples_per_piece": 65, "response_samples": 33,
             "uniform_proof": False, "response_tolerance": "1/10000000"},
         "cost_model": {"operator": "diagonal Hermitian block encoding of standard coordinate",
-            "input": "equal amplitudes on fitting-piece midpoints and endpoints; duplicate values removed",
+            "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
             "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
             "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
             "query_unit": "controlled signal-or-adjoint application", "repeat_model": "independent trials, queries/success_mass",
