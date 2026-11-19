@@ -111,6 +111,7 @@ auto check_strategy_and_submission(Executor executor)
 	auto result = run_qsp(executor, std::move(*synthesis));
 	REQUIRE(result);
 	REQUIRE(result->numerical);
+	CHECK_FALSE(result->execution_failure);
 	CHECK_FALSE(result->numerical->phases.values().empty());
 	// Explicit synthesis cannot change the earlier fitting or budget outcome.
 	CHECK_FALSE(failed.result);
