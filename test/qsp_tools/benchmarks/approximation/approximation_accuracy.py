@@ -126,9 +126,11 @@ def application_points(case):
 def validate_candidate(case, records, reference):
     with localcontext() as context:
         context.prec = reference["decimal_digits"]
-        if context.prec < 50 or reference["samples_per_piece"] < 2 or reference["response_samples"] < 2:
+        if not 50 <= context.prec <= 70 or reference["samples_per_piece"] < 2 or reference["response_samples"] < 2:
             raise ValueError("reference precision/grid below protocol minimum")
-        scale_value = scalar(case["output_scale"])
+        scales = {record.get("output_scale_native", case["output_scale"]) for record in records}
+        if len(scales) != 1: raise ValueError("components disagree on canonical output scale")
+        scale_value = scalar(scales.pop())
         rho = D("0.5") if case["family"] == "hamiltonian" else D(1)
         center, radius = (scalar(case["standard_map"][x]) for x in ("center", "radius"))
         points = fitting_points(case, reference["samples_per_piece"])
@@ -180,7 +182,7 @@ def validate_candidate(case, records, reference):
         result.update({"application_status": "completed", "raw_application_error": str(raw_error),
             "normalized_application_error": str(normalized), "conditioned_state_error": str(state_error) if state_error is not None else None,
             "success_mass": str(success), "leakage_mass": str(1-success), "response_error": str(response_maximum),
-            "signal_queries": queries, "query_scope": "declared_controlled_signal_model_not_measured_transform",
+            "signal_queries": queries, "query_scope": "two_separately_controlled_orientation_or_quadrature_branches_not_minimum_query_complexity",
             "repeat_until_success_expected_queries": str(D(queries)/success) if success > 0 else None,
             "input_eigenvalues": [str(x) for x, _ in app_points], "input_probabilities": list(map(str, weights)),
             "ideal_output_mass": str(ideal_mass),
@@ -188,6 +190,50 @@ def validate_candidate(case, records, reference):
                                       normalized <= scalar(case["normalized_accuracy_threshold"]) and
                                       response_maximum <= scalar(reference["response_tolerance"]))})
         return result
+
+
+
+def comparison_lanes(campaign, analyses):
+    """Join only validated clean outputs; never rank by degree or sampled error alone."""
+    from approximation_campaign import comparable_numerical, digest
+    observations = {row["numerical_record_sha256"]: row["analysis"] for row in analyses}
+    degree_groups, accepted = {}, {}
+    for item in campaign["records"]:
+        components = item.get("components", [])
+        if not components or not all(comparable_numerical(row) for row in components): continue
+        observation = observations.get(digest(item))
+        if not observation or observation["application_status"] != "completed": continue
+        if scalar(observation["response_error"]) > D("1e-7"): continue
+        key = (item["case_id"], item["executor"],
+               tuple(row["actual_degree"] for row in components),
+               tuple(row["native_precision"] for row in components),
+               tuple(row["route"] for row in components), observation["output_scale"])
+        member = {"method": item["method"], "candidate_id": item["candidate_id"],
+                  "numerical_record_sha256": digest(item), "analysis": observation,
+                  "component_costs": [{"duration_samples_ns": row["duration_samples_ns"],
+                                        "construction_duration_samples_ns": row["construction_duration_samples_ns"],
+                                        "admission_duration_samples_ns": row["admission_duration_samples_ns"],
+                                        "synthesis_duration_samples_ns": row["synthesis_duration_samples_ns"],
+                                        "rss_pairs": row.get("rss_pairs", [])} for row in components]}
+        degree_groups.setdefault(key, []).append(member)
+        if observation["accuracy_accepted"]:
+            accepted.setdefault((item["case_id"], item["executor"], item["method"]), member)
+    degree = [{"case_id": key[0], "executor": key[1], "actual_degrees": list(key[2]),
+               "native_precisions": list(key[3]), "routes": list(key[4]), "output_scale": key[5],
+               "status": "comparable_methods" if len({m["method"] for m in members}) > 1 else "insufficient_comparable_methods",
+               "members": members} for key, members in degree_groups.items()]
+    case_executor = {(item["case_id"], item["executor"]) for item in campaign["records"]}
+    accuracy = []
+    for case_id, executor in sorted(case_executor):
+        members = [member for (case, policy, _), member in accepted.items() if (case, policy) == (case_id, executor)]
+        accuracy.append({"case_id": case_id, "executor": executor,
+                         "selection": "first_run_frozen_candidate_per_method_meeting_declared_sampled_accuracy",
+                         "status": "comparable_methods" if len(members)>1 else "insufficient_accepted_methods",
+                         "members": members})
+    return {"matched_degree": degree, "matched_normalized_application_accuracy": accuracy,
+            "performance_ranking": None, "unrun_and_failed_cells": [
+                {key: item[key] for key in ("case_id", "candidate_id", "method", "executor", "status")}
+                for item in campaign["records"] if item["status"] != "completed"]}
 
 
 def main():
@@ -211,7 +257,7 @@ def main():
                          "executor": item["executor"], "numerical_record_sha256": digest(item), "analysis": result})
     output = {"schema_version": "1.0.0", "manifest_sha256": manifest["sha256"],
               "campaign_sha256": digest(campaign), "analysis_process": "separate_python_decimal",
-              "records": analyses, "performance_claim": False}
+              "records": analyses, "comparison_lanes": comparison_lanes(campaign, analyses), "performance_claim": False}
     args.output.write_text(json.dumps(output, indent=2)+"\n")
 
 

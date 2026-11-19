@@ -77,6 +77,11 @@ inline auto failure_row(Row& row,
 	                      failure.location().index,
 	                      {}};
 	row.status = row.failure->code;
+	if (failure.location().stage == synthesis::PipelineStage::norm &&
+	    failure.code() == synthesis::PipelineFailureCode::convergence_failure) {
+		row.status = "unresolved_admission";
+		row.failure->code = row.status;
+	}
 	std::visit(
 			[&](auto const& cause) {
 				using Type = std::remove_cvref_t<decltype(cause)>;
@@ -154,6 +159,10 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 			made.elapsed_ns ? std::optional{std::vector{*made.elapsed_ns}}
 			                : std::nullopt;
 	row.target_evaluations = made.target_evaluations;
+	row.target_point_evaluations = made.target_point_evaluations;
+	row.target_interval_evaluations = made.target_interval_evaluations;
+	row.target_dual_evaluations = made.target_dual_evaluations;
+	row.construction_output_owned_bytes = made.output_owned_bytes;
 	row.fitting_uniform_upper_bound = made.fitting_uniform_upper_bound;
 	row.minimax_optimality_gap = made.minimax_optimality_gap;
 	row.optimizer_termination = made.optimizer_termination;
@@ -223,6 +232,16 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	                       std::back_inserter(row.stored_coefficients),
 	                       scalar_text);
 	row.admitted_target_offset = admitted->polynomial().offset();
+	row.admitted_target_analytic = row.admitted_target_offset >= 0;
+	auto const center = admitted->norm_enclosure().center();
+	row.admitted_norm_center =
+			ComplexText{scalar_text(center.real()), scalar_text(center.imag())};
+	row.admitted_norm_radius = scalar_text(admitted->norm_enclosure().radius());
+	row.admission_domain =
+			row.admitted_target_analytic && center == Complex{} &&
+							admitted->norm_enclosure().radius() == 1.0
+	        ? "closed_unit_disc_of_exact_analytic_prepared_target"
+	        : "recorded_disc_enclosure";
 	for (auto const coefficient : admitted->polynomial().coeffs_dense())
 		row.admitted_target.push_back(
 				{scalar_text(coefficient.real()), scalar_text(coefficient.imag())});

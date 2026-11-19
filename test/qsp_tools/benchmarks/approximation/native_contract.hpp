@@ -1,11 +1,14 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace test::approximation_bench {
+static_assert(std::numeric_limits<double>::radix == 2 &&
+              std::numeric_limits<double>::digits == 53);
 using ComplexText = std::array<std::string, 2>;
 using GateText = std::array<ComplexText, 4>;
 struct Request final {
@@ -38,6 +41,13 @@ struct Row final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
 	std::string route, executor, mode, request_sha256, status{"not_run"};
 	std::string native_precision{"binary64"}, scalar_format{"hex_binary64"};
+	std::string output_scale_native, normalization_native, strict_slack_native,
+			required_margin_native;
+	std::string scalar_fact_scope{"last_attempt"};
+	std::string admission_domain{"unavailable"};
+	std::optional<ComplexText> admitted_norm_center;
+	std::optional<std::string> admitted_norm_radius;
+	bool admitted_target_analytic{};
 	std::uint32_t effective_workers{1};
 	bool numerical_completed{}, analysis_requested{}, analysis_outcomes_present{};
 	std::optional<Failure> failure, execution_failure;
@@ -54,6 +64,10 @@ struct Row final {
 	std::vector<ComplexText> admitted_target;
 	int admitted_target_offset{};
 	std::optional<std::size_t> actual_degree, target_evaluations;
+	std::optional<std::size_t> target_point_evaluations,
+			target_interval_evaluations, target_dual_evaluations;
+	std::optional<std::size_t> construction_charged_work,
+			construction_peak_workspace_bytes, construction_output_owned_bytes;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -78,6 +92,8 @@ struct Construction final {
 	std::optional<Failure> failure;
 	std::optional<std::int64_t> elapsed_ns;
 	std::optional<std::size_t> target_evaluations;
+	std::optional<std::size_t> target_point_evaluations,
+			target_interval_evaluations, target_dual_evaluations, output_owned_bytes;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };

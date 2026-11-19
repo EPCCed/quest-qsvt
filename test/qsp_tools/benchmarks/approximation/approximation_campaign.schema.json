@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quest-qsvt.invalid/build-tree/approximation-campaign-1.0.0.schema.json",
+  "title": "Build-tree approximation campaign 1.0.0",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "manifest_sha256",
+    "profile",
+    "provenance_sha256",
+    "performance_claim",
+    "independent_accuracy",
+    "records"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "manifest_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "provenance_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "profile": {
+      "enum": [
+        "smoke",
+        "baseline"
+      ]
+    },
+    "performance_claim": {
+      "const": false
+    },
+    "independent_accuracy": {
+      "const": "not_invoked"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/candidate"
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nanoseconds": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "nullable_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "candidate": {
+      "type": "object",
+      "required": [
+        "case_id",
+        "candidate_id",
+        "method",
+        "executor",
+        "status",
+        "numerical_input_sha256",
+        "components"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "executor": {
+          "enum": [
+            "sequenced",
+            "hpx"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "numerical_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "name",
+        "route",
+        "status",
+        "request_sha256",
+        "artifact_sha256",
+        "process_receipt",
+        "rss_pairs"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "request_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "artifact_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "analysis_requested": {
+          "const": false
+        },
+        "analysis_outcomes_present": {
+          "const": false
+        },
+        "duration_samples_ns": {
+          "$ref": "#/$defs/nanoseconds"
+        },
+        "admission_duration_samples_ns": {
+          "$ref": "#/$defs/nanoseconds"
+        },
+        "synthesis_duration_samples_ns": {
+          "$ref": "#/$defs/nanoseconds"
+        },
+        "construction_duration_samples_ns": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/nanoseconds"
+            }
+          ]
+        },
+        "completion_duration_samples_ns": {
+          "type": "null"
+        },
+        "inverse_duration_samples_ns": {
+          "type": "null"
+        },
+        "lowering_duration_samples_ns": {
+          "type": "null"
+        },
+        "backend_scratch_bytes": {
+          "type": "null"
+        },
+        "allocator_peak_bytes": {
+          "type": "null"
+        },
+        "process_peak_rss_bytes": {
+          "type": "null"
+        },
+        "completion_peak_workspace_bytes": {
+          "$ref": "#/$defs/nullable_bytes"
+        },
+        "scalar_fact_scope": {
+          "const": "last_attempt"
+        },
+        "rss_pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "launch_order",
+              "observations",
+              "valid",
+              "signed_case_minus_control_bytes"
+            ],
+            "properties": {
+              "valid": {
+                "type": "boolean"
+              },
+              "signed_case_minus_control_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

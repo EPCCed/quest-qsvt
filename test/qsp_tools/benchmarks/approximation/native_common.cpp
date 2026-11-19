@@ -47,6 +47,11 @@ auto metadata(Request const& request) -> Row {
 	row.mode = request.mode;
 	row.request_sha256 = request.request_sha256;
 	row.effective_workers = request.workers;
+	row.output_scale_native = scalar_text(request.output_scale);
+	row.normalization_native = scalar_text(request.normalization);
+	row.strict_slack_native = scalar_text(request.strict_slack);
+	row.required_margin_native =
+			scalar_text(request.required_contractivity_margin);
 	return row;
 }
 }  // namespace test::approximation_bench

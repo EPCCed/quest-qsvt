@@ -74,4 +74,209 @@ def comparable_numerical(row):
     return (row.get("status") == "completed" and row.get("numerical_completed") is True
             and row.get("execution_failure") is None
             and not row.get("analysis_requested") and not row.get("analysis_outcomes_present")
+            and row.get("repeated_artifacts_identical", True)
+            and all(status == "completed" for status in row.get("warmup_statuses", []))
             and all(status == "completed" for status in row.get("sample_statuses", [])))
+
+
+def plan_campaign(manifest, profile, executors, hpx_workers):
+    if profile not in ("smoke", "baseline") or hpx_workers < 2:
+        raise ValueError("invalid profile or HPX worker count")
+    if not executors or len(set(executors)) != len(executors) or any(x not in ("sequenced", "hpx") for x in executors):
+        raise ValueError("invalid executor selection")
+    settings = manifest[profile]
+    jobs = []
+    for case in manifest["cases"] + manifest["diagnostic_controls"]:
+        pseudo = {"candidate_id": "certified-remez", "method": "certified_remez",
+                  "components": [{"name": "real", "route": "controls" if case["parity"] == "unrestricted" else "phases",
+                                  "raw_coefficients": [], "actual_degree": case.get("remez_degree", 1)}]}
+        candidates = case["candidates"] + [pseudo]
+        for index, candidate in enumerate(candidates):
+            selected = (profile in case.get("profiles", ["smoke", "baseline"]) and
+                        (index < settings["candidate_limit"] or candidate["method"] == "certified_remez"))
+            for executor in executors:
+                components = []
+                for component in candidate["components"]:
+                    request = {"schema_version": "1.0.0", "case_id": case["case_id"],
+                        "candidate_id": candidate["candidate_id"], "name": component["name"],
+                        "method": candidate["method"], "route": component["route"], "executor": executor,
+                        "workers": hpx_workers if executor == "hpx" else 1, "mode": "timing",
+                        "warmups": settings["warmups"], "samples": settings["samples"],
+                        "raw_coefficients": component["raw_coefficients"],
+                        "output_scale": float(rational(case["output_scale"])),
+                        "normalization": float(rational(case["normalization"])),
+                        "strict_slack": float(rational(case["strict_slack"])),
+                        "required_contractivity_margin": float(rational(case["required_contractivity_margin"])),
+                        "physical_domain": [float(rational(x)) for x in case["physical_domain"]],
+                        "fitting_set": [[float(rational(x)) for x in p["interval"]] for p in case["fitting_pieces"]],
+                        "parity": case["parity"], "target": case.get("target", case["family"]),
+                        "degree": component["actual_degree"]}
+                    request.update({k: v for k, v in manifest["numerical_profile"].items() if k != "analysis"})
+                    request["request_sha256"] = digest(request)
+                    components.append(request)
+                jobs.append({"case_id": case["case_id"], "candidate_id": candidate["candidate_id"],
+                    "method": candidate["method"], "executor": executor,
+                    "status": "planned" if selected else "not_run_budget",
+                    "declared_capability": case["remez_capability"]["status"] if candidate["method"] == "certified_remez" else "supported",
+                    "numerical_input_sha256": digest({"case": case, "candidate": candidate,
+                                                      "profile": manifest["numerical_profile"]}),
+                    "components": components})
+    return jobs
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024*1024), b""): h.update(block)
+    return h.hexdigest()
+
+
+def artifact_identity(row):
+    return digest({key: row.get(key) for key in ("stored_coefficients", "admitted_target",
+                   "admitted_target_offset", "phases", "controls", "native_precision", "scalar_format")})
+
+
+def capture_provenance(harness, build_directory, manifest_path):
+    import os
+    import platform
+    import subprocess
+    root = Path(__file__).resolve().parents[4]
+    def command(argv):
+        completed = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False)
+        return {"argv": list(map(str, argv)), "exit_code": completed.returncode,
+                "stdout": completed.stdout, "stderr": completed.stderr}
+    description = command([str(harness), "--describe-build"])
+    if description["exit_code"] != 0: raise ValueError("native build description failed")
+    build_files = {name: file_sha256(build_directory/name) for name in ("CMakeCache.txt", "compile_commands.json")
+                   if (build_directory/name).is_file()}
+    if "CMakeCache.txt" not in build_files or "compile_commands.json" not in build_files:
+        raise ValueError("recorded native build requires CMakeCache.txt and compile_commands.json")
+    source_files = {str(p.relative_to(root)): file_sha256(p) for p in sorted(Path(__file__).parent.iterdir())
+                    if p.is_file() and p.suffix in (".py", ".cpp", ".hpp", ".json", ".txt")}
+    return {"source_commit": command(["git", "rev-parse", "HEAD"]),
+            "source_tree": command(["git", "rev-parse", "HEAD^{tree}"]),
+            "source_status": command(["git", "status", "--porcelain", "--untracked-files=no"]),
+            "harness_path": str(harness), "harness_sha256": file_sha256(harness),
+            "build_directory": str(build_directory), "build_files": build_files,
+            "native_build": json.loads(description["stdout"]), "source_files": source_files,
+            "manifest_file_sha256": file_sha256(manifest_path), "platform": platform.uname()._asdict(),
+            "cpuinfo": Path("/proc/cpuinfo").read_text() if Path("/proc/cpuinfo").is_file() else None,
+            "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+            "environment": {key: os.environ.get(key) for key in ("OMP_NUM_THREADS", "HPX_NUM_THREADS", "OMP_PROC_BIND", "OMP_PLACES", "MALLOC_CONF")}}
+
+
+def run_campaign(args):
+    import shutil
+    import subprocess
+    import sys
+    manifest = load_manifest(args.manifest)
+    harness, build_directory = args.harness.resolve(), args.build_directory.resolve()
+    jobs = plan_campaign(manifest, args.profile, args.executors.split(","), args.hpx_workers)
+    provenance = capture_provenance(harness, build_directory, args.manifest)
+    if provenance["source_status"]["exit_code"] != 0 or provenance["source_status"]["stdout"]:
+        raise ValueError("campaign requires a clean committed implementation")
+    provenance["invocation"] = sys.argv
+    output = args.output_directory.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    (output/"provenance.json").write_text(json.dumps(provenance, indent=2)+"\n")
+    (output/"manifest.json").write_bytes(args.manifest.read_bytes())
+    (output/"plan.json").write_text(json.dumps(jobs, indent=2)+"\n")
+    campaign = {"schema_version": "1.0.0", "manifest_sha256": manifest["sha256"],
+                "profile": args.profile, "provenance_sha256": digest(provenance),
+                "performance_claim": False, "independent_accuracy": "not_invoked", "records": []}
+    expected_manifest = provenance["manifest_file_sha256"]
+    def attest():
+        if file_sha256(harness) != provenance["harness_sha256"] or file_sha256(args.manifest) != expected_manifest:
+            raise ValueError("immutable binary or manifest changed during campaign")
+        for name, checksum in provenance["build_files"].items():
+            if file_sha256(build_directory/name) != checksum: raise ValueError("build provenance changed during campaign")
+    time_program = shutil.which("time") if args.rss else None
+    if time_program:
+        time_identity = subprocess.run([time_program, "--version"], capture_output=True, text=True, check=False)
+        if time_identity.returncode != 0 or "GNU" not in time_identity.stdout:
+            raise ValueError("RSS requires a recorded GNU time executable")
+        campaign["rss_tool"] = {"path": time_program, "sha256": file_sha256(time_program), "version": time_identity.stdout}
+    def invoke(request, stem, rss=False):
+        attest()
+        input_path, output_path = output/(stem+".input.json"), output/(stem+".output.json")
+        input_path.write_text(json.dumps(request, indent=2)+"\n")
+        argv = [str(harness), "--input", str(input_path), "--output", str(output_path)]
+        rss_path = output/(stem+".rss-kib.txt")
+        if rss: argv = [time_program, "-f", "%M", "-o", str(rss_path)] + argv
+        completed = subprocess.run(argv, capture_output=True, text=True, check=False)
+        (output/(stem+".stdout.txt")).write_text(completed.stdout)
+        (output/(stem+".stderr.txt")).write_text(completed.stderr)
+        receipt = {"argv": argv, "exit_code": completed.returncode, "input_file_sha256": file_sha256(input_path)}
+        if completed.returncode == 0 and output_path.is_file():
+            row = json.loads(output_path.read_text())
+            validate_child_record(row)
+            if row["request_sha256"] != request["request_sha256"]:
+                raise ValueError("native request association mismatch")
+            receipt["output_file_sha256"] = file_sha256(output_path)
+        else:
+            row = {"schema_version": "1.0.0", "status": "infrastructure_failure", "failure": receipt,
+                   "name": request["name"], "route": request["route"], "request_sha256": request["request_sha256"]}
+        if rss:
+            raw = rss_path.read_text().strip().splitlines() if rss_path.is_file() else []
+            receipt["process_peak_rss_bytes"] = int(raw[-1])*1024 if raw and raw[-1].isdigit() else None
+            receipt["rss_scope"] = "whole_child_including_setup_serialization_and_retained_output_no_accuracy"
+        attest()
+        (output/(stem+".receipt.json")).write_text(json.dumps(receipt, indent=2)+"\n")
+        return row, receipt
+    for number, job in enumerate(jobs):
+        item = {k: v for k, v in job.items() if k != "components"}
+        item["components"] = []
+        if job["status"] == "planned":
+            for index, request in enumerate(job["components"]):
+                stem = f"{number:04d}-{index}"
+                row, receipt = invoke(request, stem)
+                row["artifact_sha256"] = artifact_identity(row)
+                row["process_receipt"] = receipt
+                row["rss_pairs"] = []
+                if args.rss and time_program and comparable_numerical(row):
+                    for repeat in range(manifest[args.profile]["rss_pairs"]):
+                        paired = {}
+                        order = ("rss_control", "rss_case") if repeat%2 == 0 else ("rss_case", "rss_control")
+                        for role in order:
+                            child = dict(request, mode=role, warmups=0, samples=1)
+                            child.pop("request_sha256")
+                            child["request_sha256"] = digest(child)
+                            child_row, child_receipt = invoke(child, f"{stem}-rss{repeat}-{role}", rss=True)
+                            paired[role] = {"status": child_row["status"], "artifact_sha256": artifact_identity(child_row),
+                                            "receipt": child_receipt}
+                        case_peak = paired["rss_case"]["receipt"]["process_peak_rss_bytes"]
+                        control_peak = paired["rss_control"]["receipt"]["process_peak_rss_bytes"]
+                        valid = (paired["rss_case"]["status"] == "completed" and
+                                 paired["rss_control"]["status"] == "control_completed" and
+                                 paired["rss_case"]["artifact_sha256"] == row["artifact_sha256"] and
+                                 case_peak is not None and control_peak is not None)
+                        row["rss_pairs"].append({"launch_order": list(order), "observations": paired, "valid": valid,
+                            "signed_case_minus_control_bytes": case_peak-control_peak if valid else None})
+                row["rss_unavailable_reason"] = None if row["rss_pairs"] else ("not_selected" if not args.rss else "tool_or_clean_numerical_result_unavailable")
+                item["components"].append(row)
+            statuses = [row["status"] for row in item["components"]]
+            item["status"] = "completed" if all(x == "completed" for x in statuses) else next(x for x in statuses if x != "completed")
+        campaign["records"].append(item)
+        attest()
+        temporary = output/"campaign.json.new"
+        temporary.write_text(json.dumps(campaign, indent=2)+"\n")
+        temporary.replace(output/"campaign.json")
+    return campaign
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Run frozen approximation inputs; invoke accuracy separately.")
+    parser.add_argument("--manifest", type=Path, default=Path(__file__).with_name("baseline-v1.json"))
+    parser.add_argument("--harness", type=Path, required=True)
+    parser.add_argument("--build-directory", type=Path, required=True)
+    parser.add_argument("--output-directory", type=Path, required=True)
+    parser.add_argument("--profile", choices=("smoke", "baseline"), default="smoke")
+    parser.add_argument("--executors", default="sequenced,hpx")
+    parser.add_argument("--hpx-workers", type=int, default=2)
+    parser.add_argument("--rss", action="store_true")
+    run_campaign(parser.parse_args())
+
+
+if __name__ == "__main__":
+    main()

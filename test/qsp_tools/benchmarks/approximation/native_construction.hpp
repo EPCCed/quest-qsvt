@@ -5,12 +5,22 @@
 #include <qsp_approximation.hpp>
 #include "native_dispatch.hpp"
 namespace test::approximation_bench {
+struct TargetCounts final {
+	std::atomic_size_t point{}, interval{}, dual{};
+};
 struct TrigonometricTarget final {
 	bool cosine{};
-	std::atomic_size_t* evaluations{};
+	TargetCounts* evaluations{};
 	template <typename Scalar>
 	auto operator()(Scalar const& value) const -> Scalar {
-		evaluations->fetch_add(1, std::memory_order_relaxed);
+		if constexpr (std::same_as<Scalar, double>)
+			evaluations->point.fetch_add(1, std::memory_order_relaxed);
+		else if constexpr (std::same_as<
+													 Scalar,
+													 qsp_tools::critical_point::interval_t<double>>)
+			evaluations->interval.fetch_add(1, std::memory_order_relaxed);
+		else
+			evaluations->dual.fetch_add(1, std::memory_order_relaxed);
 		using std::cos;
 		using std::sin;
 		return cosine ? Scalar{cos(value)} : Scalar{sin(value)};
@@ -100,7 +110,7 @@ auto construction(Request const& input, Executor const& executor)
 		output.failure = Failure{"approximation", "invalid_configuration", 0, {}};
 		return output;
 	}
-	auto evaluations = std::atomic_size_t{};
+	auto evaluations = TargetCounts{};
 	auto const begin = std::chrono::steady_clock::now();
 	auto result = app::approximate(
 			executor, app::CertifiedRemez<double>{*config},
@@ -108,7 +118,15 @@ auto construction(Request const& input, Executor const& executor)
 	auto const end = std::chrono::steady_clock::now();
 	output.elapsed_ns =
 			std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count();
-	output.target_evaluations = evaluations.load(std::memory_order_relaxed);
+	output.target_point_evaluations =
+			evaluations.point.load(std::memory_order_relaxed);
+	output.target_interval_evaluations =
+			evaluations.interval.load(std::memory_order_relaxed);
+	output.target_dual_evaluations =
+			evaluations.dual.load(std::memory_order_relaxed);
+	output.target_evaluations = *output.target_point_evaluations +
+	                            *output.target_interval_evaluations +
+	                            *output.target_dual_evaluations;
 	if (!result) {
 		output.failure = Failure{
 				"approximation", approximation_code(result.error().code), 0, {}};
@@ -126,6 +144,7 @@ auto construction(Request const& input, Executor const& executor)
 		}
 		return output;
 	}
+	output.output_owned_bytes = result->modeled_storage_bytes();
 	output.coefficients.assign(result->coefficients().begin(),
 	                           result->coefficients().end());
 	while (output.coefficients.size() > 1 && output.coefficients.back() == 0)
