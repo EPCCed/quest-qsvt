@@ -49,6 +49,26 @@ enum class GlobalDomain : std::uint8_t { real_unit_interval };
 /** Parity of coefficients in the standard Chebyshev variable. */
 enum class ParityRequirement : std::uint8_t { unrestricted, even, odd };
 
+/** Native scalar representation, independent of its name or object size. */
+struct ScalarPrecision final {
+	int radix{};
+	int digits{};
+	int min_exponent{};
+	int max_exponent{};
+	bool has_subnormals{};
+
+	template <critical_point::interval_real Real>
+	[[nodiscard]] static constexpr auto of() noexcept -> ScalarPrecision {
+		return {std::numeric_limits<Real>::radix,
+		        std::numeric_limits<Real>::digits,
+		        std::numeric_limits<Real>::min_exponent,
+		        std::numeric_limits<Real>::max_exponent,
+		        std::numeric_limits<Real>::denorm_min() > Real{}};
+	}
+	friend constexpr auto operator==(ScalarPrecision const&,
+	                                 ScalarPrecision const&) -> bool = default;
+};
+
 /** Explicit requirements for one construction in the degree-at-most-d space. */
 template <critical_point::interval_real Real>
 struct FixedDegreeOptions final {
@@ -282,6 +302,15 @@ class ChebyshevApproximation final {
 	[[nodiscard]] static constexpr auto precision_digits() noexcept -> int {
 		return std::numeric_limits<Real>::digits;
 	}
+	/** Construction and storage use this native precision without conversion. */
+	[[nodiscard]] static constexpr auto producing_precision() noexcept
+			-> ScalarPrecision {
+		return ScalarPrecision::of<Real>();
+	}
+	[[nodiscard]] static constexpr auto stored_precision() noexcept
+			-> ScalarPrecision {
+		return ScalarPrecision::of<Real>();
+	}
 	[[nodiscard]] auto error() const noexcept -> FittingError<Real> const& {
 		return storage_->error;
 	}
@@ -327,6 +356,7 @@ struct ResultAccess final {
 /** Explicit adapter for the existing certified Remez constructor. */
 template <critical_point::interval_real Real>
 struct CertifiedRemez final {
+	using real_type = Real;
 	static constexpr std::string_view name = "certified_remez";
 	remez::RemezConfig<Real> config{};
 
