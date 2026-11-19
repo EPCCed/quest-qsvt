@@ -20,8 +20,9 @@
     "child_exit_policy": "raw child status retained; outer exit preserves positive status and maps signals to 128+signal"
   },
   "acceptance": {
-    "build_directory": "out/build/system-debug-hpx2-core",
-    "build_directory_policy": "reuse only in the selected clean validation checkout; reconfigure exact candidate and clear CMAKE_PROJECT_quest_qsvt_INCLUDE*",
+    "build_directory": "out/build/system-debug-core",
+    "build_directory_policy": "reuse only in the selected clean validation checkout after checking exact CMAKE_HOME_DIRECTORY, QuEST OFF and cached compilers against active CC/CXX; retain the prior cache identity, then reconfigure the exact candidate without moving build artifacts",
+    "reconfigure_policy": "clear CMAKE_PROJECT*INCLUDE*, MPI* and cached IPO settings; explicitly disable compiler launchers, cache, PCH, unity, IPO, MPI discovery/tests, docs and Caliper profiling",
     "trial_targets": ["hpx_feature_trial_fault_tests", "hpx_feature_trial_tests"],
     "public_targets": ["unit_tests_qsp_graph_execution", "unit_tests_qsp_graph_execution_runtime", "unit_tests_nlft_executor_roots", "unit_tests_qsp_pipeline", "unit_tests_qsp_solvers"],
     "ctest_includes": "all five target prefixes including registered two- and four-worker NLFT roots",

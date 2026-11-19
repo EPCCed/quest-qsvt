@@ -55,6 +55,37 @@ def ctest_artifacts(build):
             for path in paths if path.is_file() for info in (path.stat(),)}
 
 
+def inspect_acceptance_cache(build, source):
+    path = build / "CMakeCache.txt"
+    if not path.exists():
+        return {"reused": False, "cache": str(path)}
+    cache = {}
+    for line in path.read_text().splitlines():
+        if line.startswith(("#", "//")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        cache[key.split(":", 1)[0]] = value
+    for key, expected in (("CMAKE_HOME_DIRECTORY", str(source)),
+                          ("quest_qsvt_ENABLE_QUEST", "OFF")):
+        if cache.get(key) != expected:
+            raise RuntimeError(f"acceptance cache {key} must be {expected!r}; "
+                               f"found {cache.get(key)!r}")
+    compilers = {}
+    for key, variable in (("CMAKE_C_COMPILER", "CC"), ("CMAKE_CXX_COMPILER", "CXX")):
+        active = os.environ.get(variable)
+        executable = shutil.which(active) if active else None
+        if executable is None:
+            raise RuntimeError(f"acceptance cache reuse requires active {variable} to name an executable")
+        expected = Path(executable).resolve()
+        cached = cache.get(key)
+        if not cached or not Path(cached).is_absolute() or Path(cached).resolve() != expected:
+            raise RuntimeError(f"acceptance cache {key} must match active {variable} "
+                               f"({expected}); found {cached!r}")
+        compilers[key] = str(expected)
+    return {"reused": True, "cache": str(path), "sha256": digest(path),
+            "source": str(source), "compilers": compilers}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("measure", "acceptance"))
@@ -176,18 +207,25 @@ def main():
                 if json.loads(complete.read_text())["commit"] != args.candidate:
                     raise RuntimeError(f"{label} completion names a different commit")
         else:
-            build = source / "out/build/system-debug-hpx2-core"
+            build = source / "out/build/system-debug-core"
+            write(output / "acceptance-cache.json", inspect_acceptance_cache(build, source))
             targets = ["hpx_feature_trial_fault_tests", "hpx_feature_trial_tests",
                        "unit_tests_qsp_graph_execution", "unit_tests_qsp_graph_execution_runtime",
                        "unit_tests_nlft_executor_roots", "unit_tests_qsp_pipeline", "unit_tests_qsp_solvers"]
             execute("configure", ["cmake", "--preset", "system-debug", "-B", build,
-                    "-U", "CMAKE_PROJECT_quest_qsvt_INCLUDE*",
+                    "-U", "CMAKE_PROJECT*INCLUDE*", "-U", "MPI*",
+                    "-U", "CMAKE_INTERPROCEDURAL_OPTIMIZATION*",
                     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                     "-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=" + str(args.jobs),
                     "-Dquest_qsvt_ENABLE_CACHE=OFF",
+                    "-Dquest_qsvt_ENABLE_PCH=OFF", "-Dquest_qsvt_ENABLE_UNITY_BUILD=OFF",
+                    "-Dquest_qsvt_ENABLE_IPO=OFF", "-DCMAKE_UNITY_BUILD=OFF",
+                    "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF",
                     "-DCMAKE_C_COMPILER_LAUNCHER=", "-DCMAKE_CXX_COMPILER_LAUNCHER=",
                     "-Dquest_qsvt_ENABLE_QUEST=OFF",
                     "-DCMAKE_DISABLE_FIND_PACKAGE_QuEST=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON",
+                    "-Dquest_qsvt_ENABLE_MPI_TESTS=OFF", "-Dquest_qsvt_ENABLE_DOCS=OFF",
+                    "-Dquest_qsvt_ENABLE_CALIPER_PROFILING=OFF",
                     "-Dquest_qsvt_ENABLE_INSTALL=OFF"])
             execute("build", ["cmake", "--build", build, "--parallel", str(args.jobs), "--target", *targets])
             for name in ("fault", "ordinary"):
