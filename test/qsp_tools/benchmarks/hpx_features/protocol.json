@@ -54,6 +54,7 @@
   "canonical": {
     "schema": "0.4",
     "scope_contract_id": "completion_inverse",
+    "manifest_scope_catalog": "import the current campaign contract, including full_pipeline_numerical; this experiment selects completion_inverse only",
     "cases": "two-term real monomials .2 at zero and degree, sup_norm_estimate .4",
     "degrees": [16, 512, 2048],
     "executors": [{"kind": "sequenced", "effective_workers": 1}, {"kind": "hpx", "workers": 2}, {"kind": "hpx", "workers": 4}],
@@ -63,6 +64,11 @@
     "warmups": 1,
     "raw_samples": 5,
     "rss_pairs": 2,
+    "timing_validation": "compute completion residual and forward reconstruction metrics after each operation's timer stops",
+    "correctness_scope": "completion residual and forward reconstruction metrics; the independent analytic factor oracle applies to supplementary blocks, with no final phase/control response claim from this baseline",
+    "accuracy_interpretation": "report actual error metrics against the declared request tolerances and public numerical acceptance; campaign status ok alone is not an independent accuracy bound",
+    "rss_scope": "GNU Time whole-process peak includes input admission, runtime, one completion/inverse execution, one correctness validation, output and teardown; the matched control has no execution or validation",
+    "rss_interpretation": "retain raw measured/control peaks; their difference is not an isolated numerical-kernel or optional-analysis memory measurement",
     "build_attestation": "fresh generator stamp, native controlled rebuild/stamp, validation and timing/RSS dry-runs before measurement",
     "native_attestation_environment": "clean PATH and recorded NIX_*; disk TMPDIR override recorded beside the closed stamp"
   },
