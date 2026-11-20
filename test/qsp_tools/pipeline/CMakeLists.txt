@@ -11,7 +11,6 @@ target_sources(
 			admission_retention_tests.cpp
 			admission_sharing_tests.cpp
 			admission_threshold_tests.cpp
-			admission_work_tests.cpp
 			admitted_target_tests.cpp
 			admitted_retention_tests.cpp
 			api_contract_tests.cpp
@@ -69,37 +68,45 @@ target_sources(
 			reuse_retention_test_support.hpp
 			test_support.hpp
 )
-target_link_libraries(
-	unit_tests_qsp_pipeline
-	PRIVATE HPX::hpx
-			quest_qsvt::quest_qsvt_warnings
-			quest_qsvt::quest_qsvt_options
-			Catch2::Catch2WithMain
-			Eigen3::Eigen
-			fmt::fmt-header-only
-			spdlog::spdlog_header_only
-			range-v3::range-v3
-			quest_qsvt::qsvt_config
-			quest_qsvt::utilities
-			quest_qsvt::qsp_tools
+add_executable(unit_tests_qsp_admission_work admission_work_tests.cpp)
+add_dependencies(unit_tests_qsp_pipeline unit_tests_qsp_admission_work)
+
+foreach(
+	pipeline_test_target
+	IN ITEMS unit_tests_qsp_pipeline unit_tests_qsp_admission_work
 )
-qsp_limit_template_test_compilation(unit_tests_qsp_pipeline)
-set_target_properties(
-	unit_tests_qsp_pipeline
-	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
-)
-catch_discover_tests(
-	unit_tests_qsp_pipeline
-	TEST_PREFIX
-	"unittests.qsp_pipeline."
-	REPORTER
-	XML
-	WORKING_DIRECTORY
-	"${CMAKE_CURRENT_BINARY_DIR}/.."
-	OUTPUT_DIR
-	"${CMAKE_CURRENT_BINARY_DIR}/.."
-	OUTPUT_PREFIX
-	"unittests.qsp_pipeline."
-	OUTPUT_SUFFIX
-	.xml
-)
+	target_link_libraries(
+		${pipeline_test_target}
+		PRIVATE HPX::hpx
+				quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				Eigen3::Eigen
+				fmt::fmt-header-only
+				spdlog::spdlog_header_only
+				range-v3::range-v3
+				quest_qsvt::qsvt_config
+				quest_qsvt::utilities
+				quest_qsvt::qsp_tools
+	)
+	qsp_limit_template_test_compilation(${pipeline_test_target})
+	set_target_properties(
+		${pipeline_test_target}
+		PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+	)
+	catch_discover_tests(
+		${pipeline_test_target}
+		TEST_PREFIX
+		"unittests.qsp_pipeline."
+		REPORTER
+		XML
+		WORKING_DIRECTORY
+		"${CMAKE_CURRENT_BINARY_DIR}/.."
+		OUTPUT_DIR
+		"${CMAKE_CURRENT_BINARY_DIR}/.."
+		OUTPUT_PREFIX
+		"unittests.qsp_pipeline."
+		OUTPUT_SUFFIX
+		.xml
+	)
+endforeach()
