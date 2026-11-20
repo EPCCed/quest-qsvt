@@ -971,16 +971,20 @@ template <graph::GraphExecutor Executor,
 	auto continuation =
 			[context, workspace, node, semantic, metrics, budget_slots,
 			 preparation_failure, activity = std::move(activity),
-			 function = std::decay_t<Function>{std::forward<Function>(function)},
+			 function = std::optional<std::decay_t<Function>>{
+					 std::in_place, std::forward<Function>(function)},
 			 finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
 			 cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
 					typename NlftWorkspace<Scalar>::Admission admitted) mutable
 			-> Result {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto cleaned = false;
-		auto finish_cleanup = [&cleanup, &cleaned]() noexcept {
+		auto finish_cleanup = [&function, &cleanup, &cleaned]() noexcept {
 			if (!std::exchange(cleaned, true)) {
 				std::invoke(cleanup);
+				// HPX may publish readiness before destroying its callable. Release
+				// the body's coefficient owners before ending graph activity.
+				function.reset();
 			}
 		};
 		if (*preparation_failure) {
@@ -1056,7 +1060,7 @@ template <graph::GraphExecutor Executor,
 		}
 
 		try {
-			auto body = std::invoke(function, lane, budget);
+			auto body = std::invoke(*function, lane, budget);
 			auto const restored = environment.restore();
 			if (!body) {
 				auto error = std::move(body.error());
@@ -1161,15 +1165,19 @@ template <graph::GraphExecutor Executor,
 	auto operation =
 			[context, workspace, node, semantic, metrics, budget_slots,
 			 activity = std::move(activity),
-			 function = std::decay_t<Function>{std::forward<Function>(function)},
+			 function = std::optional<std::decay_t<Function>>{
+					 std::in_place, std::forward<Function>(function)},
 			 finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
 			 cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
 					graph::AsyncWeightedGate::Admission admitted) mutable -> Result {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto cleaned = false;
-		auto finish_cleanup = [&cleanup, &cleaned]() noexcept {
+		auto finish_cleanup = [&function, &cleanup, &cleaned]() noexcept {
 			if (!std::exchange(cleaned, true)) {
 				std::invoke(cleanup);
+				// Destroy captured coefficient owners on success and failure alike;
+				// moving the body alone would not require its captures to release.
+				function.reset();
 			}
 		};
 		if (!admitted) {
@@ -1230,7 +1238,7 @@ template <graph::GraphExecutor Executor,
 		}
 
 		try {
-			auto body = std::invoke(function, budget);
+			auto body = std::invoke(*function, budget);
 			auto const restored = environment.restore();
 			if (!body) {
 				auto error = std::move(body.error());
