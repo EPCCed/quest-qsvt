@@ -45,10 +45,12 @@ TEST_CASE(
 TEST_CASE(
 		"Admission logical work includes its coefficient and refinement passes",
 		"[unit][qsp][pipeline][admission-policy]") {
+	// This polynomial has its unit-circle maximum 15/16 at z=1. The
+	// coefficient bound exceeds one, while one margin-driven pass suffices.
 	auto const target_polynomial = polynomial::Laurent<Scalar>{
-			{Scalar{0.375, 0.0}, Scalar{0.375, 0.0}, Scalar{-0.375, 0.0}}, 0};
+			{Scalar{0.625, 0.0}, Scalar{0.375, 0.0}, Scalar{-0.0625, 0.0}}, 0};
 	auto options = Options{};
-	options.required_contractivity_margin = 0.125;
+	options.required_contractivity_margin = 0x1p-5;
 	auto input = polynomial::make_certified_disc_norm_input(target_polynomial,
 	                                                        Scalar{}, 1.0);
 	REQUIRE(input);
@@ -62,12 +64,6 @@ TEST_CASE(
 	REQUIRE(baseline);
 	REQUIRE(baseline->upper_bound() > 1.0);
 	REQUIRE(baseline->work().total_work_units() > 0);
-	norm_options.maximum_adaptive_work = options.norm.max_work;
-	auto refined_config = polynomial::SupNormConfig<double>::create(norm_options);
-	REQUIRE(refined_config);
-	auto refined = polynomial::certify_sup_norm_on_disc(*input, *refined_config);
-	REQUIRE(refined);
-	REQUIRE(refined->work().adaptive_work_units() > 0);
 	auto request = make_polynomial_control_request(target_polynomial, options);
 	REQUIRE(request);
 	auto work = std::make_shared<std::atomic_size_t>();
@@ -79,10 +75,10 @@ TEST_CASE(
 					NormWork{work})
 					.get();
 	REQUIRE(admitted);
-	// Each public norm report keeps its own scope; the admission leaf performs
-	// both.
-	CHECK(admitted->norm_enclosure().work().total_work_units() ==
-	      refined->work().total_work_units());
+	REQUIRE(admitted->norm_enclosure().work().adaptive_work_units() > 0);
+	CHECK(admitted->covers_margin(options.required_contractivity_margin));
+	// The observed cumulative charge includes both calls; the final public
+	// report covers its own call without imposing generic norm accuracy.
 	CHECK(work->load() == baseline->work().total_work_units() +
-	                          refined->work().total_work_units());
+	                          admitted->norm_enclosure().work().total_work_units());
 }
