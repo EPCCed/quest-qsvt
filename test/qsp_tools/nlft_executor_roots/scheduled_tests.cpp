@@ -186,6 +186,66 @@ class FenvRecordingObserver final {
 
 }  // namespace
 
+TEST_CASE("Gamma root readiness releases singleton coefficient ownership",
+          "[unit][nlft][graph][scheduled][scheduled-parity][gamma-readiness]") {
+	REQUIRE(hpx::get_runtime_ptr() == nullptr);
+	auto const workers = scheduled_worker_count();
+	REQUIRE((workers == 1 || workers == 2 || workers == 4));
+	auto runtime = RuntimeOwner{workers};
+	REQUIRE(runtime.started());
+	auto executor = hpx::run_as_hpx_thread([] {
+		auto& pool = hpx::resource::get_thread_pool("default");
+		return graph::make_scheduled_executor(pool);
+	});
+
+	constexpr auto count = std::size_t{1};
+	auto const expected = input(count);
+	auto const forward = nlft::forward_transform(expected);
+	REQUIRE(forward.has_value());
+	auto plan = nlft_detail::make_gamma_plan(
+			count, forward->a.offset(), forward->b.offset(), sizeof(Scalar));
+	REQUIRE(plan.has_value());
+
+	// Bind the root and its readiness observation before the leaf can finish.
+	// Waiting rather than getting also lets promise destruction open the gate
+	// during assertion unwinding, before the runtime owner stops its workers.
+	auto allow_start = hpx::promise<void>{};
+	auto context = graph::make_graph_context(
+			executor,
+			graph::RootDescriptor{.domain = 0x47524cU, .instance = count},
+			workers, workers,
+			graph::GraphOptions{.transient_workspace_capacity = 0},
+			[gate = allow_start.get_future().share()](graph::GraphEvent event) noexcept {
+				if (event.kind == graph::GraphEventKind::task_start) {
+					gate.wait();
+				}
+			});
+	REQUIRE(context.has_value());
+	auto submitted = nlft_graph::submit_inverse_graph(
+			*context, std::move(*plan),
+			qsp_tools::polynomial::Laurent<Scalar>{forward->a},
+			qsp_tools::polynomial::Laurent<Scalar>{forward->b}, true);
+	REQUIRE(submitted.has_value());
+	auto completed = nlft_graph::project_inverse_root(
+			*context, std::move(submitted->root),
+			std::move(submitted->reflection_coefficients));
+	auto observed = std::move(completed).then(
+			hpx::launch::sync, [workspace = submitted->workspace](auto ready) {
+				return std::pair{ready.get(), workspace->telemetry()};
+			});
+	allow_start.set_value();
+
+	auto const [result, telemetry] = observed.get();
+	REQUIRE(result.has_value());
+	REQUIRE(result->reflection_coefficients.size() == count);
+	CHECK(std::abs(result->reflection_coefficients.front() - expected.front()) <
+	      1e-10);
+	CHECK(telemetry.resident_coefficients_bytes == 0);
+	CHECK(telemetry.active_coefficient_leases == 0);
+	CHECK(telemetry.active_leases == 0);
+	CHECK(telemetry.pending_requests == 0);
+}
+
 TEST_CASE("Inverse and gamma-only NLFT roundtrip support under both executors",
           "[unit][nlft][graph][scheduled][scheduled-parity][kernel-roundtrip]") {
 	REQUIRE(hpx::get_runtime_ptr() == nullptr);
