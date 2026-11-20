@@ -68,7 +68,14 @@ target_sources(
 			reuse_retention_test_support.hpp
 			test_support.hpp
 )
-add_executable(unit_tests_qsp_admission_work admission_work_tests.cpp)
+add_executable(
+	unit_tests_qsp_admission_work
+	admission_work_tests.cpp
+	admission_work_synthesis_tests.cpp
+	admission_work_synthesis_runtime_tests.cpp
+	admission_work_test_support.hpp
+	admission_work_synthesis_test_support.hpp
+)
 add_dependencies(unit_tests_qsp_pipeline unit_tests_qsp_admission_work)
 
 foreach(

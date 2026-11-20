@@ -1,3 +1,4 @@
+#include "admission_work_test_support.hpp"
 #include "late_inverse_test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,8 +14,9 @@ namespace {
 using namespace qsp_tools;
 using namespace qsp_tools::solvers;
 using qsp_pipeline_test::Options;
-using qsp_pipeline_test::Polynomial;
 using qsp_pipeline_test::Scalar;
+using qsp_pipeline_test::admission_work::sign_source;
+using qsp_pipeline_test::admission_work::sign_target;
 namespace graph = qsp_tools::detail::graph_execution;
 namespace pipeline = qsp_tools::solvers::detail;
 
@@ -27,33 +29,26 @@ struct NormWork final {
 		}
 	}
 };
-
-auto sign_source() -> Polynomial {
-	// Exact stored binomial-sign-7 fixture, including its 15/16 output scale.
-	return Polynomial{{Scalar{}, Scalar{0x1.1f1cp+0, 0.0}, Scalar{},
-	                   Scalar{-0x1.cb6p-3, 0.0}, Scalar{},
-	                   Scalar{0x1.6f8p-5, 0.0}, Scalar{},
-	                   Scalar{-0x1.2cp-8, 0.0}},
-	                  0};
-}
-
-auto sign_target() -> polynomial::Laurent<Scalar> {
-	// The phase lift has coefficient l1 norm 5715/4096 and value 15/16 at one.
-	return polynomial::Laurent<Scalar>{
-			{Scalar{-0x1.2cp-9, 0.0}, Scalar{0x1.6f8p-6, 0.0},
-			 Scalar{-0x1.cb6p-4, 0.0}, Scalar{0x1.1f1cp-1, 0.0},
-			 Scalar{0x1.1f1cp-1, 0.0}, Scalar{-0x1.cb6p-4, 0.0},
-			 Scalar{0x1.6f8p-6, 0.0}, Scalar{-0x1.2cp-9, 0.0}},
-			0};
-}
 }  // namespace
+
+TEST_CASE("Sign requests reject invalid contractivity margins before admission",
+          "[unit][qsp][pipeline][admission-work]") {
+	auto const margin = GENERATE(1.0, std::numeric_limits<double>::max());
+	CAPTURE(margin);
+	auto options = Options{};
+	options.required_contractivity_margin = margin;
+	auto request = make_polynomial_phase_request(sign_source(), options);
+	REQUIRE_FALSE(request);
+	CHECK(request.error().location().stage == PipelineStage::validation);
+	CHECK(request.error().code() == PipelineFailureCode::invalid_configuration);
+	CHECK(std::get<PipelineRequestFailure>(request.error().cause()) ==
+	      PipelineRequestFailure::invalid_stage_policy);
+}
 
 TEST_CASE("Sign admission retains exact evidence at independent norm caps",
           "[unit][qsp][pipeline][admission-work]") {
 	auto const scheduled = GENERATE(false, true);
-	auto const margin =
-			GENERATE(0x1p-5, 0x1p-4, 0x1p-3, 1.0,
-			         std::numeric_limits<double>::max());
+	auto const margin = GENERATE(0x1p-5, 0x1p-4, 0x1p-3);
 	CAPTURE(scheduled, margin);
 	qsp_pipeline_test::with_executor(scheduled, [&](auto executor) {
 		for (auto const cause : {weiss::Error::WorkLimit, weiss::Error::GridLimit,
@@ -102,46 +97,12 @@ TEST_CASE("Sign synthesis retains bounded admission through completion",
 	auto const scheduled = GENERATE(false, true);
 	auto const limit_completion = GENERATE(false, true);
 	CAPTURE(scheduled, limit_completion);
-	qsp_pipeline_test::with_executor(scheduled, [&](auto executor) {
-		auto options = Options{};
-		options.required_contractivity_margin = 0x1p-5;
-		options.norm.max_work = 65536;
-		options.retention.admitted_target = true;
-		options.retention.completion = true;
-		if (limit_completion)
-			options.completion.max_grid_size = 1;
-		auto request = make_polynomial_phase_request(sign_source(), options);
-		REQUIRE(request);
-		auto result = run_qsp(executor, std::move(*request));
-		REQUIRE(result.has_value() == !limit_completion);
-		if (result) {
-			REQUIRE(result->numerical);
-		} else {
-			CHECK(result.error().location().stage == PipelineStage::completion);
-			CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-			CHECK(std::get<PipelineCompletionFailure<double>>(result.error().cause())
-			          .cause == weiss::Error::GridLimit);
-		}
-		auto const& evidence = result ? result->retained
-		                              : result.error().available_evidence();
-		REQUIRE(evidence);
-		REQUIRE(evidence->source);
-		REQUIRE(evidence->normalized_target);
-		REQUIRE(evidence->admitted_target);
-		REQUIRE(evidence->norm_bound);
-		CHECK(evidence->normalized_target->coeffs_dense() ==
-		      sign_target().coeffs_dense());
-		CHECK(&evidence->admitted_target->polynomial() ==
-		      evidence->normalized_target.get());
-		CHECK(evidence->admitted_target->covers_margin(
-				options.required_contractivity_margin));
-		CHECK(evidence->admitted_gap_lower_bound ==
-		      evidence->admitted_target->gap_lower_bound());
-		CHECK(evidence->norm_bound->work().adaptive_work_units() <= 16384);
-		CHECK(static_cast<bool>(evidence->completion) == !limit_completion);
-		CHECK_FALSE(evidence->direct_certificate);
-		CHECK_FALSE(evidence->fast_diagnostic);
-	});
+	if (scheduled)
+		qsp_pipeline_test::admission_work::check_synthesis_scheduled(
+				limit_completion);
+	else
+		qsp_pipeline_test::admission_work::check_synthesis_sequenced(
+				limit_completion);
 }
 
 TEST_CASE("Rising norm witnesses share the admission refinement budget",

@@ -625,12 +625,9 @@ template <PipelineRoute Route, PipelineReal Real>
 			return reject(weiss::details::map_sup_norm_resource(
 					enclosure->resource_evidence()->kind()));
 		}
-		// Margins at least one have no positive slack. Keep the initial resource
-		// retry without risking overflow in the threshold subtraction.
 		if (enclosure->termination() ==
 		        polynomial::SupNormTermination::CertifiedTolerance ||
-		    (enclosure->resource_evidence() &&
-		     prepared.options.required_contractivity_margin < Real{1})) {
+		    enclosure->resource_evidence()) {
 			auto tolerance = admission_refinement_tolerance(
 					*enclosure, prepared.options.required_contractivity_margin);
 			if (!tolerance)
