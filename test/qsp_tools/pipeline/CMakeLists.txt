@@ -11,6 +11,7 @@ target_sources(
 			admission_retention_tests.cpp
 			admission_sharing_tests.cpp
 			admission_threshold_tests.cpp
+			admission_work_tests.cpp
 			admitted_target_tests.cpp
 			admitted_retention_tests.cpp
 			api_contract_tests.cpp
