@@ -196,11 +196,12 @@ TEST_CASE("Remez Hamiltonian components use the declared effective time",
 	input.target_parameters.effective_time = 2;
 	input.degree = 8;
 	auto const result = bench::construct(input, bench::Sequenced{});
-	if (result.failure) {
-		INFO("stage=" << result.failure->stage << ", code=" << result.failure->code);
-		INFO("cause=" << result.failure->remez_cause.value_or("absent"));
-		INFO("termination=" << result.optimizer_termination.value_or("absent"));
-	}
+	INFO("stage=" << (result.failure ? result.failure->stage : "absent"));
+	INFO("code=" << (result.failure ? result.failure->code : "absent"));
+	INFO("cause=" << (result.failure
+												? result.failure->remez_cause.value_or("absent")
+												: "absent"));
+	INFO("termination=" << result.optimizer_termination.value_or("absent"));
 	REQUIRE_FALSE(result.failure);
 	REQUIRE_FALSE(result.coefficients.empty());
 	for (double x : {-1.0, 0.5, 1.0}) {
