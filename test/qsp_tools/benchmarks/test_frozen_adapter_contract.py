@@ -822,6 +822,116 @@ class FrozenAdapterContractTests(unittest.TestCase):
                             attested_library_roots=(build,),
                         )
 
+    def test_hpx_link_options_reject_injection_and_incomplete_provenance(self) -> None:
+        for mutation in (
+            "unknown-option", "missing-vector", "partial-vector", "duplicate-option",
+            "missing-package", "missing-import", "foreign-import", "changed-declaration",
+            "undeclared-prefix", "compiler-expansion", "missing-runtime", "openmp-option",
+        ):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                toolchain = _fake_toolchain(root)
+                cxx = Path(toolchain["cxx_executable"])
+                hpx, libraries = _fake_hpx_link_package(root)
+                flags = ["-pthread", "-Wl,-z,defs", "-fvisibility=hidden"]
+                if mutation == "unknown-option":
+                    flags += ["-Wl,--wrap=malloc"]
+                elif mutation == "missing-vector":
+                    flags = []
+                elif mutation == "partial-vector":
+                    flags.pop()
+                elif mutation == "duplicate-option":
+                    flags.append("-pthread")
+                elif mutation == "openmp-option":
+                    flags.append("-fopenmp")
+                config = hpx / "lib/cmake/HPX/HPXInternalTargets.cmake"
+                imports = config.with_name("HPXInternalTargets-release.cmake")
+                if mutation == "missing-package":
+                    config.unlink()
+                elif mutation == "missing-import":
+                    libraries.pop()
+                elif mutation == "foreign-import":
+                    foreign = root / "lib/libforeign.so"
+                    foreign.write_bytes(b"!<arch>\nforeign library\n")
+                    imports.write_text(imports.read_text().replace(str(libraries[0]), str(foreign)))
+                elif mutation == "changed-declaration":
+                    config.write_text(config.read_text().replace("-Wl,-z,defs", "-Wl,--wrap=malloc"))
+                elif mutation == "compiler-expansion":
+                    cxx.write_text(cxx.read_text().replace("pthread:-lpthread", "pthread:-levil"))
+                elif mutation == "missing-runtime":
+                    (root / "lib/libpthread.a").unlink()
+                build = _fake_build_tree(
+                    root, "hpx-negative", cxx=cxx, link_flags=flags,
+                    link_libraries=[str(path) for path in libraries],
+                )
+                with self.assertRaises(frozen.FrozenAdapterError):
+                    frozen._build_tree_evidence(
+                        build, [], release_flags=_RELEASE_FLAGS,
+                        interprocedural_optimization=False, openmp=False,
+                        expected_cxx=cxx,
+                        expected_cmake=Path(toolchain["cmake_executable"]),
+                        expected_ninja=Path(toolchain["ninja_executable"]),
+                        attested_include_roots=(build,), attested_library_roots=(build, hpx),
+                        attested_dependency_roots=() if mutation == "undeclared-prefix" else (hpx,),
+                        expected_executable_output="hpx-negative",
+                    )
+
+    def test_hpx_consumption_binds_package_and_compiler_runtime_closure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            hpx, libraries = _fake_hpx_link_package(root)
+            pthread = root / "lib/libpthread.so"
+            pthread_terminal = root / "lib/libpthread.so.0"
+            pthread_terminal.write_bytes(b"\x7fELFfixture shared pthread\n")
+            pthread.symlink_to(pthread_terminal.name)
+            cxx.write_text(cxx.read_text().replace(
+                "  -print-file-name=*)",
+                f"  -print-file-name=libpthread.so) printf '{pthread}\\n' ;;\n"
+                "  -print-file-name=*)",
+            ))
+            toolchain["toolchain_provenance"] = frozen.provenance.capture_toolchain(cxx, cxx, {})
+            pinned = {**toolchain, **frozen.provenance.capture_dependencies([hpx])}
+            build = _fake_build_tree(
+                root, "hpx-consumption", cxx=cxx,
+                link_flags=["-pthread", "-Wl,-z,defs", "-fvisibility=hidden"],
+                link_libraries=[str(path) for path in libraries],
+            )
+            evidence = frozen._build_tree_evidence(
+                build, [], release_flags=_RELEASE_FLAGS,
+                interprocedural_optimization=False, openmp=False,
+                expected_cxx=cxx,
+                expected_cmake=Path(toolchain["cmake_executable"]),
+                expected_ninja=Path(toolchain["ninja_executable"]),
+                attested_include_roots=(build,), attested_library_roots=(build, hpx),
+                attested_dependency_roots=(hpx,), expected_executable_output="hpx-consumption",
+            )
+            consumed = frozen.attest_build_dependency_usage(evidence, pinned, (build,))
+            paths = {record["path"] for record in consumed}
+            self.assertTrue({str(pthread_terminal), str(root / "lib/libc.so.6")}.issubset(paths))
+            self.assertIn(str(hpx / "lib/cmake/HPX/HPXInternalTargets.cmake"), paths)
+            for path in (
+                pthread_terminal, root / "lib/libc.so.6",
+                hpx / "lib/cmake/HPX/HPXInternalTargets.cmake", cxx,
+            ):
+                with self.subTest(drift=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"\nchanged input\n")
+                    with self.assertRaises(frozen.FrozenAdapterError):
+                        frozen.attest_build_dependency_usage(evidence, pinned, (build,))
+                    path.write_bytes(original)
+            altered = dict(pinned)
+            inventory = pinned["dependency_provenance"]
+            payload = {"roots": inventory["roots"], "identity_files": [
+                item for item in inventory["identity_files"] if not item["path"].endswith("HPXInternalTargets.cmake")
+            ]}
+            digest = frozen.provenance._canonical_sha256(payload)
+            altered["dependency_provenance"] = {**payload, "canonical_sha256": digest}
+            altered["dependency_set_sha256"] = digest
+            with self.assertRaises(frozen.FrozenAdapterError):
+                frozen.attest_build_dependency_usage(evidence, altered, (build,))
+
     def test_runtime_link_evidence_rejects_implicit_library_selection(self) -> None:
         """Catches runtime bytes selected without an exact linked-file identity."""
 
