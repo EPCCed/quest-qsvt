@@ -30,7 +30,7 @@ foreach(library IN ITEMS "${openssl_crypto}" "${openssl_ssl}")
     endif()
 endforeach()
 
-# HPXConfig supplies Asio_ROOT and exports Asio::asio to its consumers. Finding
+# HPXConfig supplies HPX_ASIO_ROOT and exports Asio::asio to its consumers. Finding
 # HPX is insufficient if that target's include directory is not recorded too.
 find_package(Asio 1.12.0 REQUIRED MODULE)
 get_target_property(asio_includes Asio::asio INTERFACE_INCLUDE_DIRECTORIES)

@@ -9,7 +9,7 @@ runCommand "cmake-dependency-prefixes" {} ''
       -DCMAKE_PREFIX_PATH=${lib.escapeShellArg (builtins.replaceStrings [ ":" ] [ ";" ] cmakePrefixPath)} \
       -DHPX_DIR=${hpx}/lib/cmake/HPX \
       -DHwloc_ROOT=${lib.getDev hwloc} \
-      -DAsio_ROOT=${lib.getDev asio} \
+      -DHPX_ASIO_ROOT=${lib.getDev asio} \
       -DEXPECT_HWLOC_LIBRARY_DIR=${lib.getLib hwloc}/lib \
       -DEXPECT_OPENSSL_LIBRARY_DIR=${lib.getLib openssl}/lib
   mkdir -p "$out"
