@@ -32,8 +32,9 @@ The exact baseline coefficient identities are implemented in
 is made for those geometric, binomial or Taylor fixtures.
 
 `barycentric-native-checks.wlt` runs directly through `TestReport` and locates its
-sibling source with `$TestFileName`. It checks 69 exact leveling, conversion,
-reference-update and failure-witness groups, the degree-one cosine minimax
+sibling source with `$TestFileName`. It checks 69 algebraic and representation
+groups covering leveling, conversion, reference updates and failure witnesses,
+the degree-one cosine minimax
 polynomial, a 70-digit sine equioscillation reference, and weight underflow
 despite distinct representable nodes. On 2026-11-26,
 Mathematica 15.0.1 passed all four tests in a fresh kernel with 120-second and
