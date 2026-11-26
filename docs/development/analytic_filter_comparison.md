@@ -139,9 +139,9 @@ file as the campaign runner's `--manifest` argument.
 The prototype caps requested degree at 512. Smoothing is at most 64, and the
 integrated-Gaussian internal smoothing is at most 32, keeping beta at most 512.
 Boost Bessel evaluation has an explicit 100000-iteration series policy and
-reports numerical failures. Charged construction work is a conservative model
-of the outer coefficient operations, counting an elementary or special-function
-call as one logical operation. It is not a processor-instruction count or a
+reports numerical failures. Charged construction work uses `8*(N+1)^2` as a
+degree-based coefficient-work budget, with unit-cost elementary and
+special-function evaluation. It is not a processor-instruction count or a
 bound on the library's internal iterations. Modeled workspace covers live
 scalar buffers; process RSS is measured independently. Neither model is a
 cross-algorithm speed comparison.
