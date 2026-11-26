@@ -4,10 +4,31 @@
 #include "interpolation_transform.hpp"
 
 #include <bit>
+#include <chrono>
 #include <numeric>
 
 namespace test::approximation_bench::interpolation {
 namespace app = qsp_tools::approximation;
+
+class ProfileClock final {
+ public:
+	explicit ProfileClock(std::int64_t* destination) noexcept
+			: destination_{destination},
+				begin_{destination ? Clock::now() : Clock::time_point{}} {}
+	~ProfileClock() noexcept {
+		if (destination_)
+			*destination_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+													 Clock::now() - begin_)
+			                     .count();
+	}
+	ProfileClock(ProfileClock const&) = delete;
+	auto operator=(ProfileClock const&) -> ProfileClock& = delete;
+
+ private:
+	using Clock = std::chrono::steady_clock;
+	std::int64_t* destination_;
+	Clock::time_point begin_;
+};
 
 template <typename Real>
 struct Statistics final {
@@ -15,6 +36,7 @@ struct Statistics final {
 	std::size_t effective_degree{}, resolution_cutoff{};
 	Real coefficient_tail_estimate{}, noise_threshold{};
 	bool coefficient_resolution{};
+	std::int64_t target_evaluation_ns{}, transform_ns{};
 };
 
 // One session belongs to one callable/request interpretation. A session is
@@ -36,21 +58,27 @@ struct Constructor final {
 	Session<Real>& session;
 	Real coefficient_tolerance{Real{1e-12}};
 	bool chop{};
+	bool profile{};
 
 	[[nodiscard]] auto supports(
 			app::FixedDegreeRequest<Real> const& request) const -> bool {
+		auto rounding = qsp_tools::remez::detail::NearestRoundingGuard::create();
+		if (!rounding)
+			return false;
 		auto const& map = request.domain_map();
 		auto const& domain = map.domain();
 		auto const fitting = request.fitting_set();
-		return std::isfinite(coefficient_tolerance) &&
-		       coefficient_tolerance >= Real{} && coefficient_tolerance < Real{1} &&
-		       fitting.size() == 1 &&
-		       fitting[0].lower_unchecked() == domain.lower_unchecked() &&
-		       fitting[0].upper_unchecked() == domain.upper_unchecked() &&
-		       std::fma(Real{-1}, map.scale(), map.center()) ==
-		           domain.lower_unchecked() &&
-		       std::fma(Real{1}, map.scale(), map.center()) ==
-		           domain.upper_unchecked();
+		auto const supported =
+				std::isfinite(coefficient_tolerance) &&
+				coefficient_tolerance >= Real{} && coefficient_tolerance < Real{1} &&
+				fitting.size() == 1 &&
+				fitting[0].lower_unchecked() == domain.lower_unchecked() &&
+				fitting[0].upper_unchecked() == domain.upper_unchecked() &&
+				std::fma(Real{-1}, map.scale(), map.center()) ==
+						domain.lower_unchecked() &&
+				std::fma(Real{1}, map.scale(), map.center()) ==
+						domain.upper_unchecked();
+		return rounding->restore().has_value() && supported;
 	}
 
 	[[nodiscard]] auto resource_plan(app::FixedDegreeRequest<Real> const& request,
@@ -75,10 +103,13 @@ struct Constructor final {
 		auto const arrays = (Size{old} + Size{2} * n + length) * sizeof(Real) +
 		                    (Size{length} + (grid == Grid::roots ? n : 0U)) *
 		                        sizeof(std::complex<Real>);
-		auto const bytes = arrays + sizeof(Session<Real>) + sizeof(Constructor) +
-		                   Size{4} * sizeof(Eigen::VectorX<Real>) +
-		                   Size{2} * sizeof(Eigen::VectorX<std::complex<Real>>) +
-		                   sizeof(app::NumericalConstruction<Real>);
+		auto const bytes =
+				arrays + sizeof(Session<Real>) + sizeof(Constructor) +
+				Size{4} * sizeof(Eigen::VectorX<Real>) +
+				Size{2} * sizeof(Eigen::VectorX<std::complex<Real>>) +
+				sizeof(app::NumericalConstruction<Real>) + sizeof(ProfileClock) +
+				sizeof(
+						decltype(qsp_tools::remez::detail::NearestRoundingGuard::create()));
 		// Fixed-arity sampling/indexing, scaling/parity/envelope visits and a
 		// declared 8 L ceil(log2 L) FFT tariff, not a wall-time bound.
 		auto const work =
@@ -129,6 +160,11 @@ struct Constructor final {
 			Function const& function,
 			app::FixedDegreeRequest<Real> const& request) const
 			-> std::expected<app::NumericalConstruction<Real>, app::Failure> {
+		auto rounding = qsp_tools::remez::detail::NearestRoundingGuard::create();
+		if (!rounding)
+			return std::unexpected(
+					app::Failure{.code = app::FailureCode::construction_failure,
+					             .remez_cause = rounding.error()});
 		auto plan = resource_plan(request, request.degree());
 		if (!plan)
 			return std::unexpected(plan.error());
@@ -160,13 +196,20 @@ struct Constructor final {
 			auto const point = std::fma(standard, request.domain_map().scale(),
 			                            request.domain_map().center());
 			++stats.target_calls;
-			auto const value = static_cast<Real>(std::invoke(function, point));
+			auto const value = [&] {
+				auto clock =
+						ProfileClock{profile ? &stats.target_evaluation_ns : nullptr};
+				return static_cast<Real>(std::invoke(function, point));
+			}();
 			if (!std::isfinite(value))
 				return std::unexpected(
 						app::Failure{.code = app::FailureCode::construction_failure});
 			next[static_cast<Eigen::Index>(j)] = value;
 		}
-		auto transformed = coefficients(next, grid);
+		auto transformed = [&] {
+			auto clock = ProfileClock{profile ? &stats.transform_ns : nullptr};
+			return coefficients(next, grid);
+		}();
 		if (!transformed)
 			return std::unexpected(
 					app::Failure{.code = app::FailureCode::resource_overflow});
@@ -205,6 +248,10 @@ struct Constructor final {
 		for (Eigen::Index k = 1; k < result.size(); ++k)
 			if (result[k] != Real{})
 				stats.effective_degree = static_cast<std::size_t>(k);
+		if (auto restored = rounding->restore(); !restored)
+			return std::unexpected(
+					app::Failure{.code = app::FailureCode::construction_failure,
+					             .remez_cause = restored.error()});
 		// swap is nonallocating; the old samples die with next after commit.
 		session.samples.swap(next);
 		session.degree = request.degree();

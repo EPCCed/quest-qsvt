@@ -15,7 +15,8 @@ auto interpolation_fixed(Request const& input,
 	auto session = interpolation::Session<double>{};
 	auto const method = interpolation::Constructor<grid, double>{
 			session, input.constructor_parameters.coefficient_tolerance,
-			input.constructor_parameters.resolution_policy == "coefficient_envelope"};
+			input.constructor_parameters.resolution_policy == "coefficient_envelope",
+			input.mode == "profile"};
 	auto options = app::FixedDegreeOptions<double>{};
 	options.degree = input.degree;
 	options.physical_domain = {input.physical_domain[0],
@@ -157,6 +158,11 @@ auto interpolation_fixed(Request const& input,
 			.resolution_cutoff = stats.resolution_cutoff,
 			.coefficient_tail_estimate = scalar_text(stats.coefficient_tail_estimate),
 			.coefficient_resolution = stats.coefficient_resolution,
+			.target_evaluation_ns = method.profile
+			                            ? std::optional{stats.target_evaluation_ns}
+			                            : std::nullopt,
+			.transform_ns =
+					method.profile ? std::optional{stats.transform_ns} : std::nullopt,
 			.sampled_error_estimate =
 					sampled ? std::optional{scalar_text(*sampled)} : std::nullopt,
 			.validation_calls = total_calls - stats.target_calls};
