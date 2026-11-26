@@ -40,7 +40,13 @@ auto validate(bench::Request const& input) -> void {
 	    input.request_sha256.size() != 64 ||
 	    (input.route != "phases" && input.route != "controls") ||
 	    (input.method != "frozen_chebyshev_fixture" &&
-	     input.method != "certified_remez") ||
+	     input.method != "certified_remez" &&
+	     input.method != "rule_gaussian_sign" && input.method != "rule_gaussian_window" &&
+	     input.method != "erf_sign" && input.method != "erf_window" &&
+	     input.method != "lin_tong_isolated" &&
+	     input.method != "jacobi_anger_fixed" && input.method != "jacobi_anger_factorial" &&
+	     input.method != "jacobi_anger_kapteyn" &&
+	     input.method != "interpolation_extrema_fft" && input.method != "interpolation_roots_fft") ||
 	    (input.mode != "timing" && input.mode != "rss_case" &&
 	     input.mode != "rss_control" && input.mode != "profile") ||
 	    input.samples == 0 || input.samples > 1000 || input.warmups > 1000 ||
@@ -51,6 +57,21 @@ auto validate(bench::Request const& input) -> void {
 	     input.raw_coefficients.empty()) ||
 	    (input.mode != "timing" && (input.samples != 1 || input.warmups != 0)))
 		throw std::invalid_argument{"invalid numerical child request"};
+	auto const& target = input.target_parameters;
+	auto const& constructor = input.constructor_parameters;
+	for (double number : {target.effective_time, target.map_center, target.map_radius,
+	                      target.center, target.half_width, target.transition_width,
+	                      target.gap, constructor.smoothing, constructor.approximation_tolerance,
+	                      constructor.coefficient_tolerance})
+		if (!std::isfinite(number))
+			throw std::invalid_argument{"nonfinite constructor parameter"};
+	if (target.map_radius <= 0 || target.half_width < 0 || target.transition_width < 0 ||
+	    target.gap < 0 || constructor.smoothing < 0 || constructor.approximation_tolerance <= 0 ||
+	    constructor.coefficient_tolerance < 0 || constructor.max_degree < 0 || constructor.degree_step <= 0 ||
+	    (constructor.degree_mode != "fixed" && constructor.degree_mode != "tolerance") ||
+	    (constructor.resolution_policy != "sampled" && constructor.resolution_policy != "coefficient_envelope") ||
+	    (constructor.degree_schedule != "additive" && constructor.degree_schedule != "doubling"))
+		throw std::invalid_argument{"invalid constructor parameters"};
 	for (auto const& value : input.raw_coefficients)
 		static_cast<void>(bench::parse_scalar(value));
 }
