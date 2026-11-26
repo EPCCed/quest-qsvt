@@ -1,0 +1,796 @@
+{
+  "schema_version": "1.0.0",
+  "manifest_id": "barycentric-remez-v1",
+  "cases": [
+    {
+      "case_id": "barycentric-unit-interval-cosine",
+      "family": "diagnostic",
+      "target": "cosine",
+      "comparison_class": "separate_continuous_unrestricted_problem",
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "cosine"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/1000000",
+      "parameters": {},
+      "remez_capability": {
+        "status": "supported",
+        "reason_codes": []
+      },
+      "candidates": [
+        {
+          "candidate_id": "barycentric_remez-degree-1",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 1
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "b4e6a5fe422f73c8ad0c39b36d649dbecd6dd9d3d1db44b480c41700bf23bd7b"
+        },
+        {
+          "candidate_id": "certified_remez-degree-1",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 1
+            }
+          ],
+          "sha256": "da4ac61b6208092dfe396e86d3b98066848ab4375aea4be6d538771c0c556e50"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-4",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 4
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "798e99b57ddc91ab243bec60a68aa404fe9c373b6c9e2c52af9155364bd1eee0"
+        },
+        {
+          "candidate_id": "certified_remez-degree-4",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 4
+            }
+          ],
+          "sha256": "698d1367e4c6695391a8966f88ca88a29ffdc7b4231228a14c00ab02855a65de"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-6",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 6
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "1142713b7f022a16e029b2fbafcc7994b6a091245dacad66f20906e2fcbef535"
+        },
+        {
+          "candidate_id": "certified_remez-degree-6",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 6
+            }
+          ],
+          "sha256": "981d319bfe7e86f5f8c195a5664eef102202a3dac9ffe814c3ff5864366ac93b"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-8",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "73c31c1dd7e055cea7dbbf7114150d90b09e6e2c39aa31dbc48498b1346e8c24"
+        },
+        {
+          "candidate_id": "certified_remez-degree-8",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 8
+            }
+          ],
+          "sha256": "f78fae6c0564f391c034eeeb4e179f040084219b80e774f3b1529af1b870f960"
+        }
+      ],
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "1"
+      }
+    },
+    {
+      "case_id": "barycentric-unit-interval-sine",
+      "family": "diagnostic",
+      "target": "sine",
+      "comparison_class": "separate_continuous_unrestricted_problem",
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "sine"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/1000000",
+      "parameters": {},
+      "remez_capability": {
+        "status": "supported",
+        "reason_codes": []
+      },
+      "candidates": [
+        {
+          "candidate_id": "barycentric_remez-degree-1",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 1
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "8a72d2c4a1b96812801d6c00b395c005aea46014a529ed487c74162829b32b3b"
+        },
+        {
+          "candidate_id": "certified_remez-degree-1",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 1
+            }
+          ],
+          "sha256": "78fadee4de116562e3970ac07a1641976d5b1d9ffe093b47770627685826def9"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-4",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 4
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "8509029ec75c7f730b0b376cceb296d6bf74523241b56f040243b0b42eacb030"
+        },
+        {
+          "candidate_id": "certified_remez-degree-4",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 4
+            }
+          ],
+          "sha256": "87163f5c5ad250b13a04699495034bd7dc22b24f3ac82a0771059ae214e51ab5"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-6",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 6
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "3d1df214f93e7420a0a01b3261f6c085e5019202874d8549e337957007fddefb"
+        },
+        {
+          "candidate_id": "certified_remez-degree-6",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 6
+            }
+          ],
+          "sha256": "3832da53a17d667ddb3126eaf899a4df8fb6fec70b0f0bf37ac5b3fdcc07dc42"
+        },
+        {
+          "candidate_id": "barycentric_remez-degree-8",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "60300ce0fd0670dfa349e7cc7d433c002f41cfa901ea375c616f995c81455ad8"
+        },
+        {
+          "candidate_id": "certified_remez-degree-8",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 8
+            }
+          ],
+          "sha256": "580f6c7b16a880dee27df167bc949b76d7c2a02d61d7ecda422fa628b260d358"
+        }
+      ],
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "1"
+      }
+    }
+  ],
+  "diagnostic_controls": [
+    {
+      "case_id": "barycentric-degree-cap-32768",
+      "family": "diagnostic",
+      "target": "cosine",
+      "comparison_class": "resource_failure_not_accuracy_or_speed",
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "cosine"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/1000000",
+      "parameters": {},
+      "remez_capability": {
+        "status": "supported",
+        "reason_codes": []
+      },
+      "candidates": [
+        {
+          "candidate_id": "barycentric_remez-degree-32768",
+          "method": "barycentric_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 32768
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "optimizer_tolerance": "1/1000000000000",
+            "conversion_tolerance": "1/10000000000",
+            "max_evaluation_condition": "1000000000000",
+            "max_optimizer_iterations": 10,
+            "sampling_nodes": 1025
+          },
+          "sha256": "5b45010e442bedbb7f1c973f9da265618dbc1c0edcbd65fc29f96df24fb0532e"
+        },
+        {
+          "candidate_id": "certified_remez-degree-32768",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison",
+            "version": 1,
+            "generator": "materialize_barycentric.py"
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "parity": "unrestricted",
+              "route": "controls",
+              "degree": 32768
+            }
+          ],
+          "sha256": "af6a830867f78f7982deb0ef0b0c77001ed07858845e224ae4a8f4ca4bbc110f"
+        }
+      ],
+      "profiles": [
+        "baseline"
+      ],
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "1"
+      }
+    }
+  ],
+  "comparison_lanes": [
+    {
+      "kind": "matched_degree",
+      "degree": "actual_stored_nonzero_degree",
+      "padding_allowed": false
+    },
+    {
+      "kind": "matched_normalized_application_accuracy",
+      "acceptance": "sampled_fitting_and_normalized_output_error",
+      "selection": "first_frozen_candidate_meeting_threshold",
+      "is_tolerance_solver": false
+    }
+  ],
+  "numerical_profile": {
+    "analysis": {
+      "phase_certificate": false,
+      "phase_total_certificate": false,
+      "reflection_certificate": false,
+      "fast_diagnostic": false
+    },
+    "completion_tolerance": 2e-12,
+    "max_coefficients": 32768,
+    "max_grid_size": 1048576,
+    "max_workspace_bytes": 268435456,
+    "max_work": 8589934592,
+    "max_iterations": 10
+  },
+  "smoke": {
+    "warmups": 0,
+    "samples": 1,
+    "candidate_limit": 2,
+    "rss_pairs": 1,
+    "claim": "correctness_and_protocol_only"
+  },
+  "baseline": {
+    "warmups": 1,
+    "samples": 7,
+    "candidate_limit": 8,
+    "rss_pairs": 3
+  },
+  "reference": {
+    "decimal_digits": 60,
+    "samples_per_piece": 257,
+    "response_samples": 33,
+    "uniform_proof": false,
+    "response_tolerance": "1/10000000"
+  },
+  "cost_model": {
+    "operator": "diagonal Hermitian block encoding of standard coordinate",
+    "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
+    "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
+    "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
+    "query_unit": "controlled signal-or-adjoint application",
+    "repeat_model": "independent trials, queries/success_mass",
+    "amplitude_amplification": "not modeled",
+    "hardware_circuit_execution": false
+  },
+  "ranking": "measured recommendation requires baseline, independent accuracy, failures, and complete cost records",
+  "method_scope": {
+    "supported": "real sine and cosine on one complete interval, unrestricted parity, absolute error",
+    "unsupported": [
+      "parity_constraints",
+      "positive_weights",
+      "disconnected_fitting_sets"
+    ],
+    "barycentric_stopping": "finite-search stored-polynomial error spread, absolute normalized tolerance 1e-12",
+    "certified_remez_stopping": "existing outward uniform/optimality analysis, raw absolute plus relative tolerance 1e-12",
+    "comparison_acceptance": "same independent normalized fitting and application threshold; stopping policies remain distinct",
+    "construction_cost": "all leveling, extrema search, stored conversion and numerical validation; selected certified Remez includes certification",
+    "conversion_observation": "finite-sample discrepancy of rounded trial evaluator and actual stored Chebyshev coefficients"
+  },
+  "sha256": "c3f848dfe965c8610f7ea7a952bc89668db9abaacdf8f467b7c1b68bbd39dc7a"
+}

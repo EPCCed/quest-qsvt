@@ -1,11 +1,20 @@
 """The barycentric comparison declares its objective, pairs, and failure lane."""
+import json
+from pathlib import Path
 import unittest
 
-from approximation_campaign import plan_campaign
+from approximation_campaign import digest, load_manifest, plan_campaign
 from materialize_barycentric import make_manifest
 
 
 class BarycentricManifest(unittest.TestCase):
+    def test_frozen_manifest_reproduces_exactly(self):
+        expected = make_manifest()
+        expected["sha256"] = digest(expected)
+        path = Path(__file__).with_name("barycentric-v1.json")
+        self.assertEqual(path.read_text(), json.dumps(expected, indent=2) + "\n")
+        self.assertEqual(load_manifest(path), expected)
+
     def test_same_single_interval_objective_and_degree_are_paired(self):
         manifest = make_manifest()
         self.assertEqual(manifest["manifest_id"], "barycentric-remez-v1")
