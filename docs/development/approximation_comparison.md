@@ -8,6 +8,10 @@ versioned input and result contracts live under
 with ordinary CTest; `tooling.approximation_campaign_contract` checks protocol
 behavior without running numerical benchmarks.
 
+The [constrained minimax experiments](constrained_minimax_comparison.md)
+document their shared fitting/global-bound problem, numerical optimizer
+evidence and separate SOS dependency assessment.
+
 ## Frozen problems and comparisons
 
 `baseline-v1.json` contains nineteen primary cases: geometric and catalog
