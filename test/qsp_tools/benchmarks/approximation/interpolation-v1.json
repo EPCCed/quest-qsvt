@@ -1,0 +1,1314 @@
+{
+  "schema_version": "1.0.0",
+  "manifest_id": "approximation-interpolation-v1",
+  "comparison_lanes": [
+    {
+      "kind": "matched_degree",
+      "degree": "actual_stored_nonzero_degree",
+      "padding_allowed": false
+    },
+    {
+      "kind": "matched_normalized_application_accuracy",
+      "acceptance": "sampled_fitting_and_normalized_output_error",
+      "selection": "first_run_candidate_meeting_threshold",
+      "is_tolerance_solver": false
+    }
+  ],
+  "numerical_profile": {
+    "analysis": {
+      "phase_certificate": false,
+      "phase_total_certificate": false,
+      "reflection_certificate": false,
+      "fast_diagnostic": false
+    },
+    "completion_tolerance": 2e-12,
+    "max_coefficients": 32768,
+    "max_grid_size": 1048576,
+    "max_workspace_bytes": 268435456,
+    "max_work": 8589934592,
+    "max_iterations": 10
+  },
+  "smoke": {
+    "warmups": 0,
+    "samples": 1,
+    "candidate_limit": 6,
+    "rss_pairs": 1,
+    "claim": "correctness_and_protocol_only"
+  },
+  "baseline": {
+    "warmups": 1,
+    "samples": 5,
+    "candidate_limit": 6,
+    "rss_pairs": 3
+  },
+  "reference": {
+    "decimal_digits": 60,
+    "samples_per_piece": 257,
+    "response_samples": 33,
+    "uniform_proof": false,
+    "response_tolerance": "1/10000000"
+  },
+  "target_definitions": {
+    "inverse": "1/x on [1/2,1]",
+    "hamiltonian": "exp(-i*8*y), paired cosine and sine",
+    "absolute": "abs(y)",
+    "cosine_sum64": "sum(cos(k*y)/k^2,k=1..64)",
+    "tanh16": "tanh(16*y)",
+    "standard_coordinate": "y=(x-map_center)/map_radius"
+  },
+  "resolution_policy": {
+    "fixed": "no chopping; suffix-envelope resolution recorded",
+    "tolerance": "noise-aware suffix-envelope chopping plus unchanged independent sampled criterion",
+    "algorithm": "experimental suffix envelope, not standardChop",
+    "sample_schedule": "degree doubling, root grids share rational-angle nodes including midpoint",
+    "sample_cache": "only previous completed grid, transactional replacement",
+    "retention": "native none; public common search tests exercise optional last/best/history",
+    "backend_scratch": "unavailable; explicit arrays and fresh-process RSS reported separately"
+  },
+  "cost_model": {
+    "operator": "diagonal Hermitian block encoding of standard coordinate",
+    "input": "fitting-piece endpoints/midpoints",
+    "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
+    "query_unit": "controlled signal-or-adjoint application",
+    "repeat_model": "independent trials, queries/success_mass",
+    "amplitude_amplification": "not modeled",
+    "hardware_circuit_execution": false
+  },
+  "ranking": "no default or grid selection; measured comparison supports later integration decision",
+  "cases": [
+    {
+      "case_id": "interpolation-analytic-inverse",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "1/2",
+        "1"
+      ],
+      "standard_map": {
+        "center": "3/4",
+        "radius": "1/4"
+      },
+      "target_parameters": {
+        "map_center": "3/4",
+        "map_radius": "1/4"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {},
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-fixed-8",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "59a738733ece54a315ea931dcad545b19bd94f7f4e5b8871fcd78a950a027f0d"
+        },
+        {
+          "candidate_id": "extrema-fixed-32",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "2385062b5e2ff215e674c7508386d9d955b250c62b4228682d163b0869d7ecb3"
+        },
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "2e288a1e99578d879aff18046f4dd1ffd7985ca5d61f4b42bfc21d6c89bc9a60"
+        },
+        {
+          "candidate_id": "roots-fixed-8",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "a6dd36cc3d795931a2e6420fd44a2b84f941fcf941d838887ea144b658ef96ff"
+        },
+        {
+          "candidate_id": "roots-fixed-32",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "cf57c61dee4ea8f302d7b2d5cd004376f48e01b3b3687c6f180076b06ad7ad19"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "target": "inverse",
+              "parity": "unrestricted",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "11d4b13fc1b2755b339131af8b03221e6bc36313913a7830b6eef740d2932b0d"
+        }
+      ]
+    },
+    {
+      "case_id": "interpolation-oscillatory-hamiltonian",
+      "family": "hamiltonian",
+      "target": "hamiltonian",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "8"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "hamiltonian"
+        }
+      ],
+      "parity": "component_even_odd",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {
+        "effective_time": "8",
+        "encoding_alpha": "1",
+        "physical_time": "8"
+      },
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-fixed-8",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "bd3b3b34e91e8976391a2e26acf0ae4c17d91b5ea86d6133a93086a75ceb4ff1"
+        },
+        {
+          "candidate_id": "extrema-fixed-32",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "bcb3e27c5e39fff068d04424fd937982845456b66cf909db2e0673a64b56e939"
+        },
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "2bdc23b9f6b8c5f750736ca8ce450a604429848679ba973a8e75a493628e136d"
+        },
+        {
+          "candidate_id": "roots-fixed-8",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "dbb1d97eebbd7e8f6d7de2f58d246442ced6563f331fc05dd2404836d8e2dd90"
+        },
+        {
+          "candidate_id": "roots-fixed-32",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "9285f45b282aabfd2093fccfbf04d078dc3799fe26fdc65e74fd1183226540d2"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "route": "phases",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4
+            },
+            {
+              "name": "sine",
+              "route": "phases",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "f9531d57e6c6f9bbead0e9f8adc26c2cda55de48635ee6485c33ad8e242fbf1e"
+        }
+      ]
+    },
+    {
+      "case_id": "interpolation-limited-smoothness",
+      "family": "spectral_filter",
+      "target": "absolute",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "absolute"
+        }
+      ],
+      "parity": "even",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {},
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-fixed-8",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "9c8599cd3a450b5db8c4cf5f83247763c8f1faa63ad10604ad4af6a63cc3be22"
+        },
+        {
+          "candidate_id": "extrema-fixed-32",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "901303ed6baba39295f8f97d40047e16bbf9372da6c93695ae3f10c0c95a99a9"
+        },
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "1fcb5e7d099ec37d4825e8b28f75c113c60f3b33c8b75940037c9ceb7f734931"
+        },
+        {
+          "candidate_id": "roots-fixed-8",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "8dca3f15f82ddabf4dde2a0b47ea51112647cda989def6d8c772a98136ab1edc"
+        },
+        {
+          "candidate_id": "roots-fixed-32",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "db9f7aae312961908deaba698c49e91bec832923d316031ae6f50c09a6f54b2d"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "absolute",
+              "parity": "even",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "aa6ee40667d7e253e1836f1908c9f2b9534012ac68584e64e2cea62201e0084e"
+        }
+      ]
+    },
+    {
+      "case_id": "interpolation-costly-callable",
+      "family": "spectral_filter",
+      "target": "cosine_sum64",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "cosine_sum64"
+        }
+      ],
+      "parity": "even",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {},
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-fixed-8",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "42bb8881d83b687044cabf1d61a0b0465eb53152b676c6e7c2345a74dd66d9c8"
+        },
+        {
+          "candidate_id": "extrema-fixed-32",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "4fdc388c9d7e3acbbbb5dd69548fc4d083cc869465db418c28db5276d90f22d8"
+        },
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "cf8cf9daa2d180be44c9d87c2210abbfff7256ed661334b0a9a646c33671bcc3"
+        },
+        {
+          "candidate_id": "roots-fixed-8",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "c335b590b540937cd7ba0ce8d7792529e582d2b198f39ac2c89c4e2e81c84d69"
+        },
+        {
+          "candidate_id": "roots-fixed-32",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "eb794016199e100ffc2f0c855428d3f22242c619ca0d168eaa45e2aa74c399ed"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "cosine_sum64",
+              "parity": "even",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "f0a03046bdef920fe9ad2f1de773235f5f8ac719058b851d9cd879f6f63f7676"
+        }
+      ]
+    },
+    {
+      "case_id": "interpolation-narrow-transition",
+      "family": "sign",
+      "target": "tanh16",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "tanh16"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {},
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-fixed-8",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "bd9524acb1c1b60377e901bd083a9c53b1db6cc11785cc4efa6d2e62ebbe06c2"
+        },
+        {
+          "candidate_id": "extrema-fixed-32",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "34b005a4b8be335aa4aaecba67ae06706a5e7dc80c13e3e98be140573155bc29"
+        },
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "326fec54767146a94fe3fb782730ffa7e67e469dd8ca45697372236278a88197"
+        },
+        {
+          "candidate_id": "roots-fixed-8",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 8
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "055b212c8ff3b9128bf6cc4f5e7ee3aefdec63a3a1c720b3caf98f9c4c427ff8"
+        },
+        {
+          "candidate_id": "roots-fixed-32",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "sampled"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 32
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "41b5338a758ebb86d365811baedce8c3c6a79b24320b93f9f0eb49834f030ca2"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 64,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/512",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "cd1239f9618e78f37c2eb408bd27610e387376223605e6a0e8cfcdd6bc247328"
+        }
+      ]
+    }
+  ],
+  "diagnostic_controls": [
+    {
+      "case_id": "interpolation-degree-exhaustion",
+      "family": "sign",
+      "target": "tanh16",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "tanh16"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalized_accuracy_threshold": "1/50",
+      "parameters": {},
+      "remez_degree": 8,
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "extrema-tolerance-4",
+          "method": "interpolation_extrema_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 8,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/100000000000000000000",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "34e73b09de74625abebf6fc2afa648028b685e997762ba2bca2427124f961f7b"
+        },
+        {
+          "candidate_id": "roots-tolerance-4",
+          "method": "interpolation_roots_fft",
+          "basis": "Chebyshev",
+          "constructor_parameters": {
+            "degree_mode": "tolerance",
+            "degree_schedule": "doubling",
+            "max_degree": 8,
+            "sampling_nodes": 129,
+            "approximation_tolerance": "1/100000000000000000000",
+            "coefficient_tolerance": "1/1000000000000",
+            "resolution_policy": "coefficient_envelope"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "target": "tanh16",
+              "parity": "odd",
+              "degree": 4
+            }
+          ],
+          "source": {
+            "kind": "native_point_callable",
+            "uniform_proof": false
+          },
+          "sha256": "f140f6e63eb8b1aa07bca7e3308a625269bd15683f517480cc16559d6a13b952"
+        }
+      ]
+    }
+  ],
+  "sha256": "5da20bba4990e6beb25c0cb113d6e4bd932ca06f6f2c890882edceafef8fce2b"
+}
