@@ -172,6 +172,10 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	row.target_interval_evaluations = made.target_interval_evaluations;
 	row.target_dual_evaluations = made.target_dual_evaluations;
 	row.construction_output_owned_bytes = made.output_owned_bytes;
+	row.construction_charged_work = made.charged_work;
+	row.construction_peak_workspace_bytes = made.peak_workspace_bytes;
+	row.construction_numerical_tail_log_estimate = made.numerical_tail_log_estimate;
+	row.construction_first_omitted_order = made.first_omitted_order;
 	row.fitting_uniform_upper_bound = made.fitting_uniform_upper_bound;
 	row.minimax_optimality_gap = made.minimax_optimality_gap;
 	row.optimizer_termination = made.optimizer_termination;
