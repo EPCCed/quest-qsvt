@@ -117,6 +117,12 @@ auto construction(Request const& input, Executor const& executor)
 		-> Construction {
 	if (input.method == "frozen_chebyshev_fixture")
 		return fixture(input);
+	if (input.method != "certified_remez") {
+		auto output = Construction{};
+		output.failure = Failure{"approximation", "unsupported_method", 0, {}};
+		output.target_evaluations = 0;
+		return output;
+	}
 	namespace app = qsp_tools::approximation;
 	auto output = Construction{};
 	auto options = app::FixedDegreeOptions<double>{};
