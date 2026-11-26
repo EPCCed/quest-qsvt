@@ -2,7 +2,7 @@
 #include "native_dispatch.hpp"
 namespace test::approximation_bench {
 [[nodiscard]] auto construct_hamiltonian(Request const&, Sequenced const&)
-    -> Construction;
+		-> Construction;
 [[nodiscard]] auto construct_hamiltonian(Request const&, Scheduled const&)
-    -> Construction;
+		-> Construction;
 }  // namespace test::approximation_bench
