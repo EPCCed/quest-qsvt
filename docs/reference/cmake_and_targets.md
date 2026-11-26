@@ -230,6 +230,7 @@ target below has that baseline unless the availability column says otherwise.
 | `nlft_qsp_profile_harness` | Record one complete numerical function-to-phase graph with the concrete Caliper observer and response analysis disabled. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
 | `approximation_bench_harness` | Run frozen approximation inputs with separate numerical, RSS and instrumented stage modes. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no timing CTest. |
 | `approximation_native_contract` | Check the approximation harness's native resource policies and failure publication. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; focused non-measurement checks. |
+| `approximation_interpolation_transform_contract` | Check experimental FFT interpolation normalization against known modes and the existing dense DCT-I reference. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no synthesis or timing benchmark. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
 The `test/install/circuit_core_consumer`,
