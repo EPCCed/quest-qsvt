@@ -112,7 +112,11 @@ class FixedDegreeRequest final {
 		}
 		auto scale = remez::detail::with_nearest_rounding(
 				[&]() -> std::expected<Real, remez::RemezFailure> {
-					return (Real{1} - options.strict_slack) / options.normalization;
+					// Materialize before restoration: GCC can otherwise sink this
+					// scalar arithmetic past the indirect rounding-mode setter.
+					volatile Real rounded =
+							(Real{1} - options.strict_slack) / options.normalization;
+					return static_cast<Real>(rounded);
 				});
 		if (!scale) {
 			return std::unexpected(Failure{.code = FailureCode::construction_failure,
