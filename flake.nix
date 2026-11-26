@@ -20,7 +20,7 @@
           e = mkEnvironment { inherit system; };
         in {
           cmake-dependency-prefixes = pkgs.callPackage ./nix/check-cmake-dependency-prefixes.nix {
-            inherit (e.dependencies) hpx hwloc openssl fmt;
+            inherit (e.dependencies) hpx hwloc openssl fmt asio;
             cmakePrefixPath = e.env.CMAKE_PREFIX_PATH;
           };
           hdf5-consumer = pkgs.callPackage ./nix/check-hdf5-consumer.nix {
