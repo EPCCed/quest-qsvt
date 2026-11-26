@@ -3,11 +3,35 @@
 #include <qsp_approximation.hpp>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <ranges>
 #include <vector>
 
 namespace test::approximation_bench::filters {
 namespace app = qsp_tools::approximation;
+
+struct RuleGaussianSign final {
+	static constexpr std::string_view name = "rule_gaussian_sign";
+	double smoothing{};
+
+	template <typename Executor, typename Function>
+	auto operator()(Executor const& executor, Function const&,
+	                app::FixedDegreeRequest<double> const& request) const
+			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
+		return hpx::dataflow(executor, [&] {
+			auto coefficients = Eigen::VectorXd::Zero(request.degree() + 1).eval();
+			// Rule Eq. (22), a=0. Alternating signs and parity are structural.
+			for (int j = 1; j <= request.degree(); j += 2) {
+				auto const frequency = static_cast<double>(j) / smoothing;
+				auto const sign = j % 4 == 1 ? 1.0 : -1.0;
+				coefficients[j] = request.output_scale() * 4 / std::numbers::pi * sign *
+				                  std::exp(-0.25 * frequency * frequency) / j;
+			}
+			return std::expected<app::NumericalConstruction<double>, app::Failure>{
+					app::NumericalConstruction<double>{.coefficients = std::move(coefficients)}};
+		}).get();
+	}
+};
 
 // Build-tree comparison prototype. The hard peak belongs to the exact raw
 // polynomial, not its stored coefficients or the strictly scaled result.

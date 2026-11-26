@@ -12,13 +12,21 @@ auto filter_construction(Request const& input, Executor const& executor) -> Cons
 		return output;
 	};
 	auto const& p = input.target_parameters;
-	if (input.target != "isolated_filter" || input.degree < 2 || input.degree % 2 != 0 ||
-	    !std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius) ||
+	auto const isolated = input.method == "lin_tong_isolated";
+	if (input.target != (isolated ? "isolated_filter" : "sign") ||
+	    input.degree < (isolated ? 2 : 1) || input.degree % 2 != (isolated ? 0 : 1) ||
 	    !std::isfinite(p.map_radius) || !(p.map_radius > 0) ||
 	    input.strict_slack <= 0 ||
 	    input.output_scale != (1 - input.strict_slack) / input.normalization)
 		return reject("invalid_request");
-	if (p.center != p.map_center || input.parity != "even" ||
+	if ((isolated && (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius))) ||
+	    (!isolated && (!std::isfinite(p.transition_width) || !(p.transition_width > 0) ||
+	                   !(p.transition_width < p.map_radius) ||
+	                   !std::isfinite(input.constructor_parameters.smoothing) ||
+	                   !(input.constructor_parameters.smoothing > 0) ||
+	                   input.constructor_parameters.smoothing > 64)))
+		return reject("invalid_request");
+	if (p.center != p.map_center || input.parity != (isolated ? "even" : "odd") ||
 	    input.constructor_parameters.degree_mode != "fixed")
 		return reject("unsupported_request");
 	if (input.degree > 512)
@@ -44,22 +52,34 @@ auto filter_construction(Request const& input, Executor const& executor) -> Cons
 	options.strict_slack = input.strict_slack;
 	options.required_contractivity_margin = input.required_contractivity_margin;
 	options.max_result_bytes = input.max_workspace_bytes;
-	options.parity = qsp_tools::approximation::ParityRequirement::even;
+	options.parity = isolated ? qsp_tools::approximation::ParityRequirement::even
+	                          : qsp_tools::approximation::ParityRequirement::odd;
 	auto fixed = qsp_tools::approximation::FixedDegreeRequest<double>::create(std::move(options));
 	if (!fixed)
 		return reject("invalid_request");
 	if (fixed->domain_map().center() != p.map_center ||
 	    fixed->domain_map().scale() != p.map_radius)
 		return reject("unsupported_mapping");
-	if (input.fitting_set.size() != 3 ||
-	    input.fitting_set[0][1] > p.center - p.gap ||
-	    input.fitting_set[1] != std::array{p.center, p.center} ||
-	    input.fitting_set[2][0] < p.center + p.gap)
+	if (isolated ? (input.fitting_set.size() != 3 ||
+	                input.fitting_set[0][1] > p.center - p.gap ||
+	                input.fitting_set[1] != std::array{p.center, p.center} ||
+	                input.fitting_set[2][0] < p.center + p.gap)
+	             : (input.fitting_set.size() != 2 ||
+	                input.fitting_set[0][1] > p.center - p.transition_width / 2 ||
+	                input.fitting_set[1][0] < p.center + p.transition_width / 2))
 		return reject("invalid_fitting_set");
 	auto const begin = std::chrono::steady_clock::now();
-	auto result = qsp_tools::approximation::approximate(
-			executor, filters::LinTongIsolated{p.gap / p.map_radius},
-			[center = p.center](double x) { return x == center ? 1.0 : 0.0; }, *fixed);
+	auto target = [center = p.center, isolated](double x) {
+		return isolated ? (x == center ? 1.0 : 0.0) : (x < center ? -1.0 : 1.0);
+	};
+	auto result = [&] {
+		if (isolated)
+			return qsp_tools::approximation::approximate(
+					executor, filters::LinTongIsolated{p.gap / p.map_radius}, target, *fixed);
+		return qsp_tools::approximation::approximate(
+				executor, filters::RuleGaussianSign{input.constructor_parameters.smoothing},
+				target, *fixed);
+	}();
 	output.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
 			std::chrono::steady_clock::now() - begin).count();
 	if (!result) {

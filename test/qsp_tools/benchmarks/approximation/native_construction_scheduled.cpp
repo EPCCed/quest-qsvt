@@ -3,7 +3,7 @@
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
-	if (request.method == "lin_tong_isolated")
+	if (request.method == "lin_tong_isolated" || request.method == "rule_gaussian_sign")
 		return construct_filter(request, executor);
 	return construction(request, executor);
 }
