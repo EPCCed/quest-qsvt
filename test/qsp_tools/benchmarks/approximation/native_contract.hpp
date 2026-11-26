@@ -11,6 +11,20 @@ static_assert(std::numeric_limits<double>::radix == 2 &&
               std::numeric_limits<double>::digits == 53);
 using ComplexText = std::array<std::string, 2>;
 using GateText = std::array<ComplexText, 4>;
+// Physical x = map_center + map_radius * y, where stored Chebyshev data uses y.
+// Filter center, half-width, transition width and gap are physical quantities.
+// effective_time is the signed dimensionless Hamiltonian product alpha * t.
+struct TargetParameters final {
+	double effective_time{1};
+	double map_center{}, map_radius{1};
+	double center{}, half_width{}, transition_width{}, gap{};
+};
+struct ConstructorParameters final {
+	double smoothing{}, approximation_tolerance{1e-6};
+	std::size_t sampling_nodes{};
+	std::string degree_mode{"fixed"};
+	int max_degree{32767};
+};
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
 	std::string route, executor, mode{"timing"}, parity, target;
@@ -18,6 +32,8 @@ struct Request final {
 	std::uint32_t workers{1};
 	std::size_t samples{1}, warmups{};
 	std::vector<std::string> raw_coefficients;
+	TargetParameters target_parameters;
+	ConstructorParameters constructor_parameters;
 	double output_scale{1}, normalization{1}, strict_slack{};
 	double required_contractivity_margin{0.03125};
 	double completion_tolerance{2e-12};
@@ -73,6 +89,10 @@ struct Row final {
 			target_interval_evaluations, target_dual_evaluations;
 	std::optional<std::size_t> construction_charged_work,
 			construction_peak_workspace_bytes, construction_output_owned_bytes;
+	// Numerical evaluation of a method's analytic tail expression, not an
+	// outward-rounded certificate for stored coefficients or synthesized output.
+	std::optional<std::string> construction_numerical_tail_log_estimate;
+	std::optional<std::size_t> construction_first_omitted_order;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -104,6 +124,9 @@ struct Construction final {
 	std::optional<std::size_t> target_evaluations;
 	std::optional<std::size_t> target_point_evaluations,
 			target_interval_evaluations, target_dual_evaluations, output_owned_bytes;
+	std::optional<std::size_t> charged_work, peak_workspace_bytes;
+	std::optional<std::string> numerical_tail_log_estimate;
+	std::optional<std::size_t> first_omitted_order;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };
