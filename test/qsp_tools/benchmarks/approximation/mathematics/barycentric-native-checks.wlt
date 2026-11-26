@@ -42,3 +42,10 @@ VerificationTest[
       D[Sum[c[[k + 1]] ChebyshevT[k, x], {k, 0, n}], x]] == 0],
     {n, 0, 6}],
   True, TestID -> "stored-chebyshev-derivative-agrees-with-exact-differentiation"]
+
+VerificationTest[
+  Block[{$ContextPath = {"System`"}, $Context = "BarycentricOutputOracle`"},
+    Module[{result = Get[FileNameJoin[{DirectoryName[$TestFileName],
+                                      "barycentric-output-oracles.wl"}]]},
+      {Length[result["cases"]], result["all_passed"], result["uniform_certificate"]}]],
+  {8, True, False}, TestID -> "eight-independent-high-precision-output-oracles"]

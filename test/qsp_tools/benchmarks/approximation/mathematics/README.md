@@ -36,8 +36,9 @@ sibling source with `$TestFileName`. It checks 69 algebraic and representation
 groups covering leveling, conversion, reference updates and failure witnesses,
 the degree-one cosine minimax
 polynomial, a 70-digit sine equioscillation reference, weight underflow
-despite distinct representable nodes, and Chebyshev differentiation. On 2026-11-26,
-Mathematica 15.0.1 passed all five tests in a fresh kernel with 120-second and
+despite distinct representable nodes, Chebyshev differentiation, and eight
+independent 90-digit reference polynomials. On 2026-11-26,
+Mathematica 15.0.1 passed all six tests in a fresh kernel with 120-second and
 1 GiB per-file limits. These finite checks establish neither floating-point
 convergence nor uniform error bounds for native results.
 
@@ -50,3 +51,12 @@ alternating amplitude. Perturbed weights can represent a rational function,
 so neither the ideal degree cancellation nor interpolation-node agreement
 certifies the converted stored polynomial. Parity, weighted objectives and
 disconnected fitting sets require their own approximation-space argument.
+
+`barycentric-output-oracles.wl` solves independent equioscillation and derivative
+equations for the sine/cosine degree-1/4/6/8 comparison. It uses the natural
+symmetry of the unique unrestricted minimax solution, without barycentric
+weights, reference exchange, or a DCT. Its committed JSON contains numerical
+Chebyshev coefficients and off-reference values for auditing actual exported
+native coefficients. These 90-digit numerical references do not provide a
+uniform certificate or an isolated conversion-error bound. Native optimizer
+and conversion error can both contribute to a discrepancy from the reference.
