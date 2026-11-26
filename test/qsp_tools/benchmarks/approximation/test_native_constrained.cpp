@@ -42,3 +42,50 @@ TEST_CASE("Constrained minimax constructors preserve the bounded inverse problem
 	CHECK_FALSE(made.fitting_uniform_upper_bound);
 	CHECK_FALSE(made.minimax_optimality_gap);
 }
+
+TEST_CASE("Constrained separation retains only the requested completed candidate",
+          "[approximation][constrained][retention]") {
+	auto request = test::approximation_bench::Request{};
+	request.method = "constrained_lp";
+	SECTION("LP constraint generation") { request.method = "constrained_lp"; }
+	SECTION("independent active-set exchange") { request.method = "constrained_exchange"; }
+	request.target = "sign";
+	request.degree = 3;
+	request.parity = "odd";
+	request.fitting_set = {{-1, -0.5}, {0.5, 1}};
+	request.strict_slack = 1.0 / 16;
+	request.output_scale = 15.0 / 16;
+	request.max_iterations = 1;
+	request.constructor_parameters.global_bound = 15.0 / 16;
+	request.constructor_parameters.sampling_nodes = 2;
+	request.constructor_parameters.separation_nodes = 129;
+	request.constructor_parameters.retain_candidate_on_failure = true;
+	auto made = test::approximation_bench::construct(
+	    request, test::approximation_bench::Sequenced{});
+	INFO("failure stage: " << (made.failure ? made.failure->stage : "none"));
+	INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+	INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
+	REQUIRE(made.failure);
+	REQUIRE(made.failure->code == "nonconvergence");
+	CHECK(made.optimizer_termination == "constraint_generation_iteration_limit");
+	REQUIRE(made.coefficients.size() == 4);
+	// Exact endpoint optimum checked with Mathematica: the finite fit is zero,
+	// but its continuum peak is 35*sqrt(7/3)/48 > 1. No retraction is permitted.
+	CHECK(made.coefficients[0] == 0);
+	CHECK(made.coefficients[2] == 0);
+	CHECK_THAT(made.coefficients[1], Catch::Matchers::WithinAbs(1.25, 2e-10));
+	CHECK_THAT(made.coefficients[3], Catch::Matchers::WithinAbs(-0.3125, 2e-10));
+	REQUIRE(made.constrained);
+	REQUIRE(made.constrained->finite_objective);
+	CHECK_THAT(test::approximation_bench::parse_scalar(*made.constrained->finite_objective),
+	           Catch::Matchers::WithinAbs(0, 2e-10));
+	REQUIRE(made.constrained->sampled_global_max);
+	CHECK(test::approximation_bench::parse_scalar(*made.constrained->sampled_global_max) > 1);
+	CHECK_FALSE(made.fitting_uniform_upper_bound);
+	CHECK_FALSE(made.minimax_optimality_gap);
+	request.constructor_parameters.retain_candidate_on_failure = false;
+	auto declined = test::approximation_bench::construct(
+	    request, test::approximation_bench::Sequenced{});
+	REQUIRE(declined.failure);
+	CHECK(declined.coefficients.empty());
+}
