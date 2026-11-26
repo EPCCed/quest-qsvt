@@ -1,5 +1,6 @@
 // Independent, separately invoked application validation of saved phase
 // artifacts.
+#include <algorithm>
 #include <array>
 #include <backend/quest_executor.hpp>
 #include <chrono>
@@ -14,7 +15,6 @@
 #include <iterator>
 #include <numbers>
 #include <standard_qsvt.hpp>
-#include <algorithm>
 #include <stdexcept>
 #include "../../../qsvt_tools/support/standard_qsvt_reference.hpp"
 #include "native_contract.hpp"
@@ -47,6 +47,9 @@ struct Output final {
 	bool accuracy_accepted{};
 	std::size_t source_oracle_occurrences{}, expected_source_oracle_occurrences{};
 	std::size_t circuit_persistent_host_bytes{}, statevector_payload_bytes{};
+	std::size_t prepared_host_model_bytes{}, native_host_element_bytes{},
+			prepared_workspace_capacity_bytes{}, prepared_instructions{};
+	std::size_t executed_basis_vectors{2};
 	std::int64_t transform_build_ns{}, combination_build_ns{}, preparation_ns{},
 			execution_ns{};
 	std::array<bench::ComplexText, 4> extracted_logical_matrix{};
@@ -193,6 +196,16 @@ auto run(Input const& input) -> Output {
 			qsvt_tools::backend::quest::QuESTExecutor{}.prepare(*combined);
 	auto const preparation_end = Clock::now();
 	require(prepared.has_value(), "QuEST preparation rejected");
+	auto const prepared_stats = prepared->stats();
+	require(
+			prepared_stats.host_model_arithmetic_complete && !prepared_stats.overflow,
+			"prepared memory model incomplete");
+	output.prepared_host_model_bytes =
+			prepared_stats.total_modeled_prepared_host_bytes;
+	output.native_host_element_bytes = prepared_stats.native_host_element_bytes;
+	output.prepared_workspace_capacity_bytes =
+			prepared_stats.host_capacity_bytes.execution_workspace_capacity_bytes;
+	output.prepared_instructions = prepared_stats.instruction_count;
 	auto reg = Register{static_cast<int>(combined->shape().qubits)};
 	auto const dimension = static_cast<std::size_t>(reg.value.numAmps);
 	output.statevector_payload_bytes = dimension * sizeof(qcomp);

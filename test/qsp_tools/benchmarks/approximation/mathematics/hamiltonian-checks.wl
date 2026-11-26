@@ -17,6 +17,9 @@ TimeConstrained[MemoryConstrained[Module[
     FullSimplify[D[z ArcCosh[z/u]-Sqrt[z^2-u^2],z] == ArcCosh[z/u],
       Assumptions -> z > u > 0],
     FullSimplify[D[ArcTanh[v]-v,v] == v^2/(1-v^2)],
+    FullSimplify[D[v^67/(67(1-v^2))-(ArcTanh[v]-v-
+      Sum[v^(2k+1)/(2k+1),{k,1,32}]),v] == 2v^68/(67(1-v^2)^2)],
+    (v^67/(67(1-v^2)) /. v -> 1/4) < 2^-139,
     FullSimplify[1-Exp[-ArcTanh[v]] == 2v/(1+v+Sqrt[1-v^2]),
       Assumptions -> 0 < v < 1],
     And@@Table[FullSimplify[BesselJ[n,-t] == (-1)^n BesselJ[n,t]],{n,0,16}],
