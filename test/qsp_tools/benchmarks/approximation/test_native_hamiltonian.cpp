@@ -215,6 +215,9 @@ TEST_CASE("Remez Hamiltonian zero time gives the exact constant target",
 					8 * std::numeric_limits<double>::epsilon() * input.output_scale));
 	CHECK(result.optimizer_termination == "certified");
 	REQUIRE(result.fitting_uniform_upper_bound);
+	// The exported fitting bound promises the stored polynomial's scaled error.
+	CHECK(std::abs(result.coefficients[0] - input.output_scale) <=
+	      bench::parse_scalar(*result.fitting_uniform_upper_bound));
 }
 
 TEST_CASE("Hamiltonian Remez rejection preserves its optimizer termination",
