@@ -37,10 +37,41 @@ auto interpolation_fixed(Request const& input, Executor const& executor,
 			    failure.exhausted->requested, failure.exhausted->available};
 	};
 	if (!fixed) { fail(fixed.error()); return output; }
-	if (input.constructor_parameters.degree_mode != "fixed") {
+	if (input.constructor_parameters.degree_mode != "fixed" &&
+	    input.constructor_parameters.degree_mode != "tolerance") {
 		fail(app::Failure{.code = app::FailureCode::unsupported_request});
 		return output;
 	}
+	auto total_calls = std::size_t{};
+	auto target = [&](double point) { ++total_calls; return std::invoke(function, point); };
+	auto selected = std::optional<app::ChebyshevApproximation<double>>{};
+	auto sampled = std::optional<double>{};
+	auto const begin = std::chrono::steady_clock::now();
+	if (input.constructor_parameters.degree_mode == "tolerance") {
+		auto search_options = app::ToleranceOptions<double>{};
+		search_options.construction = fixed->options();
+		search_options.criterion = {
+		    .tolerance = input.constructor_parameters.approximation_tolerance,
+		    .evidence = app::AcceptanceEvidence::equispaced_samples,
+		    .samples_per_interval = input.constructor_parameters.sampling_nodes == 0
+		                               ? 129U : input.constructor_parameters.sampling_nodes};
+		search_options.limits = {.max_degree = input.constructor_parameters.max_degree,
+		    .max_work = input.max_work, .max_resident_bytes = input.max_workspace_bytes};
+		search_options.degree_step = input.constructor_parameters.degree_step;
+		search_options.degree_schedule = input.constructor_parameters.degree_schedule == "doubling"
+		    ? app::DegreeSchedule::doubling : app::DegreeSchedule::additive;
+		auto request = app::ToleranceRequest<double>::create(std::move(search_options));
+		if (!request) { fail(request.error()); return output; }
+		auto result = app::approximate_tolerance(executor, std::tuple{method}, target, *request);
+		output.charged_work = result.charged_work;
+		output.peak_workspace_bytes = result.planned_peak_bytes;
+		if (result.failure) fail(*result.failure);
+		if (result.result) {
+			selected = std::get<app::ChebyshevApproximation<double>>(std::move(*result.result));
+			if (result.accepted_error)
+				sampled = std::get<app::SampledMaximum<double>>(*result.accepted_error).value;
+		}
+	} else {
 	auto plan = method.resource_plan(*fixed, fixed->degree());
 	if (!plan) { fail(plan.error()); return output; }
 	auto stored = app::result_storage_bytes(*fixed, method.name);
@@ -63,14 +94,17 @@ auto interpolation_fixed(Request const& input, Executor const& executor,
 	}
 	output.charged_work = *work.value;
 	output.peak_workspace_bytes = *bytes.value;
-	auto const begin = std::chrono::steady_clock::now();
-	auto result = app::approximate(executor, method, function, *fixed);
+	auto result = app::approximate(executor, method, target, *fixed);
+	if (!result) fail(result.error());
+	else selected = std::move(*result);
+	}
 	output.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
 	    std::chrono::steady_clock::now() - begin).count();
-	output.target_evaluations = output.target_point_evaluations = session.statistics.target_calls;
-	if (!result) { fail(result.error()); return output; }
-	output.coefficients.assign(result->coefficients().begin(), result->coefficients().end());
-	output.output_owned_bytes = result->modeled_storage_bytes();
+	output.target_evaluations = output.target_point_evaluations = total_calls;
+	if (selected) {
+		output.coefficients.assign(selected->coefficients().begin(), selected->coefficients().end());
+		output.output_owned_bytes = selected->modeled_storage_bytes();
+	}
 	auto const& stats = session.statistics;
 	output.interpolation = InterpolationEvidence{
 	    .sample_count = static_cast<std::size_t>(session.samples.size()),
@@ -79,7 +113,9 @@ auto interpolation_fixed(Request const& input, Executor const& executor,
 	    .peak_sample_bytes = stats.peak_sample_bytes,
 	    .effective_degree = stats.effective_degree, .resolution_cutoff = stats.resolution_cutoff,
 	    .coefficient_tail_estimate = scalar_text(stats.coefficient_tail_estimate),
-	    .coefficient_resolution = stats.coefficient_resolution};
+	    .coefficient_resolution = stats.coefficient_resolution,
+	    .sampled_error_estimate = sampled ? std::optional{scalar_text(*sampled)} : std::nullopt,
+	    .validation_calls = total_calls - stats.target_calls};
 	return output;
 }
 
