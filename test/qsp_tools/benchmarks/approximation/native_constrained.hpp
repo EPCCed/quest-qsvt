@@ -43,7 +43,7 @@ inline auto constrained_construction(Request const& request) -> Construction {
 	    request.fitting_set.empty()) {
 		reject("invalid_request"); return finish();
 	}
-	if (controls.degree_mode != "fixed" || request.target != "inverse" ||
+	if (controls.degree_mode != "fixed" || (request.target != "inverse" && request.target != "sign") ||
 	    (request.parity != "even" && request.parity != "odd" && request.parity != "unrestricted") ||
 	    (request.degree == 0 && request.parity == "odd")) {
 		reject("unsupported_request"); return finish();
@@ -78,19 +78,30 @@ inline auto constrained_construction(Request const& request) -> Construction {
 	    fixed->domain_map().scale() != parameters.map_radius) {
 		reject("unsupported_mapping"); return finish();
 	}
-	if (std::ranges::any_of(request.fitting_set, [](auto const& piece) {
-		return piece[0] <= 0 && piece[1] >= 0;
+	auto const singularity = request.target == "inverse" ? 0.0 : parameters.center;
+	if (!std::isfinite(singularity) || std::ranges::any_of(request.fitting_set, [singularity](auto const& piece) {
+		return piece[0] <= singularity && piece[1] >= singularity;
 	})) { reject("invalid_fitting_set"); return finish(); }
 	try {
-		output = constrained::solve(request,
-		    request.method == "constrained_lp" ? constrained::Method::simplex : constrained::Method::exchange,
-		    [](double x) { return 1 / x; });
+		auto const method = request.method == "constrained_lp"
+		    ? constrained::Method::simplex : constrained::Method::exchange;
+		if (request.target == "inverse")
+			output = constrained::solve(request, method, [](double x) { return 1 / x; });
+		else
+			output = constrained::solve(request, method,
+			    [center = parameters.center](double x) { return x < center ? -1.0 : 1.0; });
 	} catch (std::bad_alloc const&) { reject("allocation_failure"); }
 	catch (std::length_error const&) { reject("allocation_failure"); }
 	return finish();
 }
 template <typename Executor>
 auto constrained_construction(Request const& request, Executor const& executor) -> Construction {
-	return hpx::dataflow(executor, [&] { return constrained_construction(request); }).get();
+	auto const start = std::chrono::steady_clock::now();
+	auto output = hpx::dataflow(executor, [&] { return constrained_construction(request); }).get();
+	// Include executor submission/wait in construction cost; rounding stays in
+	// the worker body and is never held across this asynchronous wait.
+	output.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+	    std::chrono::steady_clock::now() - start).count();
+	return output;
 }
 }  // namespace test::approximation_bench

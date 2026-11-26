@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <glaze/glaze.hpp>
+#include <cfenv>
 #include "native_dispatch.hpp"
 
 TEST_CASE("Constrained minimax constructors preserve the bounded inverse problem",
@@ -41,6 +42,72 @@ TEST_CASE("Constrained minimax constructors preserve the bounded inverse problem
 	CHECK(made.elapsed_ns.has_value());
 	CHECK_FALSE(made.fitting_uniform_upper_bound);
 	CHECK_FALSE(made.minimax_optimality_gap);
+}
+
+TEST_CASE("Constrained optimizer budgets fail before an unfinished candidate is published",
+          "[approximation][constrained][resources]") {
+	auto request = test::approximation_bench::Request{};
+	request.method = "constrained_lp";
+	request.target = "inverse";
+	request.degree = 1;
+	request.parity = "odd";
+	request.output_scale = 0.5;
+	request.strict_slack = 0.5;
+	request.fitting_set = {{-1, -0.5}, {0.5, 1}};
+	request.constructor_parameters.global_bound = 0.75;
+	request.constructor_parameters.retain_candidate_on_failure = true;
+	auto code = std::string{"resource_limit"};
+	auto unit = std::string{};
+	SECTION("coefficient count") { request.max_coefficients = 1; unit = "coefficients"; }
+	SECTION("modeled bytes") { request.max_workspace_bytes = 8; unit = "bytes"; }
+	SECTION("logical work") { request.max_work = 1; unit = "logical_work"; }
+	SECTION("optimizer cap is nonconvergence") {
+		request.constructor_parameters.max_optimizer_iterations = 1;
+		code = "nonconvergence";
+		unit = "optimizer_iterations";
+	}
+	auto made = test::approximation_bench::construct(request, test::approximation_bench::Sequenced{});
+	INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+	INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
+	REQUIRE(made.failure);
+	CHECK(made.failure->code == code);
+	REQUIRE(made.failure->exhausted);
+	CHECK(made.failure->exhausted->unit == unit);
+	CHECK(made.failure->exhausted->requested > made.failure->exhausted->available);
+	CHECK(made.coefficients.empty());
+	CHECK_FALSE(made.output_owned_bytes);
+	CHECK_FALSE(made.fitting_uniform_upper_bound);
+}
+
+TEST_CASE("Constrained construction scopes nearest arithmetic to the executor body",
+          "[approximation][constrained][rounding]") {
+	struct Restore {
+		int original{std::fegetround()};
+		~Restore() { static_cast<void>(std::fesetround(original)); }
+	} restore;
+	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+	auto request = test::approximation_bench::Request{};
+	request.method = "constrained_exchange";
+	request.target = "inverse";
+	request.degree = 1;
+	request.parity = "odd";
+	request.output_scale = 0.5;
+	request.strict_slack = 0.5;
+	request.fitting_set = {{-1, -0.5}, {0.5, 1}};
+	request.constructor_parameters.global_bound = 0.75;
+	auto const reference = test::approximation_bench::construct(request, test::approximation_bench::Sequenced{});
+	INFO("reference failure: " << (reference.failure ? reference.failure->code : "none"));
+	REQUIRE_FALSE(reference.failure);
+	for (int mode : {FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
+		REQUIRE(std::fesetround(mode) == 0);
+		auto made = test::approximation_bench::construct(request, test::approximation_bench::Sequenced{});
+		CHECK(std::fegetround() == mode);
+		REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+		INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+		INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
+		REQUIRE_FALSE(made.failure);
+		CHECK(made.coefficients == reference.coefficients);
+	}
 }
 
 TEST_CASE("Constrained separation retains only the requested completed candidate",

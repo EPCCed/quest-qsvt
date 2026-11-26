@@ -49,3 +49,8 @@ VerificationTest[
  {{0,0,0},9/8}, TestID -> "finite grid misses a contractivity violation"]
 VerificationTest[1-63/64 < 1/32, True,
  TestID -> "nonstrict interval feasibility is not requested margin"]
+VerificationTest[
+ With[{p = 5/4 ChebyshevT[1,y]-5/16 ChebyshevT[3,y]},
+  {Table[p,{y,{1/2,1}}], Maximize[{p,0<=y<=1},y][[1]]}],
+ {{15/16,15/16},35 Sqrt[7/3]/48},
+ TestID -> "completed coarse sign fit violates continuum contractivity"]
