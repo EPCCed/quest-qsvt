@@ -8,6 +8,7 @@ from approximation_provenance import (load_build_receipt, verify_build_associati
                                      validate_source_build_association)
 
 CONSTRUCTED_METHODS = frozenset({
+    "certified_remez",
     "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
     "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
     "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft"})
@@ -145,7 +146,11 @@ def plan_campaign(manifest, profile, executors, hpx_workers):
         pseudo = {"candidate_id": "certified-remez", "method": "certified_remez",
                   "components": [{"name": "real", "route": "controls" if case["parity"] == "unrestricted" else "phases",
                                   "raw_coefficients": [], "actual_degree": case.get("remez_degree", 1)}]}
-        candidates = case["candidates"] + [pseudo]
+        # An explicit comparator can specify multiple application components.
+        # Historical manifests without one retain the exact implicit request.
+        candidates = case["candidates"] + ([] if any(
+            candidate["method"] == "certified_remez" for candidate in case["candidates"])
+            else [pseudo])
         for index, candidate in enumerate(candidates):
             selected = (profile in case.get("profiles", ["smoke", "baseline"]) and
                         (index < settings["candidate_limit"] or candidate["method"] == "certified_remez"))
