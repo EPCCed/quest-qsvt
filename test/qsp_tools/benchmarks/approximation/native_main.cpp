@@ -46,7 +46,8 @@ auto validate(bench::Request const& input) -> void {
 	     input.method != "lin_tong_isolated" &&
 	     input.method != "jacobi_anger_fixed" && input.method != "jacobi_anger_factorial" &&
 	     input.method != "jacobi_anger_kapteyn" &&
-	     input.method != "interpolation_extrema_fft" && input.method != "interpolation_roots_fft") ||
+	     input.method != "interpolation_extrema_fft" && input.method != "interpolation_roots_fft" &&
+	     input.method != "constrained_lp" && input.method != "constrained_exchange") ||
 	    (input.mode != "timing" && input.mode != "rss_case" &&
 	     input.mode != "rss_control" && input.mode != "profile") ||
 	    input.samples == 0 || input.samples > 1000 || input.warmups > 1000 ||
@@ -62,12 +63,16 @@ auto validate(bench::Request const& input) -> void {
 	for (double number : {target.effective_time, target.map_center, target.map_radius,
 	                      target.center, target.half_width, target.transition_width,
 	                      target.gap, constructor.smoothing, constructor.approximation_tolerance,
-	                      constructor.coefficient_tolerance})
+	                      constructor.coefficient_tolerance, constructor.optimizer_tolerance})
 		if (!std::isfinite(number))
 			throw std::invalid_argument{"nonfinite constructor parameter"};
 	if (target.map_radius <= 0 || target.half_width < 0 || target.transition_width < 0 ||
 	    target.gap < 0 || constructor.smoothing < 0 || constructor.approximation_tolerance <= 0 ||
 	    constructor.coefficient_tolerance < 0 || constructor.max_degree < 0 || constructor.degree_step <= 0 ||
+	    constructor.optimizer_tolerance <= 0 || constructor.separation_nodes < 2 ||
+	    constructor.max_optimizer_iterations == 0 ||
+	    (constructor.global_bound && (!std::isfinite(*constructor.global_bound) ||
+	                                  *constructor.global_bound <= 0 || *constructor.global_bound >= 1)) ||
 	    (constructor.degree_mode != "fixed" && constructor.degree_mode != "tolerance") ||
 	    (constructor.resolution_policy != "sampled" && constructor.resolution_policy != "coefficient_envelope") ||
 	    (constructor.degree_schedule != "additive" && constructor.degree_schedule != "doubling"))
