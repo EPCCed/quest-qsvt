@@ -5,7 +5,8 @@ auto construct(Request const& request, Sequenced const& executor)
 		-> Construction {
 	if (request.method == "lin_tong_isolated" ||
 	    request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||
-	    request.method == "erf_window")
+	    request.method == "erf_window" ||
+	    request.method == "rule_gaussian_window")
 		return construct_filter(request, executor);
 	return construction(request, executor);
 }

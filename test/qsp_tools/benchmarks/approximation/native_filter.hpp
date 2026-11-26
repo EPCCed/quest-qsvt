@@ -17,10 +17,12 @@ auto filter_construction(Request const& input, Executor const& executor)
 		return reject("rounding_mode_failure");
 	auto const& p = input.target_parameters;
 	auto const isolated = input.method == "lin_tong_isolated";
-	auto const window = input.method == "erf_window";
-	auto const erf = window || input.method == "erf_sign";
+	auto const window =
+			input.method == "erf_window" || input.method == "rule_gaussian_window";
+	auto const erf = input.method == "erf_window" || input.method == "erf_sign";
 	auto const even = isolated || window;
-	if (!isolated && !erf && input.method != "rule_gaussian_sign")
+	if (!isolated && !erf && input.method != "rule_gaussian_sign" &&
+	    input.method != "rule_gaussian_window")
 		return reject("unsupported_method");
 	if (input.target != (isolated ? "isolated_filter"
 	                     : window ? "window"
@@ -118,6 +120,12 @@ auto filter_construction(Request const& input, Executor const& executor)
 		if (isolated)
 			return qsp_tools::approximation::approximate(
 					executor, filters::LinTongIsolated{mapped_gap}, target, *fixed);
+		if (window && !erf)
+			return qsp_tools::approximation::approximate(
+					executor,
+					filters::RuleGaussianWindow{input.constructor_parameters.smoothing,
+					                            mapped_half_width},
+					target, *fixed);
 		if (window)
 			return qsp_tools::approximation::approximate(
 					executor,

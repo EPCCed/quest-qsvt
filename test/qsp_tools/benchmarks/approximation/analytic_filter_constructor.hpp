@@ -124,9 +124,11 @@ struct ErfFilter final {
 	}
 };
 
-struct RuleGaussianSign final {
-	static constexpr std::string_view name = "rule_gaussian_sign";
-	double smoothing{};
+template <bool Window>
+struct RuleGaussian final {
+	static constexpr std::string_view name =
+			Window ? "rule_gaussian_window" : "rule_gaussian_sign";
+	double smoothing{}, half_width{};
 
 	template <typename Executor, typename Function>
 	auto operator()(Executor const& executor,
@@ -145,11 +147,16 @@ struct RuleGaussianSign final {
 											 .remez_cause = rounding.error()});
 								 auto coefficients =
 										 Eigen::VectorXd::Zero(request.degree() + 1).eval();
-								 // Rule Eq. (22), a=0. Alternating signs and parity are
-								 // structural.
-								 for (int j = 1; j <= request.degree(); j += 2) {
+								 if constexpr (Window)
+									 coefficients[0] = request.output_scale() * 2 *
+									                   std::asin(half_width) / std::numbers::pi;
+								 // Rule Eq. (22) at a=0, or the central-pass complement of
+								 // Eq. (23). Parity zeros are structural; c0 has full weight.
+								 for (int j = Window ? 2 : 1; j <= request.degree(); j += 2) {
 									 auto const frequency = static_cast<double>(j) / smoothing;
-									 auto const sign = j % 4 == 1 ? 1.0 : -1.0;
+									 auto const sign = Window
+									                       ? -std::sin(j * std::acos(half_width))
+									                       : (j % 4 == 1 ? 1.0 : -1.0);
 									 coefficients[j] =
 											 request.output_scale() * 4 / std::numbers::pi * sign *
 											 std::exp(-0.25 * frequency * frequency) / j;
@@ -166,6 +173,8 @@ struct RuleGaussianSign final {
 		    .get();
 	}
 };
+using RuleGaussianSign = RuleGaussian<false>;
+using RuleGaussianWindow = RuleGaussian<true>;
 
 // Build-tree comparison prototype. The hard peak belongs to the exact raw
 // polynomial, not its stored coefficients or the strictly scaled result.
