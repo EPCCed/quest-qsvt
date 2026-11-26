@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <cmath>
 #include <glaze/glaze.hpp>
 #include "native_dispatch.hpp"
 
@@ -225,4 +226,96 @@ TEST_CASE("Shifted filters retain physical mapping and mixed parity",
 			request, test::approximation_bench::Sequenced{});
 	REQUIRE_FALSE(mapped.failure);
 	CHECK(mapped.coefficients == made.coefficients);
+}
+
+TEST_CASE("Analytic filters cover endpoint bands and narrow isolated gaps",
+          "[approximation][analytic_filter][boundary]") {
+	auto request = test::approximation_bench::Request{};
+	request.parity = "even";
+	request.degree = 4;
+	request.strict_slack = 0.0625;
+	request.output_scale = 0.9375;
+	auto raw = std::vector<double>{};
+	SECTION("endpoint-adjacent window retains both short stopbands") {
+		request.method = "rule_gaussian_window";
+		request.target = "window";
+		request.constructor_parameters.smoothing = 2;
+		request.target_parameters.half_width = 0.96875;
+		request.target_parameters.transition_width = 0.03125;
+		request.fitting_set = {
+				{-1, -0.984375}, {-0.953125, 0.953125}, {0.984375, 1}};
+		raw = {0.840427649300927081710244541641143, 0,
+		       -0.238269531058303107096938364132942, 0,
+		       -0.098701562689733829345434951567071};
+	}
+	SECTION("narrow isolated gap retains the finite hard-peak polynomial") {
+		request.method = "lin_tong_isolated";
+		request.target = "isolated_filter";
+		request.target_parameters.gap = 0.015625;
+		request.fitting_set = {{-1, -0.015625}, {0, 0}, {0.015625, 1}};
+		raw = {8193.0 / 16801793.0, 0, -16384.0 / 16801793.0, 0,
+		       16777216.0 / 16801793.0};
+	}
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE_FALSE(made.failure);
+	REQUIRE(made.coefficients.size() == raw.size());
+	// Independent Mathematica exact rational / 80-digit source references.
+	for (std::size_t j = 0; j < raw.size(); ++j) {
+		CHECK(std::isfinite(made.coefficients[j]));
+		CHECK_THAT(made.coefficients[j],
+		           Catch::Matchers::WithinAbs(0.9375 * raw[j], 4e-15));
+	}
+}
+
+TEST_CASE("Analytic construction rejects incompatible promises before work",
+          "[approximation][analytic_filter][rejection]") {
+	auto request = test::approximation_bench::Request{};
+	request.method = "rule_gaussian_sign";
+	request.target = "sign";
+	request.degree = 7;
+	request.parity = "odd";
+	request.strict_slack = 0.0625;
+	request.output_scale = 0.9375;
+	request.target_parameters.transition_width = 0.5;
+	request.constructor_parameters.smoothing = 2;
+	request.fitting_set = {{-1, -0.25}, {0.25, 1}};
+	auto code = std::string{};
+	SECTION("strict slack must remain explicit") {
+		request.strict_slack = 0;
+		request.output_scale = 1;
+		code = "invalid_request";
+	}
+	SECTION("a fitting set may not enter the excluded transition") {
+		request.fitting_set[0][1] = -0.125;
+		code = "invalid_fitting_set";
+	}
+	SECTION("a shifted sign cannot claim parity around the original center") {
+		request.target_parameters.center = 0.125;
+		code = "unsupported_request";
+	}
+	SECTION("coefficient count is preflighted") {
+		request.max_coefficients = 2;
+		code = "resource_limit";
+	}
+	SECTION("modeled workspace is preflighted") {
+		request.max_workspace_bytes = 1;
+		code = "resource_limit";
+	}
+	SECTION("coefficient work is preflighted") {
+		request.max_work = 1;
+		code = "resource_limit";
+	}
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE(made.failure);
+	CHECK(made.failure->code == code);
+	CHECK(made.coefficients.empty());
+	CHECK_FALSE(made.elapsed_ns);
+	CHECK(made.target_evaluations == 0);
+	if (code == "resource_limit") {
+		REQUIRE(made.failure->exhausted);
+		CHECK(made.failure->exhausted->requested >
+		      made.failure->exhausted->available);
+	}
 }
