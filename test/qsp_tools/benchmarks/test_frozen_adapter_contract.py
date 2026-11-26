@@ -962,6 +962,58 @@ class FrozenAdapterContractTests(unittest.TestCase):
                     attested_library_roots=(searched,),
                 )
 
+    def test_selected_executable_attests_linked_archive_flags_and_headers(self) -> None:
+        """CMake records archive inputs after | and again in LINK_LIBRARIES."""
+        for mutation in ("safe", "hidden-flag", "hidden-header"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                toolchain = _fake_toolchain(root)
+                cxx = Path(toolchain["cxx_executable"])
+                build = _fake_build_tree(root, "archive-closure", cxx=cxx, link_libraries=["libarchive-closure.a"])
+                archive_source = build / "archive.cpp"
+                archive_source.write_text("int archive() { return 1; }\n")
+                archive_object = "CMakeFiles/archive-closure.dir/archive.cpp.o"
+                (build / archive_object).write_bytes(b"fixture archive object\n")
+                graph = build / "build.ninja"
+                contents = graph.read_text().replace(
+                    "build libarchive-closure.a: CXX_STATIC_LIBRARY_LINKER CMakeFiles/archive-closure.dir/fixture.cpp.o",
+                    "build libarchive-closure.a: CXX_STATIC_LIBRARY_LINKER " + archive_object,
+                ).replace(
+                    "build archive-closure: CXX_EXECUTABLE_LINKER CMakeFiles/archive-closure.dir/fixture.cpp.o\n",
+                    "build archive-closure: CXX_EXECUTABLE_LINKER CMakeFiles/archive-closure.dir/fixture.cpp.o | libarchive-closure.a\n",
+                )
+                archive_flags = "-O3 -DNDEBUG" + (" -ffast-math" if mutation == "hidden-flag" else "")
+                graph.write_text(contents + f"build {archive_object}: CXX_COMPILER archive.cpp\n  DEFINES = -DFIXTURE=1\n  FLAGS = {archive_flags}\n  INCLUDES = -I{build}\n")
+                hidden = root / "unattested.hpp"
+                hidden.write_text("unattested header\n")
+                (build / "archive-deps.txt").write_text(
+                    "object: #deps 2\n    " + str(archive_source) + "\n"
+                    + ("    " + str(hidden) + "\n" if mutation == "hidden-header" else "")
+                )
+                ninja = Path(toolchain["ninja_executable"])
+                ninja.write_text(
+                    '#!/bin/sh\nif [ "$1" = -C ]; then\n'
+                    f'  if [ "$5" = "{archive_object}" ]; then cat "$2/archive-deps.txt"; else cat "$2/fixture-deps.txt"; fi\n'
+                    'else printf "1.13.1\\n"; fi\n'
+                )
+                def inspect():
+                    evidence = frozen._build_tree_evidence(
+                        build, [], release_flags=_RELEASE_FLAGS,
+                        interprocedural_optimization=False, openmp=False,
+                        expected_cxx=cxx, expected_cmake=Path(toolchain["cmake_executable"]), expected_ninja=ninja,
+                        attested_include_roots=(build,), attested_library_roots=(build,),
+                        expected_executable_output="archive-closure",
+                    )
+                    usage = frozen.attest_build_dependency_usage(evidence, toolchain, (build,))
+                    return evidence, usage
+                if mutation == "safe":
+                    evidence, usage = inspect()
+                    self.assertIn(str(archive_source), {item["resolved_path"] for item in evidence["rules"]["compile_inputs"]})
+                    self.assertIn(str(archive_source), {item["path"] for item in usage})
+                else:
+                    with self.assertRaises(frozen.FrozenAdapterError):
+                        inspect()
+
     def test_runtime_link_evidence_closes_gnu_linker_scripts(self) -> None:
         """Catches hashing a linker script without its terminal runtime bytes."""
 
