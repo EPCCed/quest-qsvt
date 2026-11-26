@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <boost/math/policies/policy.hpp>
+#include <boost/math/special_functions/bessel.hpp>
 #include <cmath>
 #include <numbers>
 #include <qsp_approximation.hpp>
@@ -9,6 +11,118 @@
 
 namespace test::approximation_bench::filters {
 namespace app = qsp_tools::approximation;
+
+// This prototype bounds beta=k^2/2 by 512: both factors are finite binary64
+// numbers, and the exponentially scaled Bessel value is formed immediately.
+using BesselPolicy = boost::math::policies::policy<
+		boost::math::policies::promote_float<false>,
+		boost::math::policies::promote_double<false>,
+		boost::math::policies::max_series_iterations<100000>,
+		boost::math::policies::evaluation_error<
+				boost::math::policies::throw_on_error>,
+		boost::math::policies::overflow_error<
+				boost::math::policies::throw_on_error>,
+		boost::math::policies::domain_error<boost::math::policies::throw_on_error>,
+		boost::math::policies::underflow_error<
+				boost::math::policies::throw_on_error>,
+		boost::math::policies::denorm_error<boost::math::policies::throw_on_error>>;
+
+inline auto affine(std::vector<double> const& input,
+                   double slope,
+                   double offset) -> std::vector<double> {
+	auto previous = std::vector<double>(input.size(), 0);
+	auto current = previous, next = previous, output = previous;
+	previous[0] = 1;
+	output[0] = input[0];
+	if (input.size() == 1)
+		return output;
+	current[0] = offset;
+	current[1] = slope;
+	for (std::size_t j = 1; j < input.size(); ++j) {
+		for (std::size_t k = 0; k <= j; ++k)
+			output[k] += input[j] * current[k];
+		if (j + 1 == input.size())
+			break;
+		std::ranges::fill(next, 0);
+		for (std::size_t k = 0; k <= j; ++k) {
+			next[k] += 2 * offset * current[k] - previous[k];
+			// 2 y T_k(y) = T_(k+1)(y) + T_|k-1|(y), including k=0.
+			next[k + 1] += slope * current[k];
+			next[k == 0 ? 1 : k - 1] += slope * current[k];
+		}
+		previous.swap(current);
+		current.swap(next);
+	}
+	return output;
+}
+
+inline auto erf_coefficients(int degree, double smoothing)
+		-> std::vector<double> {
+	auto result = std::vector<double>(static_cast<std::size_t>(degree) + 1, 0);
+	auto const beta = 0.5 * smoothing * smoothing;
+	auto const damping = std::exp(-beta);
+	auto const prefactor = 2 * smoothing / std::sqrt(std::numbers::pi);
+	auto scaled_bessel = [&](int order) {
+		return damping * boost::math::cyl_bessel_i(order, beta, BesselPolicy{});
+	};
+	result[1] = prefactor * scaled_bessel(0);
+	for (int j = 1; j <= (degree - 1) / 2; ++j) {
+		auto const weight =
+				prefactor * (j % 2 == 0 ? 1.0 : -1.0) * scaled_bessel(j);
+		result[static_cast<std::size_t>(2 * j + 1)] += weight / (2 * j + 1);
+		result[static_cast<std::size_t>(2 * j - 1)] -= weight / (2 * j - 1);
+	}
+	return result;
+}
+
+template <bool Window>
+struct ErfFilter final {
+	static constexpr std::string_view name = Window ? "erf_window" : "erf_sign";
+	double smoothing{}, half_width{};
+
+	template <typename Executor, typename Function>
+	auto operator()(Executor const& executor,
+	                Function const&,
+	                app::FixedDegreeRequest<double> const& request) const
+			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
+		return hpx::dataflow(
+							 executor,
+							 [&]() -> std::expected<app::NumericalConstruction<double>,
+							                        app::Failure> {
+								 auto rounding =
+										 qsp_tools::remez::detail::NearestRoundingGuard::create();
+								 if (!rounding)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = rounding.error()});
+								 auto raw = erf_coefficients(
+										 request.degree() + (Window ? 1 : 0),
+										 smoothing * (Window ? 1 + half_width : 1));
+								 if constexpr (Window) {
+									 raw = affine(raw, 1 / (1 + half_width),
+									              half_width / (1 + half_width));
+									 // E is odd. [E((y+a)/(1+a))-E((y-a)/(1+a))]/2 is
+									 // exactly the even part of the first term, not an optimizer
+									 // projection.
+									 raw.resize(static_cast<std::size_t>(request.degree()) + 1);
+									 for (std::size_t j = 1; j < raw.size(); j += 2)
+										 raw[j] = 0;
+								 }
+								 auto coefficients =
+										 Eigen::VectorXd(static_cast<Eigen::Index>(raw.size()));
+								 std::ranges::transform(raw, coefficients.data(),
+								                        [scale = request.output_scale()](
+																						double x) { return scale * x; });
+								 if (auto restored = rounding->restore(); !restored)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = restored.error()});
+								 return app::NumericalConstruction<double>{
+										 .coefficients = std::move(coefficients)};
+							 })
+		    .get();
+	}
+};
 
 struct RuleGaussianSign final {
 	static constexpr std::string_view name = "rule_gaussian_sign";

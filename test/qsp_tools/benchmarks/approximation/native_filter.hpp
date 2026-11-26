@@ -14,10 +14,17 @@ auto filter_construction(Request const& input, Executor const& executor)
 	};
 	auto const& p = input.target_parameters;
 	auto const isolated = input.method == "lin_tong_isolated";
-	if (input.target != (isolated ? "isolated_filter" : "sign") ||
-	    input.degree < (isolated ? 2 : 1) ||
-	    input.degree % 2 != (isolated ? 0 : 1) || !std::isfinite(p.map_radius) ||
-	    !(p.map_radius > 0) || input.strict_slack <= 0 ||
+	auto const window = input.method == "erf_window";
+	auto const erf = window || input.method == "erf_sign";
+	auto const even = isolated || window;
+	if (!isolated && !erf && input.method != "rule_gaussian_sign")
+		return reject("unsupported_method");
+	if (input.target != (isolated ? "isolated_filter"
+	                     : window ? "window"
+	                              : "sign") ||
+	    input.degree < (even ? 2 : 1) || input.degree % 2 != (even ? 0 : 1) ||
+	    !std::isfinite(p.map_radius) || !(p.map_radius > 0) ||
+	    input.strict_slack <= 0 ||
 	    input.output_scale != (1 - input.strict_slack) / input.normalization)
 		return reject("invalid_request");
 	if ((isolated &&
@@ -29,7 +36,15 @@ auto filter_construction(Request const& input, Executor const& executor)
 	      !(input.constructor_parameters.smoothing > 0) ||
 	      input.constructor_parameters.smoothing > 64)))
 		return reject("invalid_request");
-	if (p.center != p.map_center || input.parity != (isolated ? "even" : "odd") ||
+	if (window &&
+	    (!std::isfinite(p.half_width) || p.half_width <= p.transition_width / 2 ||
+	     p.half_width >= p.map_radius - p.transition_width / 2))
+		return reject("invalid_request");
+	if (erf && input.constructor_parameters.smoothing *
+	                   (window ? 1 + p.half_width / p.map_radius : 1) >
+	               32)
+		return reject("unsupported_request");
+	if (p.center != p.map_center || input.parity != (even ? "even" : "odd") ||
 	    input.constructor_parameters.degree_mode != "fixed")
 		return reject("unsupported_request");
 	if (input.degree > 512)
@@ -61,8 +76,8 @@ auto filter_construction(Request const& input, Executor const& executor)
 	options.strict_slack = input.strict_slack;
 	options.required_contractivity_margin = input.required_contractivity_margin;
 	options.max_result_bytes = input.max_workspace_bytes;
-	options.parity = isolated ? qsp_tools::approximation::ParityRequirement::even
-	                          : qsp_tools::approximation::ParityRequirement::odd;
+	options.parity = even ? qsp_tools::approximation::ParityRequirement::even
+	                      : qsp_tools::approximation::ParityRequirement::odd;
 	auto fixed = qsp_tools::approximation::FixedDegreeRequest<double>::create(
 			std::move(options));
 	if (!fixed)
@@ -74,19 +89,42 @@ auto filter_construction(Request const& input, Executor const& executor)
 	                input.fitting_set[0][1] > p.center - p.gap ||
 	                input.fitting_set[1] != std::array{p.center, p.center} ||
 	                input.fitting_set[2][0] < p.center + p.gap)
+	    : window ? (input.fitting_set.size() != 3 ||
+	                input.fitting_set[0][1] >
+	                    p.center - p.half_width - p.transition_width / 2 ||
+	                input.fitting_set[1][0] <
+	                    p.center - p.half_width + p.transition_width / 2 ||
+	                input.fitting_set[1][1] >
+	                    p.center + p.half_width - p.transition_width / 2 ||
+	                input.fitting_set[2][0] <
+	                    p.center + p.half_width + p.transition_width / 2)
 	             : (input.fitting_set.size() != 2 ||
 	                input.fitting_set[0][1] > p.center - p.transition_width / 2 ||
 	                input.fitting_set[1][0] < p.center + p.transition_width / 2))
 		return reject("invalid_fitting_set");
 	auto const begin = std::chrono::steady_clock::now();
-	auto target = [center = p.center, isolated](double x) {
-		return isolated ? (x == center ? 1.0 : 0.0) : (x < center ? -1.0 : 1.0);
+	auto target = [center = p.center, half_width = p.half_width, isolated,
+	               window](double x) {
+		return isolated ? (x == center ? 1.0 : 0.0)
+		       : window ? (std::abs(x - center) < half_width ? 1.0 : 0.0)
+		                : (x < center ? -1.0 : 1.0);
 	};
 	auto result = [&] {
 		if (isolated)
 			return qsp_tools::approximation::approximate(
 					executor, filters::LinTongIsolated{p.gap / p.map_radius}, target,
 					*fixed);
+		if (window)
+			return qsp_tools::approximation::approximate(
+					executor,
+					filters::ErfFilter<true>{input.constructor_parameters.smoothing,
+					                         p.half_width / p.map_radius},
+					target, *fixed);
+		if (erf)
+			return qsp_tools::approximation::approximate(
+					executor,
+					filters::ErfFilter<false>{input.constructor_parameters.smoothing, 0},
+					target, *fixed);
 		return qsp_tools::approximation::approximate(
 				executor,
 				filters::RuleGaussianSign{input.constructor_parameters.smoothing},
