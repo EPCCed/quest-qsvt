@@ -49,3 +49,22 @@ VerificationTest[
                                       "barycentric-output-oracles.wl"}]]},
       {Length[result["cases"]], result["all_passed"], result["uniform_certificate"]}]],
   {8, True, False}, TestID -> "eight-independent-high-precision-output-oracles"]
+
+VerificationTest[
+ Module[{audit, row, packet, oracle, good, bad},
+  audit = Get[FileNameJoin[{DirectoryName[$TestFileName], "barycentric-actual-output-audit.wl"}]];
+  row = <|"identity" -> "synthetic-only", "method" -> "barycentric_remez",
+    "request_sha256" -> "test-only", "artifact_sha256" -> "test-only",
+    "output_scale_native" -> "0x1p-1",
+    "stored_coefficients" -> {"0x1.8p-2", "-0x1p-3", "0x0p+0"},
+    "request_exact_binary64" -> <|"target" -> "synthetic", "degree" -> 2,
+      "output_scale" -> <|"exact_numerator" -> "1", "exact_denominator" -> "2"|>|>|>;
+  packet = <|"source_commit" -> "test-only", "campaign_sha256" -> "test-only", "records" -> {row}|>;
+  oracle = <|"cases" -> {<|"target" -> "synthetic", "requested_degree" -> 2,
+    "raw_chebyshev_coefficients" -> {"0.75", "-0.25", "0"},
+    "off_reference_points" -> {"-1/2", "1/2"}, "raw_off_reference_values" -> {"0.875", "0.625"}|>}|>;
+  good = audit[packet, oracle];
+  packet["records"] = {Join[row, <|"stored_coefficients" -> {"0x1.8p-2", "-0x1p-2", "0x0p+0"}|>]};
+  bad = audit[packet, oracle];
+  {good["all_observed_passed"], bad["all_observed_passed"]}],
+ {True, False}, TestID -> "actual-output-auditor-accepts-known-polynomial-and-rejects-change"]

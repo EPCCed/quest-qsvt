@@ -38,7 +38,7 @@ the degree-one cosine minimax
 polynomial, a 70-digit sine equioscillation reference, weight underflow
 despite distinct representable nodes, Chebyshev differentiation, and eight
 independent 90-digit reference polynomials. On 2026-11-26,
-Mathematica 15.0.1 passed all six tests in a fresh kernel with 120-second and
+Mathematica 15.0.1 passed all seven tests in a fresh kernel with 120-second and
 1 GiB per-file limits. These finite checks establish neither floating-point
 convergence nor uniform error bounds for native results.
 
@@ -60,3 +60,10 @@ Chebyshev coefficients and off-reference values for auditing actual exported
 native coefficients. These 90-digit numerical references do not provide a
 uniform certificate or an isolated conversion-error bound. Native optimizer
 and conversion error can both contribute to a discrepancy from the reference.
+
+`barycentric-actual-output-audit.wl` accepts the campaign auditor's exact native
+inputs and those numerical references. It decodes the exported hexadecimal
+coefficients as exact rationals and compares coefficient sums and independent
+Chebyshev evaluations. The seventh test accepts a known polynomial and rejects
+a perturbed coefficient. Auditing actual campaign outputs remains a separate
+required execution; the synthetic test makes no native-result claim.
