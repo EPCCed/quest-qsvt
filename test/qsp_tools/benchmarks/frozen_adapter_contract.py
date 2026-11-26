@@ -1069,6 +1069,15 @@ def _selected_ninja_edges(
         selected.add(index)
         for input_path in edges[index].inputs:
             visit(input_path)
+        # CMake puts linked archives in Ninja's implicit dependency list,
+        # rather than $in. Follow their concrete link operands as producers;
+        # unrelated order-only targets remain outside this selected closure.
+        for operand in _link_value_tokens(
+            edges[index].variables.get("LINK_LIBRARIES", ""),
+            "selected archive dependencies", paths_only=False,
+        ):
+            if operand in producers:
+                visit(operand)
 
     visit(expected_output)
     if not selected:
