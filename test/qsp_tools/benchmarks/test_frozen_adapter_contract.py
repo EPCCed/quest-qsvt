@@ -502,6 +502,79 @@ class FrozenAdapterContractTests(unittest.TestCase):
                         )
                     cache.write_text(original)
 
+    def test_archive_tool_symlinks_preserve_exact_rule_matching(self) -> None:
+        """Catches host-dependent archive fixtures and weakened rule matching."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            archive = root / "tools/archive-terminal"
+            ranlib = root / "tools/ranlib-terminal"
+            archive_alias = root / "tools/archive-alias"
+            ranlib_alias = root / "tools/ranlib-alias"
+            wrong_tool = root / "tools/wrong-tool"
+            for tool in (archive, ranlib, wrong_tool):
+                tool.write_text("#!/bin/sh\nexit 0\n")
+                tool.chmod(0o755)
+            archive_alias.symlink_to(archive.name)
+            ranlib_alias.symlink_to(ranlib.name)
+
+            for ipo in (False, True):
+                with self.subTest(ipo=ipo):
+                    build = _fake_build_tree(
+                        root,
+                        "ipo" if ipo else "plain",
+                        cxx=cxx,
+                        ipo=ipo,
+                        ar=archive_alias,
+                        ranlib=ranlib_alias,
+                    )
+
+                    def inspect() -> dict[str, object]:
+                        return frozen._build_tree_evidence(
+                            build,
+                            ["cmake", "-S", "/source"],
+                            release_flags=_RELEASE_FLAGS,
+                            interprocedural_optimization=ipo,
+                            openmp=False,
+                            expected_cxx=cxx,
+                            expected_cmake=Path(toolchain["cmake_executable"]),
+                            expected_ninja=Path(toolchain["ninja_executable"]),
+                            attested_include_roots=(build,),
+                            attested_library_roots=(build,),
+                        )
+
+                    evidence = inspect()
+                    self.assertEqual(
+                        {
+                            item["role"]: (item["path"], item["resolved_path"])
+                            for item in evidence["archive_tools"]
+                        },
+                        {
+                            "ar": (str(archive), str(archive)),
+                            "ranlib": (str(ranlib), str(ranlib)),
+                            "cxx_compiler_ar": (str(archive), str(archive)),
+                            "cxx_compiler_ranlib": (str(ranlib), str(ranlib)),
+                        },
+                    )
+                    rules = build / "CMakeFiles/rules.ninja"
+                    original = rules.read_text()
+                    for mutation, before, after in (
+                        ("wrong-ar", f"{archive} qc", f"{wrong_tool} qc"),
+                        ("wrong-ranlib", f"{ranlib} $TARGET_FILE", f"{wrong_tool} $TARGET_FILE"),
+                        ("ar-alias", f"{archive} qc", f"{archive_alias} qc"),
+                        ("ranlib-alias", f"{ranlib} $TARGET_FILE", f"{ranlib_alias} $TARGET_FILE"),
+                        ("injected-command", f"{ranlib} $TARGET_FILE", f"{ranlib} $TARGET_FILE && {wrong_tool}"),
+                    ):
+                        with self.subTest(mutation=mutation):
+                            rules.write_text(original.replace(before, after))
+                            with self.assertRaisesRegex(
+                                frozen.FrozenAdapterError, "static-link command"
+                            ):
+                                inspect()
+                    rules.write_text(original)
+
     def test_build_tree_binds_the_expected_executable_to_a_validated_rule(self) -> None:
         """Catches a frozen adapter binary produced by an unvalidated rule."""
 
