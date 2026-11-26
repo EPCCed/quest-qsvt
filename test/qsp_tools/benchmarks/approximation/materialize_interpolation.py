@@ -35,6 +35,9 @@ def make_case(case_id, family, target, parity, *, domain=("-1", "1"),
              "remez_capability": {"status": "unsupported_request",
                  "reason_codes": ["general_point_callable_or_parity_not_supported_by_baseline_adapter"]},
              "candidates": []}
+    if target == "inverse":
+        value["remez_capability"] = {"status": "unsupported_target_adapter",
+                                    "reason_codes": ["inverse_target_adapter_unavailable"]}
     if family == "hamiltonian":
         value["target_parameters"]["effective_time"] = time
         value["parameters"] = {"effective_time": time, "encoding_alpha": "1",

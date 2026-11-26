@@ -116,9 +116,9 @@
       "parameters": {},
       "remez_degree": 8,
       "remez_capability": {
-        "status": "unsupported_request",
+        "status": "unsupported_target_adapter",
         "reason_codes": [
-          "general_point_callable_or_parity_not_supported_by_baseline_adapter"
+          "inverse_target_adapter_unavailable"
         ]
       },
       "candidates": [
@@ -1310,5 +1310,5 @@
       ]
     }
   ],
-  "sha256": "5da20bba4990e6beb25c0cb113d6e4bd932ca06f6f2c890882edceafef8fce2b"
+  "sha256": "fe2e052326d4b4d05bf418d02a6a1138ccecef91bf32cce83518f2df2263c9a8"
 }
