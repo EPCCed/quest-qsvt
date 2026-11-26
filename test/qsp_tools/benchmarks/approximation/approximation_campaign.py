@@ -325,6 +325,7 @@ def run_campaign(args):
                         try: costs = profile_stage_costs(profiled["profile_events"])
                         except ValueError as failure: error = str(failure); status = "incomplete_events"
                     row["stage_profile"] = {"status": status, "artifact_matches_timing": match,
+                        "construction_interpolation": profiled.get("construction_interpolation") if match else None,
                         "numerical_status": profiled["status"], "process_receipt": profile_receipt,
                         "instrumented_whole_call_ns": profiled.get("duration_samples_ns"),
                         "instrumented_admitted_solve_ns": profiled.get("synthesis_duration_samples_ns"),
