@@ -6,21 +6,23 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <new>
 #include <numbers>
 #include <numeric>
-#include <new>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <stdexcept>
 #include <vector>
+
 #include "native_contract.hpp"
 
 namespace test::approximation_bench::constrained {
 // Build-tree prototypes. All feasibility and stopping tests below are numerical.
 // Neither a finite LP objective nor a separation grid is a continuum certificate.
 enum class Method { simplex, exchange };
-using Matrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+using Matrix =
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 using Vector = Eigen::VectorXd;
 struct Sample final {
 	double y{}, target{};
@@ -33,11 +35,13 @@ struct Model final {
 };
 inline auto add(std::size_t a, std::size_t b) -> std::size_t {
 	return a > std::numeric_limits<std::size_t>::max() - b
-	           ? std::numeric_limits<std::size_t>::max() : a + b;
+	           ? std::numeric_limits<std::size_t>::max()
+	           : a + b;
 }
 inline auto multiply(std::size_t a, std::size_t b) -> std::size_t {
 	return b != 0 && a > std::numeric_limits<std::size_t>::max() / b
-	           ? std::numeric_limits<std::size_t>::max() : a * b;
+	           ? std::numeric_limits<std::size_t>::max()
+	           : a * b;
 }
 struct Budget final {
 	Request const& request;
@@ -78,7 +82,8 @@ struct Budget final {
 inline auto basis(double y, int degree) -> std::array<double, 129> {
 	auto result = std::array<double, 129>{};
 	result[0] = 1;
-	if (degree > 0) result[1] = y;
+	if (degree > 0)
+		result[1] = y;
 	for (int j = 2; j <= degree; ++j)
 		result[static_cast<std::size_t>(j)] =
 				2 * y * result[static_cast<std::size_t>(j - 1)] -
@@ -95,8 +100,10 @@ inline auto evaluate(std::vector<double> const& coefficients, double y) -> doubl
 	return coefficients[0] + y * first - second;
 }
 inline auto node(double lo, double hi, std::size_t j, std::size_t count) -> double {
-	if (j == 0) return lo;
-	if (j + 1 == count) return hi;
+	if (j == 0)
+		return lo;
+	if (j + 1 == count)
+		return hi;
 	return std::midpoint(lo, hi) - (hi - lo) / 2 *
 	       std::cos(std::numbers::pi * static_cast<double>(j) /
 	                static_cast<double>(count - 1));
@@ -119,7 +126,9 @@ inline auto model(std::vector<Sample> const& samples,
 			result.b[row] = sample.target;
 			result.b[row + 1] = -sample.target;
 			result.initial_error = std::max(result.initial_error, std::abs(sample.target));
-		} else result.b[row] = result.b[row + 1] = beta;
+		} else {
+			result.b[row] = result.b[row + 1] = beta;
+		}
 	}
 	result.a(rows - 1, columns - 1) = -1;
 	return result;
@@ -151,12 +160,17 @@ inline auto simplex(Model const& finite, Budget& budget) -> std::optional<Vector
 		Eigen::Index entering = -1;
 		// Bland entering and leaving ties are stable in declared row order.
 		for (Eigen::Index j = 0; j + 1 < columns; ++j)
-			if (tableau(rows, j) < -tolerance) { entering = j; break; }
-		if (entering < 0) break;
+			if (tableau(rows, j) < -tolerance) {
+				entering = j;
+				break;
+			}
+		if (entering < 0)
+			break;
 		Eigen::Index leaving = -1;
 		double ratio = std::numeric_limits<double>::infinity();
 		for (Eigen::Index i = 0; i < rows; ++i) {
-			if (tableau(i, entering) <= tolerance) continue;
+			if (tableau(i, entering) <= tolerance)
+				continue;
 			auto const candidate = tableau(i, columns - 1) / tableau(i, entering);
 			if (candidate < ratio - tolerance ||
 			    (std::abs(candidate - ratio) <= tolerance &&
@@ -174,7 +188,8 @@ inline auto simplex(Model const& finite, Budget& budget) -> std::optional<Vector
 		auto const pivot = tableau(leaving, entering);
 		tableau.row(leaving) /= pivot;
 		for (Eigen::Index i = 0; i <= rows; ++i) {
-			if (i == leaving) continue;
+			if (i == leaving)
+				continue;
 			auto const factor = tableau(i, entering);
 			tableau.row(i) -= factor * tableau.row(leaving);
 			tableau(i, entering) = 0;
@@ -232,18 +247,24 @@ inline auto exchange(Model const& finite, Budget& budget) -> std::optional<Vecto
 			for (std::size_t j = 0; j < active.size(); ++j)
 				if (multipliers[static_cast<Eigen::Index>(j)] < -tolerance &&
 				    (remove == active.size() || active[j] < active[remove])) remove = j;
-			if (remove == active.size()) return point;
+			if (remove == active.size())
+				return point;
 			active.erase(active.begin() + static_cast<std::ptrdiff_t>(remove));
 			continue;
 		}
 		double step = std::numeric_limits<double>::infinity();
 		Eigen::Index blocker = -1;
 		for (Eigen::Index i = 0; i < rows; ++i) {
-			if (std::ranges::find(active, i) != active.end()) continue;
+			if (std::ranges::find(active, i) != active.end())
+				continue;
 			auto const slope = finite.a.row(i).dot(direction);
-			if (slope <= tolerance) continue;
+			if (slope <= tolerance)
+				continue;
 			auto const distance = (finite.b[i] - finite.a.row(i).dot(point)) / slope;
-			if (distance < step - tolerance) { step = distance; blocker = i; }
+			if (distance < step - tolerance) {
+				step = distance;
+				blocker = i;
+			}
 		}
 		if (blocker < 0 || step < -tolerance || active.size() >= static_cast<std::size_t>(n)) {
 			budget.stop("nonconvergence", "exchange_numerical_breakdown");
@@ -265,129 +286,129 @@ auto solve(Request const& request, Target const& target) -> Construction {
 	output.charged_work = 0;
 	auto budget = Budget{request, output};
 	try {
-	auto const& controls = request.constructor_parameters;
-	auto index_storage = std::array<int, 129>{};
-	std::size_t index_count{};
-	for (int j = 0; j <= request.degree; ++j)
-		if (request.parity == "unrestricted" || (j % 2 == 0) == (request.parity == "even")) index_storage[index_count++] = j;
-	auto const indices = std::span<int const>{index_storage}.first(index_count);
-	auto const dimension = indices.size() + 1;
-	auto const initial_nodes = controls.sampling_nodes == 0 ? 17 : controls.sampling_nodes;
-	auto const pieces = request.fitting_set.size() + 1;
-	auto const maximum_samples = multiply(pieces, add(initial_nodes, request.max_iterations));
-	auto const coefficient_bytes = multiply(static_cast<std::size_t>(request.degree + 1), sizeof(double));
-	// This model counts live scalar payload, not allocator metadata or RSS.
-	budget.retained_bytes = add(multiply(maximum_samples, sizeof(Sample)),
-	                            multiply(controls.retain_candidate_on_failure ? 3 : 2, coefficient_bytes));
-	budget.retained_bytes = add(budget.retained_bytes,
-	    add(multiply(indices.size(), sizeof(int)), multiply(4 * sizeof(double), pieces)));
-	if (!budget.admit(budget.retained_bytes)) return output;
-	auto samples = std::vector<Sample>{};
-	samples.reserve(maximum_samples);
-	auto append = [&](Sample sample) -> bool {
-		if (!budget.charge(samples.size())) return false;
-		if (std::ranges::none_of(samples, [&](auto const& old) {
-			return old.y == sample.y && old.fitting == sample.fitting;
-		})) samples.push_back(sample);
-		return true;
-	};
-	auto scaled_target = [&](double y) {
-		++*output.target_evaluations;
-		++*output.target_point_evaluations;
-		return request.output_scale * target(request.target_parameters.map_center + request.target_parameters.map_radius * y);
-	};
-	for (std::size_t piece = 0; piece < pieces; ++piece) {
-		auto const fitting = piece < request.fitting_set.size();
-		auto const lo = fitting ? (request.fitting_set[piece][0] - request.target_parameters.map_center) / request.target_parameters.map_radius : -1;
-		auto const hi = fitting ? (request.fitting_set[piece][1] - request.target_parameters.map_center) / request.target_parameters.map_radius : 1;
-		auto const count = lo == hi ? std::size_t{1} : initial_nodes;
-		for (std::size_t j = 0; j < count; ++j) {
-			if (!budget.charge(static_cast<std::size_t>(request.degree + 2))) return output;
-			auto const y = node(lo, hi, j, count);
-			auto const value = fitting ? scaled_target(y) : 0;
-			if (!std::isfinite(value)) { budget.stop("invalid_request", "nonfinite_target"); return output; }
-			if (!append({y, value, fitting})) return output;
-		}
-	}
-	for (std::size_t outer = 0; outer < request.max_iterations; ++outer) {
-		auto const rows = 2 * samples.size() + 1;
-		auto const model_scalars = multiply(rows, dimension + 1);
-		auto const solver_scalars = Selected == Method::simplex
-		    ? multiply(rows + 1, 2 * (dimension - 1) + rows + 2)
-		    : multiply(16, multiply(dimension, dimension));
-		auto const scalars = add(add(model_scalars, solver_scalars), add(multiply(12, dimension), multiply(4, rows)));
-		if (!budget.admit(add(budget.retained_bytes, multiply(scalars, sizeof(double)))) ||
-		    !budget.charge(multiply(rows, static_cast<std::size_t>(request.degree + 2)))) return output;
-		auto const finite = model(samples, indices, request.degree, *controls.global_bound);
-		output.constrained->constraint_rows = rows;
-		++output.constrained->outer_iterations;
-		auto solved = [&] {
-			if constexpr (Selected == Method::simplex) return simplex(finite, budget);
-			else return exchange(finite, budget);
-		}();
-		if (!solved) return output;
-		auto const residual = std::max(0.0, (finite.a * *solved - finite.b).maxCoeff());
-		if (!solved->allFinite() || !std::isfinite(residual) ||
-		    residual > 32 * controls.optimizer_tolerance * (1 + finite.initial_error)) {
-			budget.stop("nonconvergence", "finite_primal_residual"); return output;
-		}
-		auto candidate = std::vector<double>(static_cast<std::size_t>(request.degree + 1), 0);
-		for (std::size_t k = 0; k < indices.size(); ++k)
-			candidate[static_cast<std::size_t>(indices[k])] = (*solved)[static_cast<Eigen::Index>(k)];
-		auto const objective = (*solved)[static_cast<Eigen::Index>(indices.size())];
-		auto objective_text = scalar_text(objective);
-		auto residual_text = scalar_text(residual);
-		if (controls.retain_candidate_on_failure) {
-			output.coefficients = std::move(candidate);
-			output.output_owned_bytes = coefficient_bytes;
-		}
-		output.constrained->finite_objective = std::move(objective_text);
-		output.constrained->primal_residual = std::move(residual_text);
-		// These observations must never be inherited from a different candidate
-		// if the following separation pass stops partway through its budget.
-		output.constrained->sampled_fitting_error.reset();
-		output.constrained->sampled_global_max.reset();
-		auto const& evaluated = controls.retain_candidate_on_failure ? output.coefficients : candidate;
-		double fitting_max{}, global_max{};
-		bool violated{};
+		auto const& controls = request.constructor_parameters;
+		auto index_storage = std::array<int, 129>{};
+		std::size_t index_count{};
+		for (int j = 0; j <= request.degree; ++j)
+			if (request.parity == "unrestricted" || (j % 2 == 0) == (request.parity == "even")) index_storage[index_count++] = j;
+		auto const indices = std::span<int const>{index_storage}.first(index_count);
+		auto const dimension = indices.size() + 1;
+		auto const initial_nodes = controls.sampling_nodes == 0 ? 17 : controls.sampling_nodes;
+		auto const pieces = request.fitting_set.size() + 1;
+		auto const maximum_samples = multiply(pieces, add(initial_nodes, request.max_iterations));
+		auto const coefficient_bytes = multiply(static_cast<std::size_t>(request.degree + 1), sizeof(double));
+		// This model counts live scalar payload, not allocator metadata or RSS.
+		budget.retained_bytes = add(multiply(maximum_samples, sizeof(Sample)),
+		                            multiply(controls.retain_candidate_on_failure ? 3 : 2, coefficient_bytes));
+		budget.retained_bytes = add(budget.retained_bytes,
+		    add(multiply(indices.size(), sizeof(int)), multiply(4 * sizeof(double), pieces)));
+		if (!budget.admit(budget.retained_bytes)) return output;
+		auto samples = std::vector<Sample>{};
+		samples.reserve(maximum_samples);
+		auto append = [&](Sample sample) -> bool {
+			if (!budget.charge(samples.size())) return false;
+			if (std::ranges::none_of(samples, [&](auto const& old) {
+				return old.y == sample.y && old.fitting == sample.fitting;
+			})) samples.push_back(sample);
+			return true;
+		};
+		auto scaled_target = [&](double y) {
+			++*output.target_evaluations;
+			++*output.target_point_evaluations;
+			return request.output_scale * target(request.target_parameters.map_center + request.target_parameters.map_radius * y);
+		};
 		for (std::size_t piece = 0; piece < pieces; ++piece) {
 			auto const fitting = piece < request.fitting_set.size();
 			auto const lo = fitting ? (request.fitting_set[piece][0] - request.target_parameters.map_center) / request.target_parameters.map_radius : -1;
 			auto const hi = fitting ? (request.fitting_set[piece][1] - request.target_parameters.map_center) / request.target_parameters.map_radius : 1;
-			auto const count = lo == hi ? std::size_t{1} : controls.separation_nodes;
-			auto witness = Sample{};
-			double maximum = -1;
+			auto const count = lo == hi ? std::size_t{1} : initial_nodes;
 			for (std::size_t j = 0; j < count; ++j) {
 				if (!budget.charge(static_cast<std::size_t>(request.degree + 2))) return output;
 				auto const y = node(lo, hi, j, count);
 				auto const value = fitting ? scaled_target(y) : 0;
-				auto const error = std::abs(evaluate(evaluated, y) - value);
-				++output.constrained->separation_evaluations;
-				if (!std::isfinite(error)) { budget.stop("nonconvergence", "nonfinite_separation"); return output; }
-				if (error > maximum) { maximum = error; witness = {y, value, fitting}; }
-			}
-			if (fitting) fitting_max = std::max(fitting_max, maximum);
-			else global_max = maximum;
-			auto const allowed = fitting ? objective : *controls.global_bound;
-			if (maximum > allowed + controls.optimizer_tolerance * (1 + std::abs(allowed))) {
-				violated = true;
-				if (!append(witness)) return output;
+				if (!std::isfinite(value)) { budget.stop("invalid_request", "nonfinite_target"); return output; }
+				if (!append({y, value, fitting})) return output;
 			}
 		}
-		output.constrained->sampled_fitting_error = scalar_text(fitting_max);
-		output.constrained->sampled_global_max = scalar_text(global_max);
-		if (!violated) {
-			if (!controls.retain_candidate_on_failure) output.coefficients = std::move(candidate);
-			output.output_owned_bytes = coefficient_bytes;
-			output.optimizer_termination = "separation_grid_stationary";
-			return output;
+		for (std::size_t outer = 0; outer < request.max_iterations; ++outer) {
+			auto const rows = 2 * samples.size() + 1;
+			auto const model_scalars = multiply(rows, dimension + 1);
+			auto const solver_scalars = Selected == Method::simplex
+			    ? multiply(rows + 1, 2 * (dimension - 1) + rows + 2)
+			    : multiply(16, multiply(dimension, dimension));
+			auto const scalars = add(add(model_scalars, solver_scalars), add(multiply(12, dimension), multiply(4, rows)));
+			if (!budget.admit(add(budget.retained_bytes, multiply(scalars, sizeof(double)))) ||
+			    !budget.charge(multiply(rows, static_cast<std::size_t>(request.degree + 2)))) return output;
+			auto const finite = model(samples, indices, request.degree, *controls.global_bound);
+			output.constrained->constraint_rows = rows;
+			++output.constrained->outer_iterations;
+			auto solved = [&] {
+				if constexpr (Selected == Method::simplex) return simplex(finite, budget);
+				else return exchange(finite, budget);
+			}();
+			if (!solved) return output;
+			auto const residual = std::max(0.0, (finite.a * *solved - finite.b).maxCoeff());
+			if (!solved->allFinite() || !std::isfinite(residual) ||
+			    residual > 32 * controls.optimizer_tolerance * (1 + finite.initial_error)) {
+				budget.stop("nonconvergence", "finite_primal_residual"); return output;
+			}
+			auto candidate = std::vector<double>(static_cast<std::size_t>(request.degree + 1), 0);
+			for (std::size_t k = 0; k < indices.size(); ++k)
+				candidate[static_cast<std::size_t>(indices[k])] = (*solved)[static_cast<Eigen::Index>(k)];
+			auto const objective = (*solved)[static_cast<Eigen::Index>(indices.size())];
+			auto objective_text = scalar_text(objective);
+			auto residual_text = scalar_text(residual);
+			if (controls.retain_candidate_on_failure) {
+				output.coefficients = std::move(candidate);
+				output.output_owned_bytes = coefficient_bytes;
+			}
+			output.constrained->finite_objective = std::move(objective_text);
+			output.constrained->primal_residual = std::move(residual_text);
+			// These observations must never be inherited from a different candidate
+			// if the following separation pass stops partway through its budget.
+			output.constrained->sampled_fitting_error.reset();
+			output.constrained->sampled_global_max.reset();
+			auto const& evaluated = controls.retain_candidate_on_failure ? output.coefficients : candidate;
+			double fitting_max{}, global_max{};
+			bool violated{};
+			for (std::size_t piece = 0; piece < pieces; ++piece) {
+				auto const fitting = piece < request.fitting_set.size();
+				auto const lo = fitting ? (request.fitting_set[piece][0] - request.target_parameters.map_center) / request.target_parameters.map_radius : -1;
+				auto const hi = fitting ? (request.fitting_set[piece][1] - request.target_parameters.map_center) / request.target_parameters.map_radius : 1;
+				auto const count = lo == hi ? std::size_t{1} : controls.separation_nodes;
+				auto witness = Sample{};
+				double maximum = -1;
+				for (std::size_t j = 0; j < count; ++j) {
+					if (!budget.charge(static_cast<std::size_t>(request.degree + 2))) return output;
+					auto const y = node(lo, hi, j, count);
+					auto const value = fitting ? scaled_target(y) : 0;
+					auto const error = std::abs(evaluate(evaluated, y) - value);
+					++output.constrained->separation_evaluations;
+					if (!std::isfinite(error)) { budget.stop("nonconvergence", "nonfinite_separation"); return output; }
+					if (error > maximum) { maximum = error; witness = {y, value, fitting}; }
+				}
+				if (fitting) fitting_max = std::max(fitting_max, maximum);
+				else global_max = maximum;
+				auto const allowed = fitting ? objective : *controls.global_bound;
+				if (maximum > allowed + controls.optimizer_tolerance * (1 + std::abs(allowed))) {
+					violated = true;
+					if (!append(witness)) return output;
+				}
+			}
+			output.constrained->sampled_fitting_error = scalar_text(fitting_max);
+			output.constrained->sampled_global_max = scalar_text(global_max);
+			if (!violated) {
+				if (!controls.retain_candidate_on_failure) output.coefficients = std::move(candidate);
+				output.output_owned_bytes = coefficient_bytes;
+				output.optimizer_termination = "separation_grid_stationary";
+				return output;
+			}
+			// A cold restart restores finite feasibility after inserting constraints.
+			// The completed old candidate is retained only when explicitly requested.
 		}
-		// A cold restart restores finite feasibility after inserting constraints.
-		// The completed old candidate is retained only when explicitly requested.
-	}
-	budget.stop("nonconvergence", "constraint_generation_iteration_limit",
-	            Resource{"outer_iterations", add(request.max_iterations, 1), request.max_iterations});
-	return output;
+		budget.stop("nonconvergence", "constraint_generation_iteration_limit",
+		            Resource{"outer_iterations", add(request.max_iterations, 1), request.max_iterations});
+		return output;
 	} catch (std::bad_alloc const&) {
 		budget.stop("allocation_failure", "allocation_failure");
 		return output;
