@@ -25,6 +25,12 @@ class InterpolationManifest(unittest.TestCase):
                 self.assertTrue(all(row["status"] == "planned" for row in selected))
         self.assertFalse(manifest["reference"]["uniform_proof"])
 
+    def test_inverse_remez_failure_names_the_missing_target_adapter(self):
+        manifest = load_manifest(Path(__file__).with_name("interpolation-v1.json"))
+        inverse = next(case for case in manifest["cases"] if case["target"] == "inverse")
+        self.assertEqual(inverse["remez_capability"]["status"], "unsupported_target_adapter")
+        self.assertEqual(inverse["remez_capability"]["reason_codes"], ["inverse_target_adapter_unavailable"])
+
 
 if __name__ == "__main__":
     unittest.main()
