@@ -34,8 +34,9 @@ is made for those geometric, binomial or Taylor fixtures.
 `barycentric-native-checks.wlt` runs directly through `TestReport` and locates its
 sibling source with `$TestFileName`. It checks 69 exact leveling, conversion,
 reference-update and failure-witness groups, the degree-one cosine minimax
-polynomial, and a 70-digit sine equioscillation reference. On 2026-11-26,
-Mathematica 15.0.1 passed all three tests in a fresh kernel with 120-second and
+polynomial, a 70-digit sine equioscillation reference, and weight underflow
+despite distinct representable nodes. On 2026-11-26,
+Mathematica 15.0.1 passed all four tests in a fresh kernel with 120-second and
 1 GiB per-file limits. These finite checks establish neither floating-point
 convergence nor uniform error bounds for native results.
 

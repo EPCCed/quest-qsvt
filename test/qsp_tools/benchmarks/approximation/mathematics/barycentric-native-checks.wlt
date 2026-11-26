@@ -23,3 +23,11 @@ VerificationTest[
     Abs[Sin[a] - a c - e] < 10^-60 &&
     Abs[c - 0.88060405438812856099111530564484889104368968798859869978231195854`65] < 10^-60],
   True, TestID -> "sine-degree-one-equioscillation-numerical-oracle"]
+
+VerificationTest[
+  Module[{nodes = {-1, 0, 10^-200, 2*10^-200, 1}, weights},
+    weights = Table[1/(Times @@ (nodes[[i]] - Delete[nodes, i])),
+                    {i, Length[nodes]}];
+    Length[DeleteDuplicates[N[nodes, MachinePrecision]]] == 5 &&
+    Min[Abs[weights]]/Max[Abs[weights]] < 2^-1074],
+  True, TestID -> "distinct-representable-nodes-still-underflow-scaled-weights"]
