@@ -33,6 +33,9 @@ struct ConstructorParameters final {
 	double optimizer_tolerance{1e-10};
 	std::size_t separation_nodes{1025}, max_optimizer_iterations{4096};
 	bool retain_candidate_on_failure{};
+	// Optional ordered references in the stored polynomial's standard coordinate.
+	std::vector<double> initial_references;
+	double conversion_tolerance{1e-10}, max_evaluation_condition{1e12};
 };
 // Observed interpolation resolution is separate from uniform error evidence.
 struct InterpolationEvidence final {
@@ -54,6 +57,13 @@ struct ConstrainedEvidence final {
 	std::optional<std::string> sampled_fitting_error, sampled_global_max;
 	std::size_t outer_iterations{}, optimizer_iterations{};
 	std::size_t constraint_rows{}, separation_evaluations{};
+};
+// Finite-search exchange and conversion observations, never a minimax bound.
+struct BarycentricEvidence final {
+	std::optional<std::string> level_amplitude, sampled_fitting_error;
+	std::optional<std::string> sampled_conversion_error, stopping_gap;
+	std::optional<std::string> observed_max_evaluation_condition;
+	std::size_t iterations{}, reference_count{}, validation_evaluations{};
 };
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
@@ -125,6 +135,7 @@ struct Row final {
 	std::optional<std::size_t> construction_first_omitted_order;
 	std::optional<InterpolationEvidence> construction_interpolation;
 	std::optional<ConstrainedEvidence> construction_constrained;
+	std::optional<BarycentricEvidence> construction_barycentric;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -161,6 +172,7 @@ struct Construction final {
 	std::optional<std::size_t> first_omitted_order;
 	std::optional<InterpolationEvidence> interpolation;
 	std::optional<ConstrainedEvidence> constrained;
+	std::optional<BarycentricEvidence> barycentric;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };
