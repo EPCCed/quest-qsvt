@@ -780,6 +780,98 @@ def _runtime_library_evidence(token: str, compiler: Path) -> dict[str, Any]:
     }
 
 
+def _hpx_link_option_evidence(
+    edge: _NinjaEdge, dependency_roots: tuple[Path, ...], compiler: Path,
+) -> dict[str, Any]:
+    """Bind the known GNU/Linux HPX executable options to their imported targets.
+
+    This deliberately recognizes one package contract, not arbitrary CMake
+    expressions or arbitrary options found in an installed file. The package
+    files are also checked against the caller's dependency inventory below.
+    """
+    if not edge.rule.startswith("CXX_EXECUTABLE_LINKER"):
+        raise FrozenAdapterError("HPX link options require an executable producer")
+    operands = _link_value_tokens(
+        edge.variables.get("LINK_LIBRARIES", ""), "HPX link operands", paths_only=False,
+    )
+    linked = {Path(token).resolve() for token in operands if Path(token).is_absolute()}
+
+    def property_value(text: str, target: str, name: str) -> str:
+        blocks = re.findall(
+            r"set_target_properties\(" + re.escape(target)
+            + r" PROPERTIES\s*\n(.*?)\n\s*\)", text, re.DOTALL,
+        )
+        values = re.findall(r'^\s*' + name + r' "([^"\n]*)"\s*$', blocks[0], re.MULTILINE) if len(blocks) == 1 else []
+        if len(values) != 1:
+            raise FrozenAdapterError("HPX imported target declaration is missing or ambiguous")
+        return values[0].replace(r"\$", "$")
+
+    candidates = []
+    for root in dependency_roots:
+        for lib in ("lib", "lib64"):
+            config = root / lib / "cmake/HPX"
+            imports = config / "HPXInternalTargets-release.cmake"
+            if not imports.is_file():
+                continue
+            text = imports.read_text()
+            full = property_value(text, "HPXInternal::hpx_full", "IMPORTED_LOCATION_RELEASE")
+            full = full.replace("${_IMPORT_PREFIX}", str(root))
+            if Path(full).is_absolute() and Path(full).resolve() in linked:
+                candidates.append((root, config, text))
+    if len(candidates) != 1:
+        raise FrozenAdapterError("HPX link options lack one declared linked package")
+    root, config, imports = candidates[0]
+    files = (config / "HPXInternalTargets.cmake", config / "HPXInternalTargets-release.cmake")
+    if any(not path.is_file() or not path.resolve().is_relative_to(root) for path in files):
+        raise FrozenAdapterError("HPX imported target declaration escapes its dependency root")
+    text = files[0].read_text()
+    for target in ("hpx_full", "hpx_core", "hpx_init"):
+        value = property_value(imports, "HPXInternal::" + target, "IMPORTED_LOCATION_RELEASE")
+        path = Path(value.replace("${_IMPORT_PREFIX}", str(root)))
+        if not path.is_absolute() or not path.is_file() or not path.resolve().is_relative_to(root) or path.resolve() not in linked:
+            raise FrozenAdapterError("HPX imported runtime does not match the linked package")
+    public_options = property_value(text, "HPXInternal::hpx_public_flags", "INTERFACE_LINK_OPTIONS")
+    private_options = property_value(text, "HPXInternal::hpx_private_flags", "INTERFACE_LINK_OPTIONS")
+    expected_private = ";".join(
+        f"$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,{kind}>:{flag}>"
+        for flag in ("-Wl,-z,defs", "-fvisibility=hidden")
+        for kind in ("SHARED_LIBRARY", "EXECUTABLE")
+    )
+    full_dependencies = property_value(text, "HPXInternal::hpx_full", "INTERFACE_LINK_LIBRARIES").split(";")
+    init_dependencies = property_value(text, "HPXInternal::hpx_init", "INTERFACE_LINK_LIBRARIES").split(";")
+    if (
+        public_options != "-pthread" or private_options != expected_private
+        or "HPXInternal::hpx_public_flags" not in full_dependencies
+        or "$<LINK_ONLY:HPXInternal::hpx_full>" not in init_dependencies
+        or "$<LINK_ONLY:HPXInternal::hpx_private_flags>" not in init_dependencies
+    ):
+        raise FrozenAdapterError("HPX imported link option contract is unsupported")
+    try:
+        identity = provenance._compiler_identity(compiler)
+        specs = subprocess.run(
+            [str(compiler.resolve()), "-dumpspecs"], check=True, capture_output=True, text=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError, provenance.CampaignRunError) as error:
+        raise FrozenAdapterError("cannot inspect HPX pthread compiler contract") from error
+    lib_specs = re.findall(r"^\*lib:\n([^\n]+)", specs, re.MULTILINE)
+    if (
+        identity["id"] != "GNU" or "linux" not in identity["target"]
+        or len(lib_specs) != 1 or lib_specs[0].count("%{pthread:-lpthread}") != 1
+    ):
+        raise FrozenAdapterError("HPX pthread compiler runtime expansion is unsupported")
+    return {
+        "target_output": edge.variables.get("TARGET_FILE"),
+        "options": ["-pthread", "-Wl,-z,defs", "-fvisibility=hidden"],
+        "package_files": _file_records(files),
+        "compiler": {"path": str(compiler.resolve()), "sha256": _sha256_file(compiler), **identity},
+        "compiler_specs_sha256": hashlib.sha256(specs.encode()).hexdigest(),
+        "pthread_expansion": "-lpthread",
+        "runtime_libraries": [
+            _runtime_library_evidence(token, compiler) for token in ("-lpthread", "-lc")
+        ],
+    }
+
+
 def _rule_tokens(command: str, where: str) -> list[str]:
     try:
         tokens = shlex.split(command, posix=True)
@@ -1276,6 +1368,7 @@ def _ninja_rule_evidence(
     linked_files: dict[str, dict[str, str]] = {}
     unmaterialized_link_artifacts: dict[str, dict[str, str]] = {}
     rpath_directories: dict[str, str] = {}
+    declared_link_options: list[dict[str, Any]] = []
     system_roots = _system_runtime_roots(expected_cxx)
     selected_output = (
         expected_executable_producer.target_output
@@ -1426,10 +1519,16 @@ def _ninja_rule_evidence(
                     continue
                 extras.append(tokens[index])
                 index += 1
-            if any(
-                flag in {"-pthread", "-fopenmp"}
-                for flag in extras
-            ):
+            hpx_options = {"-pthread", "-Wl,-z,defs", "-fvisibility=hidden"}
+            if any(flag in hpx_options for flag in extras):
+                declaration = _hpx_link_option_evidence(edge, attested_dependency_roots, expected_cxx)
+                if [flag for flag in extras if flag in hpx_options] != declaration["options"]:
+                    raise FrozenAdapterError("HPX linker option vector disagrees with its declaration")
+                declared_link_options.append(declaration)
+                allowed.update(declaration["options"])
+                for runtime in declaration["runtime_libraries"]:
+                    linked_files[f"{runtime['path']}:{runtime['resolved_path']}"] = runtime
+            if "-fopenmp" in extras:
                 raise FrozenAdapterError(
                     "build tree linker flags select an implicit runtime library"
                 )
@@ -1618,6 +1717,7 @@ def _ninja_rule_evidence(
             list(tokens) for tokens in sorted(language_compile_sets)
         ],
         "link_flag_sets": [list(tokens) for tokens in sorted(link_sets)],
+        "declared_link_options": declared_link_options,
         "link_library_sets": [
             list(tokens) for tokens in sorted(link_library_sets)
         ],
