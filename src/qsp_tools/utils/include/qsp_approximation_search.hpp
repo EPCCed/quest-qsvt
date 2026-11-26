@@ -59,6 +59,9 @@ enum class CandidateRetention : std::uint8_t {
  */
 enum class AttemptStatus : std::uint8_t { criterion_not_met, accepted };
 
+/** Explicit degree progression; doubling advances degree zero to one. */
+enum class DegreeSchedule : std::uint8_t { additive, doubling };
+
 /** Compact completed observation; owns no polynomial or constructor report. */
 template <critical_point::interval_real Real>
 struct AttemptRecord final {
@@ -77,6 +80,7 @@ struct ToleranceOptions final {
 	AcceptanceCriterion<Real> criterion;
 	SearchLimits limits;
 	int degree_step{1};
+	DegreeSchedule degree_schedule{DegreeSchedule::additive};
 	CandidateRetention retention{CandidateRetention::none};
 	/** Reserve compact observations for the finite degree schedule. */
 	bool retain_history{};
@@ -91,6 +95,8 @@ class ToleranceRequest final {
 		if (!std::isfinite(options.criterion.tolerance) ||
 		    options.criterion.tolerance < Real{} || options.degree_step <= 0 ||
 		    options.limits.max_degree < 0 ||
+		    (options.degree_schedule != DegreeSchedule::additive &&
+		     options.degree_schedule != DegreeSchedule::doubling) ||
 		    options.limits.max_degree == std::numeric_limits<int>::max() ||
 		    (options.criterion.evidence != AcceptanceEvidence::uniform_bound &&
 		     options.criterion.evidence !=
@@ -110,7 +116,8 @@ class ToleranceRequest final {
 		}
 		return ToleranceRequest{std::move(*fixed), options.criterion,
 		                        options.limits,    options.degree_step,
-		                        options.retention, options.retain_history};
+		                        options.retention, options.retain_history,
+		                        options.degree_schedule};
 	}
 	[[nodiscard]] auto construction() const noexcept
 			-> FixedDegreeRequest<Real> const& {
@@ -126,6 +133,9 @@ class ToleranceRequest final {
 	[[nodiscard]] auto degree_step() const noexcept -> int {
 		return degree_step_;
 	}
+	[[nodiscard]] auto degree_schedule() const noexcept -> DegreeSchedule {
+		return degree_schedule_;
+	}
 	[[nodiscard]] auto retention() const noexcept -> CandidateRetention {
 		return retention_;
 	}
@@ -139,19 +149,21 @@ class ToleranceRequest final {
 	                 SearchLimits limits,
 	                 int degree_step,
 	                 CandidateRetention retention,
-	                 bool retain_history)
+	                 bool retain_history,
+	                 DegreeSchedule degree_schedule)
 			: construction_{std::move(construction)},
 				criterion_{criterion},
 				limits_{limits},
 				degree_step_{degree_step},
 				retention_{retention},
-				retain_history_{retain_history} {}
+				retain_history_{retain_history}, degree_schedule_{degree_schedule} {}
 	FixedDegreeRequest<Real> construction_;
 	AcceptanceCriterion<Real> criterion_;
 	SearchLimits limits_;
 	int degree_step_{};
 	CandidateRetention retention_{};
 	bool retain_history_{};
+	DegreeSchedule degree_schedule_{DegreeSchedule::additive};
 };
 
 /** A search succeeds only when result is present and failure is absent. */
@@ -436,6 +448,7 @@ template <critical_point::interval_real Destination,
 					.samples_per_interval = source.criterion().samples_per_interval},
 			.limits = source.limits(),
 			.degree_step = source.degree_step(),
+			.degree_schedule = source.degree_schedule(),
 			.retention = source.retention(),
 			.retain_history = source.retain_history()};
 	promoted.construction.fitting_set.reserve(original.fitting_set().size());
