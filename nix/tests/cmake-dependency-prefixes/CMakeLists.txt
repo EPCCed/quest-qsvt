@@ -18,7 +18,21 @@ if(NOT expected_library)
     message(FATAL_ERROR "Hwloc::hwloc must use the pinned hwloc library output")
 endif()
 
-foreach(discovered IN ITEMS "${Hwloc_INCLUDE_DIR}" "${hwloc_library}")
+# The pinned Glaze config requires OpenSSL and exports both imported libraries.
+# Resolve it through the same recorded prefixes as the controlled generator.
+find_package(glaze CONFIG REQUIRED)
+get_target_property(openssl_crypto OpenSSL::Crypto IMPORTED_LOCATION)
+get_target_property(openssl_ssl OpenSSL::SSL IMPORTED_LOCATION)
+foreach(library IN ITEMS "${openssl_crypto}" "${openssl_ssl}")
+    cmake_path(IS_PREFIX EXPECT_OPENSSL_LIBRARY_DIR "${library}" NORMALIZE expected_library)
+    if(NOT expected_library)
+        message(FATAL_ERROR "Glaze must use the pinned OpenSSL library output")
+    endif()
+endforeach()
+
+foreach(discovered IN ITEMS
+        "${Hwloc_INCLUDE_DIR}" "${hwloc_library}"
+        "${OPENSSL_INCLUDE_DIR}" "${openssl_crypto}" "${openssl_ssl}")
     set(recorded FALSE)
     foreach(prefix IN LISTS CMAKE_PREFIX_PATH)
         cmake_path(IS_PREFIX prefix "${discovered}" NORMALIZE in_prefix)
@@ -27,6 +41,6 @@ foreach(discovered IN ITEMS "${Hwloc_INCLUDE_DIR}" "${hwloc_library}")
         endif()
     endforeach()
     if(NOT recorded)
-        message(FATAL_ERROR "Discovered hwloc input is outside the recorded prefixes: ${discovered}")
+        message(FATAL_ERROR "Discovered dependency input is outside the recorded prefixes: ${discovered}")
     endif()
 endforeach()
