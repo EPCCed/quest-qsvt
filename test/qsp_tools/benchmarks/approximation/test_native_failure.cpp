@@ -24,7 +24,7 @@ TEST_CASE("Jacobi-Anger fixed construction stores independently checked cosine c
 	input.method = "jacobi_anger_fixed";
 	input.parity = "even";
 	input.degree = 4;
-	auto result = bench::construction(input, bench::Sequenced{});
+	auto result = bench::construct(input, bench::Sequenced{});
 	REQUIRE_FALSE(result.failure);
 	REQUIRE(result.coefficients.size() == 5);
 	// Mathematica 15.0.1, 40 digits, BesselJ[n,1]; constant is not doubled.
