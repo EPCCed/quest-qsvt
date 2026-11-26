@@ -531,9 +531,9 @@ template <PipelineReal Real>
 	                     .index = *attachment};
 }
 
-// A converged generic norm enclosure can still straddle the admission
-// threshold. Tighten its positive accuracy target using directed arithmetic;
-// a nonpositive result cannot request further representable slack here.
+// An inconclusive norm enclosure needs accuracy relative to the admission
+// threshold, including the initial coefficient baseline. Compute positive
+// representable slack using directed arithmetic.
 template <PipelineReal Real>
 [[nodiscard]] auto admission_refinement_tolerance(
 		polynomial::SupNormEnclosure<Real> const& enclosure,
@@ -626,15 +626,20 @@ template <PipelineRoute Route, PipelineReal Real>
 					enclosure->resource_evidence()->kind()));
 		}
 		if (enclosure->termination() ==
-		    polynomial::SupNormTermination::CertifiedTolerance) {
+		        polynomial::SupNormTermination::CertifiedTolerance ||
+		    enclosure->resource_evidence()) {
 			auto tolerance = admission_refinement_tolerance(
 					*enclosure, prepared.options.required_contractivity_margin);
 			if (!tolerance)
 				return reject(tolerance.error());
-			if (*tolerance <= Real{})
+			if (*tolerance > Real{}) {
+				options.absolute_tolerance = *tolerance;
+				options.relative_tolerance = Real{};
+			} else if (!enclosure->resource_evidence()) {
 				return reject(weiss::Error::InsufficientContractivityMargin);
-			options.absolute_tolerance = *tolerance;
-			options.relative_tolerance = Real{};
+			}
+			// A resource-limited baseline without positive slack retains the
+			// generic accuracy until refinement reaches a terminal result or cap.
 		} else if (!enclosure->resource_evidence()) {
 			// Analytic completion and precision stall are terminal; a narrower
 			// requested accuracy cannot create an established gap from them.
