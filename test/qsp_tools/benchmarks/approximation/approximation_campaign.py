@@ -7,6 +7,48 @@ from pathlib import Path
 from approximation_provenance import (load_build_receipt, verify_build_association,
                                      validate_source_build_association)
 
+CONSTRUCTED_METHODS = frozenset({
+    "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
+    "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
+    "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft"})
+
+
+def typed_parameters(value, group):
+    """Convert declared parameters only; absent fields keep native defaults."""
+    target = {"effective_time", "map_center", "map_radius", "center",
+              "half_width", "transition_width", "gap"}
+    floating = target if group == "target_parameters" else {
+        "smoothing", "approximation_tolerance", "coefficient_tolerance"}
+    integer = set() if group == "target_parameters" else {"sampling_nodes", "max_degree", "degree_step"}
+    choices = {} if group == "target_parameters" else {
+        "degree_mode": {"fixed", "tolerance"},
+        "resolution_policy": {"sampled", "coefficient_envelope"},
+        "degree_schedule": {"additive", "doubling"}}
+    result = {}
+    for key, item in value.items():
+        if key in choices:
+            if item not in choices[key]:
+                raise ValueError("invalid constructor parameter choice: " + key)
+            result[key] = item
+        elif key in integer:
+            if type(item) is not int or item < (1 if key == "degree_step" else 0):
+                raise ValueError("invalid integer constructor parameter: " + key)
+            result[key] = item
+        elif key in floating:
+            if isinstance(item, bool):
+                raise ValueError("invalid numeric constructor parameter: " + key)
+            number = float(rational(item))
+            if not math.isfinite(number):
+                raise ValueError("nonfinite constructor parameter: " + key)
+            if key in {"map_radius", "approximation_tolerance"} and number <= 0:
+                raise ValueError("nonpositive constructor parameter: " + key)
+            if key in {"half_width", "transition_width", "gap", "smoothing", "coefficient_tolerance"} and number < 0:
+                raise ValueError("negative constructor parameter: " + key)
+            result[key] = number
+        else:
+            raise ValueError("unknown constructor parameter: " + key)
+    return result
+
 
 def rational(value):
     return Fraction(value)
@@ -41,6 +83,17 @@ def load_manifest(path):
             if candidate["sha256"] != digest({k: v for k, v in candidate.items() if k != "sha256"}):
                 raise ValueError("candidate digest mismatch")
             for component in candidate["components"]:
+                if candidate["method"] in CONSTRUCTED_METHODS:
+                    if type(component.get("degree")) is not int or component["degree"] < 0:
+                        raise ValueError("invalid requested constructor degree")
+                    if component.get("raw_coefficients") or "actual_degree" in component:
+                        raise ValueError("constructed candidate supplies fixture output")
+                    for group in ("target_parameters", "constructor_parameters"):
+                        parameters = case.get(group, {}) | candidate.get(group, {}) | component.get(group, {})
+                        typed_parameters(parameters, group)
+                    continue
+                if candidate["method"] != "frozen_chebyshev_fixture":
+                    raise ValueError("unknown constructor method")
                 coefficients = [float.fromhex(x) for x in component["raw_coefficients"]]
                 if not coefficients or not all(map(math.isfinite, coefficients)):
                     raise ValueError("invalid stored coefficients")
@@ -104,15 +157,20 @@ def plan_campaign(manifest, profile, executors, hpx_workers):
                         "method": candidate["method"], "route": component["route"], "executor": executor,
                         "workers": hpx_workers if executor == "hpx" else 1, "mode": "timing",
                         "warmups": settings["warmups"], "samples": settings["samples"],
-                        "raw_coefficients": component["raw_coefficients"],
+                        "raw_coefficients": component.get("raw_coefficients", []),
                         "output_scale": float(rational(case["output_scale"])),
                         "normalization": float(rational(case["normalization"])),
                         "strict_slack": float(rational(case["strict_slack"])),
                         "required_contractivity_margin": float(rational(case["required_contractivity_margin"])),
                         "physical_domain": [float(rational(x)) for x in case["physical_domain"]],
                         "fitting_set": [[float(rational(x)) for x in p["interval"]] for p in case["fitting_pieces"]],
-                        "parity": case["parity"], "target": case.get("target", case["family"]),
-                        "degree": component["actual_degree"]}
+                        "parity": component.get("parity", case["parity"]),
+                        "target": component.get("target", case.get("target", case["family"])),
+                        "degree": component["degree"] if "degree" in component else component["actual_degree"]}
+                    for group in ("target_parameters", "constructor_parameters"):
+                        parameters = case.get(group, {}) | candidate.get(group, {}) | component.get(group, {})
+                        if parameters:
+                            request[group] = typed_parameters(parameters, group)
                     request.update({k: v for k, v in manifest["numerical_profile"].items() if k != "analysis"})
                     request["request_sha256"] = digest(request)
                     components.append(request)
