@@ -261,7 +261,11 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 				auto sender = ex::then(
 						ex::bulk(ex::schedule(executor.sched()), indices.size(), body),
 						[state] { return fold(*state); });
-				return normalized_future(std::move(sender)).get();
+				auto future = normalized_future(std::move(sender));
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+				fault_probe::after_sender_launch(future);
+#endif
+				return future.get();
 			}
 			return fold(*state);
 		}
@@ -279,6 +283,11 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 	}
 	// This is a synchronous supplementary boundary, not integration with the
 	// public asynchronous root's failure/publication protocol.
+#if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
+	if constexpr (mode == Mode::sender) {
+		fault_probe::before_sender_drain(context->when_idle());
+	}
+#endif
 	context->when_idle().get();
 	if constexpr (Observe) *observations = std::move(state->observations);
 	state.reset();
