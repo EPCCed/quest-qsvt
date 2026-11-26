@@ -52,3 +52,12 @@ target_link_libraries(approximation_native_contract PRIVATE
 qsp_limit_template_test_compilation(approximation_native_contract)
 set_target_properties(approximation_native_contract PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
+
+# Keep transform normalization checks independent of synthesis instantiation.
+add_executable(approximation_interpolation_transform_contract EXCLUDE_FROM_ALL
+	test_interpolation_transform.cpp)
+target_link_libraries(approximation_interpolation_transform_contract PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain quest_qsvt::utilities quest_qsvt::qsvt_config)
+set_target_properties(approximation_interpolation_transform_contract PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
