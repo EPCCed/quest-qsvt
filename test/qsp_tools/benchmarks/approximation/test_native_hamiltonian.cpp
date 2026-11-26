@@ -192,6 +192,7 @@ TEST_CASE("Remez Hamiltonian zero time gives the exact constant target",
           "[approximation][hamiltonian][remez-time]") {
 	auto input = hamiltonian_request();
 	input.method = "certified_remez";
+	input.constructor_parameters.degree_mode = "fixed";
 	input.parity = "unrestricted";
 	input.target_parameters.effective_time = 0;
 	input.degree = 0;
@@ -211,6 +212,7 @@ TEST_CASE("Hamiltonian Remez rejection preserves its optimizer termination",
           "[approximation][hamiltonian][remez-time]") {
 	auto input = hamiltonian_request();
 	input.method = "certified_remez";
+	input.constructor_parameters.degree_mode = "fixed";
 	input.parity = "unrestricted";
 	input.target_parameters.effective_time = 2;
 	input.degree = 8;
