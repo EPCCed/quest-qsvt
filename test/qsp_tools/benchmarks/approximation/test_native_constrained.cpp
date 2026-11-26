@@ -156,3 +156,73 @@ TEST_CASE("Constrained separation retains only the requested completed candidate
 	REQUIRE(declined.failure);
 	CHECK(declined.coefficients.empty());
 }
+
+TEST_CASE("Constrained targets preserve soft-filter and Hamiltonian objectives",
+          "[approximation][constrained][families]") {
+	auto request = test::approximation_bench::Request{};
+	request.degree = 2;
+	request.parity = "even";
+	request.target = "isolated_filter";
+	request.strict_slack = 0.25;
+	request.output_scale = 0.75;
+	request.fitting_set = {{-1, -0.5}, {0, 0}, {0.5, 1}};
+	request.target_parameters.gap = 0.5;
+	request.constructor_parameters.global_bound = 0.75;
+	request.constructor_parameters.sampling_nodes = 5;
+	request.constructor_parameters.separation_nodes = 129;
+	auto expected = std::vector<double>{3.0 / 32, 0, -3.0 / 8};
+	SECTION("soft isolated peak uses the fitting singleton") {}
+	SECTION("affine soft peak preserves the standard-coordinate objective") {
+		request.physical_domain = {-0.25, 1};
+		request.target_parameters.map_center = request.target_parameters.center = 0.375;
+		request.target_parameters.map_radius = 0.625;
+		request.target_parameters.gap = 0.3125;
+		request.fitting_set = {{-0.25, 0.0625}, {0.375, 0.375}, {0.6875, 1}};
+	}
+	SECTION("window fits its passband and stopbands at equal weight") {
+		request.target = "window";
+		request.degree = 0;
+		request.target_parameters.half_width = 0.25;
+		request.target_parameters.transition_width = 0.25;
+		request.fitting_set = {{-1, -0.375}, {-0.125, 0.125}, {0.375, 1}};
+		expected = {0.375};
+	}
+	SECTION("zero-time Hamiltonian cosine keeps the normalized constant") {
+		request.target = "hamiltonian_cosine";
+		request.degree = 0;
+		request.target_parameters.effective_time = 0;
+		request.fitting_set = {{-1, 1}};
+		expected = {0.75};
+	}
+	SECTION("zero-time Hamiltonian sine remains exactly zero") {
+		request.target = "hamiltonian_sine";
+		request.degree = 1;
+		request.parity = "odd";
+		request.target_parameters.effective_time = 0;
+		request.fitting_set = {{-1, 1}};
+		expected = {0, 0};
+	}
+	SECTION("unrestricted cosine constant has independent endpoint optimum") {
+		request.target = "cosine";
+		request.degree = 0;
+		request.parity = "unrestricted";
+		request.fitting_set = {{-1, 1}};
+		// Mathematica 80-digit value of (3/8)*(1+cos(1)); exact dual
+		// weights 1/2 at the low/high target values prove this constant optimum.
+		expected = {0.5776133647005523940253512277911162264};
+	}
+	for (auto const& method : {std::string{"constrained_lp"}, std::string{"constrained_exchange"}}) {
+		request.method = method;
+		auto made = test::approximation_bench::construct(request, test::approximation_bench::Sequenced{});
+		INFO("method: " << method << "; target: " << request.target);
+		INFO("failure stage: " << (made.failure ? made.failure->stage : "none"));
+		INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+		INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
+		REQUIRE_FALSE(made.failure);
+		REQUIRE(made.coefficients.size() == expected.size());
+		for (std::size_t j = 0; j < expected.size(); ++j)
+			CHECK_THAT(made.coefficients[j], Catch::Matchers::WithinAbs(expected[j], 2e-10));
+		CHECK_FALSE(made.fitting_uniform_upper_bound);
+		CHECK_FALSE(made.minimax_optimality_gap);
+	}
+}
