@@ -8,6 +8,7 @@
 #include <iterator>
 #include <stdexcept>
 #include "native_dispatch.hpp"
+#include "native_normalization.hpp"
 
 namespace bench = test::approximation_bench;
 namespace {
@@ -51,7 +52,7 @@ auto validate(bench::Request const& input) -> void {
 	    (input.mode != "timing" && input.mode != "rss_case" &&
 	     input.mode != "rss_control" && input.mode != "profile") ||
 	    input.samples == 0 || input.samples > 1000 || input.warmups > 1000 ||
-	    !std::isfinite(input.output_scale) || input.output_scale <= 0 ||
+	    !bench::normalization_consistent(input) ||
 	    input.degree < 0 || input.max_coefficients == 0 ||
 	    input.max_workspace_bytes == 0 ||
 	    (input.method == "frozen_chebyshev_fixture" &&
