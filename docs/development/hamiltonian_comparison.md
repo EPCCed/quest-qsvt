@@ -82,6 +82,8 @@ internal promotion disabled and a fixed iteration policy. This comparator
 uses independent calls; repeated recurrence work is not described as an
 overall linear-time constructor. Nonfinite, zero-underflow, and subnormal
 computed coefficients cause a typed failure instead of being silently accepted.
+Construction enters nearest rounding and restores the caller's rounding mode
+on return; the focused regression compares results under both directed modes.
 Reported logical work reserves bounded library iterations and tail operations;
 it is not a measured FLOP count. Workspace bytes report the coefficient payload,
 while whole-process RSS and native backend storage have their separate scopes.
@@ -104,6 +106,11 @@ branch. Projection occurs after composition. Its logical block is
 the ideal logical success mass is `s*s/4`. Full-register norm is recorded
 separately. No global-phase alignment or intermediate component postselection
 is used in validation.
+For the shared-subspace Hermitian encoding, the even cosine singular transform
+acts as cosine on signed eigenvalues, while the odd sine transform includes
+their sign. This follows from the parity-dependent
+[standard QSVT action](../theory/qsvt.md); the native complex-matrix check also
+exercises negative eigenvalues directly.
 
 The QuEST-only `approximation_hamiltonian_action` tool consumes saved phase
 artifacts outside numerical timing. It applies the public circuit composition
