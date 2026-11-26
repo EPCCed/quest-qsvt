@@ -31,3 +31,14 @@ VerificationTest[
     Length[DeleteDuplicates[N[nodes, MachinePrecision]]] == 5 &&
     Min[Abs[weights]]/Max[Abs[weights]] < 2^-1074],
   True, TestID -> "distinct-representable-nodes-still-underflow-scaled-weights"]
+
+VerificationTest[
+  And @@ Table[Module[{c, d, x},
+    c = Table[(k + 1)/7, {k, 0, n}]; d = ConstantArray[0, n];
+    Do[d[[k + 1]] = If[k + 2 < n, d[[k + 3]], 0] + 2 (k + 1) c[[k + 2]],
+       {k, n - 1, 0, -1}];
+    If[n > 0, d[[1]] /= 2];
+    Expand[Sum[d[[k + 1]] ChebyshevT[k, x], {k, 0, n - 1}] -
+      D[Sum[c[[k + 1]] ChebyshevT[k, x], {k, 0, n}], x]] == 0],
+    {n, 0, 6}],
+  True, TestID -> "stored-chebyshev-derivative-agrees-with-exact-differentiation"]
