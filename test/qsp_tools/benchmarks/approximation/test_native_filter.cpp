@@ -120,3 +120,36 @@ TEST_CASE(
 	CHECK_FALSE(made.fitting_uniform_upper_bound);
 	CHECK_FALSE(made.minimax_optimality_gap);
 }
+
+TEST_CASE("Gaussian-damped central-pass window retains its constant term",
+          "[approximation][analytic_filter][rule_window]") {
+	auto request = test::approximation_bench::Request{};
+	request.method = "rule_gaussian_window";
+	request.target = "window";
+	request.degree = 4;
+	request.parity = "even";
+	request.strict_slack = 0.0625;
+	request.output_scale = 0.9375;
+	request.target_parameters.half_width = 0.5;
+	request.target_parameters.transition_width = 0.25;
+	request.constructor_parameters.smoothing = 2;
+	request.fitting_set = {{-1, -0.625}, {-0.375, 0.375}, {0.625, 1}};
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE_FALSE(made.failure);
+	// Independent 80-digit Mathematica evaluation of the central-pass
+	// complement of Rule Eq. (23): a=1/2, k=2, N=4.
+	constexpr auto raw =
+			std::array{1.0 / 3.0, 0.0, -0.429375375484384330564990942731237, 0.0,
+			           0.101411282974718712085493856473501};
+	REQUIRE(made.coefficients.size() == raw.size());
+	for (std::size_t j = 0; j < raw.size(); ++j) {
+		if (j % 2 != 0)
+			CHECK(made.coefficients[j] == 0);
+		else
+			CHECK_THAT(made.coefficients[j],
+			           Catch::Matchers::WithinAbs(0.9375 * raw[j], 3e-15));
+	}
+	CHECK_FALSE(made.fitting_uniform_upper_bound);
+	CHECK_FALSE(made.minimax_optimality_gap);
+}
