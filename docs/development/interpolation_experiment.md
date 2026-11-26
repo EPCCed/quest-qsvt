@@ -54,10 +54,10 @@ and `8*epsilon`, multiplied by the largest coefficient magnitude. At least
 five coefficients and a suffix of at least `max(2,N/4)` coefficients are
 required for the resolution flag. `sampled` leaves the coefficients intact;
 `coefficient_envelope` additionally zeros that suffix when the flag is true.
-The reported sum of removed magnitudes is a numerical estimate of the change
-to this finite polynomial. It is not an estimate with a uniform guarantee for
-the target's unknown tail. This simple suffix rule is **not** the published
-`standardChop` algorithm.
+The reported suffix sum estimates the change that chopping would make to this
+finite polynomial, including when chopping is disabled. It is not an estimate
+with a uniform guarantee for the target's unknown tail. This simple suffix rule
+is **not** the published `standardChop` algorithm.
 
 Tolerance mode uses `approximate_tolerance` with the original scaled absolute
 error tolerance and independent closed equispaced fitting samples. The noise
@@ -116,6 +116,11 @@ The full construction duration also includes mapping, parity, coefficient
 resolution, validation and resource bookkeeping. Construction scopes
 round-to-nearest and restores the submitting rounding mode on success or
 callback failure.
+
+Sampling and FFT conversion are serial in this prototype for both executor
+choices. The explicit sequenced or HPX executor continues through the common
+approximation boundary and subsequent synthesis; selecting HPX does not make
+this constructor parallel.
 
 ## Reproduce the comparison
 
