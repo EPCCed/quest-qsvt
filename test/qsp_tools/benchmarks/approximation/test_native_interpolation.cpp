@@ -54,3 +54,35 @@ TEST_CASE("Fixed interpolation admits work and bytes before point evaluations",
 	CHECK(limited.target_evaluations == 0);
 	CHECK(limited.coefficients.empty());
 }
+
+TEST_CASE("Interpolation callable clocks are restricted to separate profiling",
+          "[approximation][interpolation_profile]") {
+	using namespace test::approximation_bench;
+	auto request = Request{};
+	request.method = "interpolation_extrema_fft";
+	request.target = "cosine_sum64";
+	request.parity = "even";
+	request.degree = 16;
+	request.normalization = 4;
+	auto timing = construct(request, Sequenced{});
+	REQUIRE_FALSE(timing.failure);
+	REQUIRE(timing.interpolation);
+	CHECK_FALSE(timing.interpolation->target_evaluation_ns);
+	CHECK_FALSE(timing.interpolation->transform_ns);
+	request.mode = "rss_case";
+	auto rss = construct(request, Sequenced{});
+	REQUIRE_FALSE(rss.failure);
+	REQUIRE(rss.interpolation);
+	CHECK_FALSE(rss.interpolation->target_evaluation_ns);
+	CHECK_FALSE(rss.interpolation->transform_ns);
+	request.mode = "profile";
+	auto profile = construct(request, Sequenced{});
+	REQUIRE_FALSE(profile.failure);
+	REQUIRE(profile.interpolation);
+	REQUIRE(profile.interpolation->target_evaluation_ns);
+	REQUIRE(profile.interpolation->transform_ns);
+	CHECK(*profile.interpolation->target_evaluation_ns >= 0);
+	CHECK(*profile.interpolation->transform_ns >= 0);
+	CHECK(timing.coefficients == rss.coefficients);
+	CHECK(timing.coefficients == profile.coefficients);
+}
