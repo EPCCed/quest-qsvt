@@ -89,6 +89,34 @@ auto interpolation_target(Request const& input, Executor const& executor) -> Con
 		return interpolation_fixed<grid>(input, executor, [](double x) { return std::cos(x); });
 	if (input.target == "sine")
 		return interpolation_fixed<grid>(input, executor, [](double x) { return std::sin(x); });
+	if (input.target == "inverse")
+		return interpolation_fixed<grid>(input, executor, [](double x) { return 1.0 / x; });
+	auto const parameters = input.target_parameters;
+	if (std::isfinite(parameters.map_center) && std::isfinite(parameters.map_radius) &&
+	    parameters.map_radius > 0 && std::isfinite(parameters.effective_time)) {
+		if (input.target == "hamiltonian_cosine")
+			return interpolation_fixed<grid>(input, executor, [parameters](double x) {
+				return std::cos(parameters.effective_time * ((x - parameters.map_center) / parameters.map_radius));
+			});
+		if (input.target == "hamiltonian_sine")
+			return interpolation_fixed<grid>(input, executor, [parameters](double x) {
+				return std::sin(parameters.effective_time * ((x - parameters.map_center) / parameters.map_radius));
+			});
+		if (input.target == "absolute")
+			return interpolation_fixed<grid>(input, executor, [parameters](double x) {
+				return std::abs((x - parameters.map_center) / parameters.map_radius);
+			});
+		if (input.target == "tanh16")
+			return interpolation_fixed<grid>(input, executor, [parameters](double x) {
+				return std::tanh(16.0 * ((x - parameters.map_center) / parameters.map_radius));
+			});
+		if (input.target == "cosine_sum64")
+			return interpolation_fixed<grid>(input, executor, [parameters](double x) {
+				auto const y = (x - parameters.map_center) / parameters.map_radius;
+				return std::ranges::fold_left(std::views::iota(1, 65), 0.0,
+				    [y](double sum, int k) { auto const index = static_cast<double>(k); return sum + std::cos(index * y) / (index * index); });
+			});
+	}
 	auto output = Construction{};
 	output.failure = Failure{"approximation", "unsupported_target_adapter", 0, {}};
 	output.target_evaluations = output.target_point_evaluations = 0;
