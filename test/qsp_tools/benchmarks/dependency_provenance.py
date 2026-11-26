@@ -133,6 +133,7 @@ def inspect_toolchain_provenance(build: dict[str, Any]) -> dict[str, Any]:
         }:
             raise CampaignRunError("compiler wrapper support input inventory changed")
         checked = dict(record)
+        checked["support_symlinks"] = _support_symlink_records(discovered_support)
         for path_key, hash_key in (
             ("invoked_path", "invoked_sha256"),
             ("resolved_path", "resolved_sha256"),
@@ -689,6 +690,32 @@ def _file_records(paths: list[Path], label: str) -> list[dict[str, str]]:
     return records
 
 
+def _support_symlink_records(paths: list[Path]) -> list[dict[str, str]]:
+    """Bind lexical include paths to every link target along their resolution."""
+    records: dict[str, dict[str, str]] = {}
+
+    def visit(path: Path) -> None:
+        for component in (*reversed(path.parents), path):
+            if not component.is_symlink() or str(component) in records:
+                continue
+            try:
+                target = os.readlink(component)
+                resolved = component.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise CampaignRunError(f"compiler support symlink is invalid: {component}") from error
+            records[str(component)] = {
+                "absolute_path": str(component),
+                "target": target,
+                "resolved_path": str(resolved),
+            }
+            target_path = Path(target)
+            visit(target_path if target_path.is_absolute() else component.parent / target_path)
+
+    for path in paths:
+        visit(path.absolute())
+    return [records[key] for key in sorted(records)]
+
+
 def _tracked_source_paths(root: Path) -> list[str]:
     try:
         raw = subprocess.run(
@@ -865,9 +892,9 @@ def _nix_gnu_header_inputs(invoked: Path, underlying: Path, support_root: Path) 
     """Inventory the pinned GNU provider's headers, including libc's symlinks.
 
     Wrapper metadata identifies libc; driver queries identify intrinsic header
-    directories. Every discovered terminal is captured before compilation and
-    rediscovered during verification. No consumed path receives a root-wide
-    exemption from the exact input inventory.
+    directories. Lexical paths retain symlink mappings as well as terminal
+    identities before compilation and during rediscovery. No consumed path
+    receives a root-wide exemption from the exact input inventory.
     """
     prefix = underlying.resolve().parent.parent
     if not (prefix / "lib/gcc").is_dir():
@@ -897,10 +924,9 @@ def _nix_gnu_header_inputs(invoked: Path, underlying: Path, support_root: Path) 
         if not libc.is_absolute() or not (libc / "include").is_dir():
             raise CampaignRunError("pinned compiler libc header provider is invalid")
         roots.append(libc / "include")
-    # Follow the package's actual include-directory symlinks (for example
-    # glibc's linux/asm headers). Exact rediscovery below catches retargeting,
-    # added inputs, removed inputs, and changed terminal bytes.
-    return sorted({path.resolve() for root in roots for path in _dependency_files(root)})
+    # Preserve the lexical path through glibc's linux/asm directory links;
+    # resolving here would discard retargets to already inventoried headers.
+    return sorted({path.absolute() for root in roots for path in _dependency_files(root)})
 
 
 def _compiler_wrapper_inputs(invoked: Path) -> tuple[Path, list[Path]]:
@@ -926,7 +952,7 @@ def _compiler_wrapper_inputs(invoked: Path) -> tuple[Path, list[Path]]:
     if original_record not in support:
         raise CampaignRunError("Nix compiler wrapper support inventory is incomplete")
     support.extend(_nix_gnu_header_inputs(invoked, underlying, support_root))
-    return underlying.resolve(), sorted({path.resolve() for path in support})
+    return underlying.resolve(), sorted({path.absolute() for path in support})
 
 
 def inspect_compilation_dependency_inputs(
@@ -1102,10 +1128,12 @@ _COMPILER_INPUT_KEYS = {
     "resolved_sha256",
     "configuration_files",
     "support_files",
+    "support_symlinks",
 }
 
 
 _FILE_IDENTITY_KEYS = {"absolute_path", "sha256"}
+_SUPPORT_SYMLINK_KEYS = {"absolute_path", "target", "resolved_path"}
 
 
 def _exact_keys(value: Any, expected: set[str], where: str) -> dict[str, Any]:
@@ -1229,6 +1257,19 @@ def validate_build_provenance(build: dict[str, Any], where: str = "provenance") 
                 if not Path(_string(checked["absolute_path"], f"{where}.toolchain file")).is_absolute():
                     raise CampaignRunError(f"{where}.build.toolchain_provenance file path must be absolute")
                 _hash(checked["sha256"], f"{where}.build.toolchain_provenance file hash")
+        symlinks = item["support_symlinks"]
+        if not isinstance(symlinks, list):
+            raise CampaignRunError(f"{where}.build.toolchain_provenance.support_symlinks must be an array")
+        symlink_paths: set[str] = set()
+        for link_index, link_record in enumerate(symlinks):
+            checked = _exact_keys(link_record, _SUPPORT_SYMLINK_KEYS, f"{where}.build.toolchain_provenance.compilers.{language}.support_symlinks[{link_index}]")
+            for key in ("absolute_path", "resolved_path"):
+                if not Path(_string(checked[key], f"{where}.toolchain symlink {key}")).is_absolute():
+                    raise CampaignRunError(f"{where}.build.toolchain_provenance symlink paths must be absolute")
+            _string(checked["target"], f"{where}.toolchain symlink target")
+            if checked["absolute_path"] in symlink_paths:
+                raise CampaignRunError(f"{where}.build.toolchain_provenance symlink path is duplicated")
+            symlink_paths.add(checked["absolute_path"])
     toolchain_payload = {"environment": environment, "compilers": compilers}
     if toolchain["canonical_sha256"] != _canonical_sha256(toolchain_payload):
         raise CampaignRunError(f"{where}.build.toolchain_provenance canonical hash mismatch")
@@ -1290,7 +1331,8 @@ def capture_toolchain(c: Path, cxx: Path, environment: dict[str, str]) -> dict[s
             "invoked_path": str(invoked), "invoked_sha256": _sha256_file(invoked),
             "resolved_path": str(resolved), "resolved_sha256": _sha256_file(resolved),
             "configuration_files": _file_records(_compiler_configuration_files(invoked), "compiler configuration"),
-            "support_files": _file_records(support, "compiler support"),
+            "support_files": _file_records(sorted({path.resolve() for path in support}), "compiler support"),
+            "support_symlinks": _support_symlink_records(support),
         }
     payload = {"environment": recorded, "compilers": compilers}
     return {**payload, "environment_sha256": _canonical_sha256(recorded), "canonical_sha256": _canonical_sha256(payload)}

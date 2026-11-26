@@ -1043,20 +1043,28 @@ def _ninja_edges(value: str) -> list[_NinjaEdge]:
 
 
 def _selected_ninja_edges(
-    edges: list[_NinjaEdge], expected_output: str | None
+    edges: list[_NinjaEdge], expected_output: str | None, *, build_dir: Path
 ) -> list[_NinjaEdge]:
     """Return the dependency closure for one selected output, or all C++ edges."""
 
     if expected_output is None:
         return [edge for edge in edges if edge.rule.startswith("CXX_")]
-    producers: dict[str, list[int]] = {}
+    def producer_path(encoded: str) -> Path:
+        path = Path(encoded)
+        try:
+            return (path if path.is_absolute() else build_dir / path).resolve()
+        except (OSError, RuntimeError) as error:
+            raise FrozenAdapterError("build.ninja producer path cannot be resolved") from error
+
+    producers: dict[Path, list[int]] = {}
     for index, edge in enumerate(edges):
         for output in edge.outputs:
-            producers.setdefault(output, []).append(index)
+            producers.setdefault(producer_path(output), []).append(index)
     selected: set[int] = set()
+    visiting: set[int] = set()
 
     def visit(output: str) -> None:
-        candidates = producers.get(output, [])
+        candidates = producers.get(producer_path(output), [])
         if not candidates:
             return
         if len(candidates) != 1:
@@ -1064,9 +1072,11 @@ def _selected_ninja_edges(
                 "build.ninja selected dependency has ambiguous producers"
             )
         index = candidates[0]
+        if index in visiting:
+            raise FrozenAdapterError("build.ninja selected dependency has cyclic producers")
         if index in selected:
             return
-        selected.add(index)
+        visiting.add(index)
         for input_path in edges[index].inputs:
             visit(input_path)
         # CMake puts linked archives in Ninja's implicit dependency list,
@@ -1076,8 +1086,10 @@ def _selected_ninja_edges(
             edges[index].variables.get("LINK_LIBRARIES", ""),
             "selected archive dependencies", paths_only=False,
         ):
-            if operand in producers:
+            if not operand.startswith("-") and producer_path(operand) in producers:
                 visit(operand)
+        visiting.remove(index)
+        selected.add(index)
 
     visit(expected_output)
     if not selected:
@@ -1107,7 +1119,7 @@ def _edge_artifact_evidence(
         if expected_executable_producer is not None
         else expected_executable_output
     )
-    edges = _selected_ninja_edges(_ninja_edges(build_ninja), expected_output)
+    edges = _selected_ninja_edges(_ninja_edges(build_ninja), expected_output, build_dir=build_dir)
 
     def artifact_output(edge: _NinjaEdge, suffixes: tuple[str, ...] | None) -> str:
         candidates = [
@@ -1384,7 +1396,7 @@ def _ninja_rule_evidence(
         if expected_executable_producer is not None
         else expected_executable_output
     )
-    edges = _selected_ninja_edges(_ninja_edges(build_ninja), selected_output)
+    edges = _selected_ninja_edges(_ninja_edges(build_ninja), selected_output, build_dir=build_dir)
     if selected_output is not None and not any(
         selected_output in edge.outputs
         and edge.rule.startswith("CXX_EXECUTABLE_LINKER")

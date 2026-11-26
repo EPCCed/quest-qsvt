@@ -263,6 +263,14 @@ class DependencyProvenanceTests(unittest.TestCase):
                 second.write_text("second header\n")
                 selected.symlink_to(targets[0].name, target_is_directory=kind == "directory")
                 build = {"toolchain_provenance": runner.capture_toolchain(wrapper, wrapper, {})}
+                self.assertIn(
+                    {
+                        "absolute_path": str(selected),
+                        "target": targets[0].name,
+                        "resolved_path": str(targets[0]),
+                    },
+                    build["toolchain_provenance"]["compilers"]["cxx"]["support_symlinks"],
+                )
                 runner.verify_toolchain_provenance(build)
                 selected.unlink()
                 selected.symlink_to(targets[1].name, target_is_directory=kind == "directory")
