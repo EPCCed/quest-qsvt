@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 
 import frozen_adapter_contract as frozen
@@ -964,12 +965,20 @@ class FrozenAdapterContractTests(unittest.TestCase):
 
     def test_selected_executable_attests_linked_archive_flags_and_headers(self) -> None:
         """CMake records archive inputs after | and again in LINK_LIBRARIES."""
-        for mutation in ("safe", "hidden-flag", "hidden-header"):
-            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+        for spelling, mutation in product(
+            ("canonical", "dot-relative", "absolute"),
+            ("safe", "hidden-flag", "hidden-header"),
+        ):
+            with self.subTest(spelling=spelling, mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
                 toolchain = _fake_toolchain(root)
                 cxx = Path(toolchain["cxx_executable"])
-                build = _fake_build_tree(root, "archive-closure", cxx=cxx, link_libraries=["libarchive-closure.a"])
+                archive_operand = {
+                    "canonical": "libarchive-closure.a",
+                    "dot-relative": "./libarchive-closure.a",
+                    "absolute": str(root / "archive-closure/libarchive-closure.a"),
+                }[spelling]
+                build = _fake_build_tree(root, "archive-closure", cxx=cxx, link_libraries=[archive_operand])
                 archive_source = build / "archive.cpp"
                 archive_source.write_text("int archive() { return 1; }\n")
                 archive_object = "CMakeFiles/archive-closure.dir/archive.cpp.o"

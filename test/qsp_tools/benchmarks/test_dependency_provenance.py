@@ -224,6 +224,52 @@ class DependencyProvenanceTests(unittest.TestCase):
                 runner.verify_toolchain_provenance(build)
 
 
+    def test_compiler_header_retarget_rejects_an_already_inventoried_terminal(self) -> None:
+        """Include-path meaning must survive even when terminal sets do not change."""
+        for kind in ("file", "directory"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                gcc = root / "gcc"
+                underlying = gcc / "bin/cxx"
+                wrapper = root / "gcc-wrapper/bin/cxx"
+                support = wrapper.parent.parent / "nix-support"
+                libc = root / "libc-dev"
+                include = libc / "include"
+                for path in (underlying.parent, gcc / "lib/gcc", wrapper.parent, support, include):
+                    path.mkdir(parents=True)
+                underlying.write_text(
+                    '#!/bin/sh\ncase "$1" in\n'
+                    "--version) printf 'g++ (fixture) 16.2.0\\n' ;;\n"
+                    "-dumpmachine) printf 'x86_64-linux-gnu\\n' ;;\n"
+                    '-print-file-name=*) printf "%s\\n" "${1#-print-file-name=}" ;;\n'
+                    "esac\n"
+                )
+                wrapper.write_text(f'#!/bin/sh\nexec "{underlying}" "$@"\n')
+                underlying.chmod(0o755)
+                wrapper.chmod(0o755)
+                (support / "orig-cc").write_text(str(gcc) + "\n")
+                (support / "orig-libc-dev").write_text(str(libc) + "\n")
+                if kind == "file":
+                    first, second = include / "a.h", include / "b.h"
+                    selected = include / "selected.h"
+                    targets = (first, second)
+                else:
+                    first, second = include / "a/types.h", include / "b/types.h"
+                    first.parent.mkdir()
+                    second.parent.mkdir()
+                    selected = include / "selected"
+                    targets = (first.parent, second.parent)
+                first.write_text("first header\n")
+                second.write_text("second header\n")
+                selected.symlink_to(targets[0].name, target_is_directory=kind == "directory")
+                build = {"toolchain_provenance": runner.capture_toolchain(wrapper, wrapper, {})}
+                runner.verify_toolchain_provenance(build)
+                selected.unlink()
+                selected.symlink_to(targets[1].name, target_is_directory=kind == "directory")
+                with self.assertRaises(CampaignRunError):
+                    runner.verify_toolchain_provenance(build)
+
+
     def test_consumed_symlinked_header_matches_its_attested_resolved_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
