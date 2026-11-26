@@ -34,7 +34,11 @@ class BarycentricManifest(unittest.TestCase):
         planned = plan_campaign(manifest, "smoke", ["sequenced", "hpx"], 2)
         selected = [job for job in planned if job["status"] == "planned"]
         self.assertTrue(selected)
-        self.assertTrue(all(job["components"][0]["degree"] == 1 for job in selected))
+        # The shared planner always selects explicit certified comparators.
+        # Smoke limits only the new constructor's frozen candidates.
+        self.assertTrue(all(job["components"][0]["degree"] == 1
+                            for job in selected if job["method"] == "barycentric_remez"))
+        self.assertTrue(all(job["case_id"] != cap["case_id"] for job in selected))
         self.assertEqual({job["method"] for job in selected}, {"barycentric_remez", "certified_remez"})
 
 
