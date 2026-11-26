@@ -43,7 +43,7 @@ set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 
 # Explicit focused check: no solve or measurement is registered with CTest.
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL
-	test_native_policy.cpp test_native_failure.cpp test_native_filter.cpp native_common.cpp
+	test_native_policy.cpp test_native_failure.cpp test_native_filter.cpp test_native_normalization.cpp native_common.cpp
 	native_construction_sequenced.cpp native_filter_sequenced.cpp)
 target_link_libraries(approximation_native_contract PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
