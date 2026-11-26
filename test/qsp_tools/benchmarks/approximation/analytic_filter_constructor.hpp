@@ -79,6 +79,7 @@ template <bool Window>
 struct ErfFilter final {
 	static constexpr std::string_view name = Window ? "erf_window" : "erf_sign";
 	double smoothing{}, half_width{};
+	double slope{1}, offset{};
 
 	template <typename Executor, typename Function>
 	auto operator()(Executor const& executor,
@@ -108,6 +109,8 @@ struct ErfFilter final {
 									 for (std::size_t j = 1; j < raw.size(); j += 2)
 										 raw[j] = 0;
 								 }
+								 if (slope != 1 || offset != 0)
+									 raw = affine(raw, slope, offset);
 								 auto coefficients =
 										 Eigen::VectorXd(static_cast<Eigen::Index>(raw.size()));
 								 std::ranges::transform(raw, coefficients.data(),
@@ -129,6 +132,7 @@ struct RuleGaussian final {
 	static constexpr std::string_view name =
 			Window ? "rule_gaussian_window" : "rule_gaussian_sign";
 	double smoothing{}, half_width{};
+	double slope{1}, offset{};
 
 	template <typename Executor, typename Function>
 	auto operator()(Executor const& executor,
@@ -161,6 +165,14 @@ struct RuleGaussian final {
 											 request.output_scale() * 4 / std::numbers::pi * sign *
 											 std::exp(-0.25 * frequency * frequency) / j;
 								 }
+								 if (slope != 1 || offset != 0) {
+									 auto const shifted =
+											 affine(std::vector<double>(
+																	coefficients.data(),
+																	coefficients.data() + coefficients.size()),
+											        slope, offset);
+									 std::ranges::copy(shifted, coefficients.data());
+								 }
 								 if (auto restored = rounding->restore(); !restored)
 									 return std::unexpected(app::Failure{
 											 .code = app::FailureCode::construction_failure,
@@ -181,6 +193,7 @@ using RuleGaussianWindow = RuleGaussian<true>;
 struct LinTongIsolated final {
 	static constexpr std::string_view name = "lin_tong_isolated";
 	double gap{};
+	double slope{1}, offset{};
 
 	template <typename Executor, typename Function>
 	auto operator()(Executor const& executor,
@@ -231,6 +244,8 @@ struct LinTongIsolated final {
 									 power = new_power;
 									 old_ratio = ratio;
 								 }
+								 if (slope != 1 || offset != 0)
+									 current = affine(current, slope, offset);
 								 auto coefficients =
 										 Eigen::VectorXd(static_cast<Eigen::Index>(count));
 								 std::ranges::transform(current, coefficients.data(),

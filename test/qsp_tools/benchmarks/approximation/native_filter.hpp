@@ -21,6 +21,7 @@ auto filter_construction(Request const& input, Executor const& executor)
 			input.method == "erf_window" || input.method == "rule_gaussian_window";
 	auto const erf = input.method == "erf_window" || input.method == "erf_sign";
 	auto const even = isolated || window;
+	auto const centered = p.center == p.map_center;
 	if (!isolated && !erf && input.method != "rule_gaussian_sign" &&
 	    input.method != "rule_gaussian_window")
 		return reject("unsupported_method");
@@ -28,27 +29,31 @@ auto filter_construction(Request const& input, Executor const& executor)
 	                     : window ? "window"
 	                              : "sign") ||
 	    input.degree < (even ? 2 : 1) || input.degree % 2 != (even ? 0 : 1) ||
+	    !std::isfinite(p.map_center) || !std::isfinite(p.center) ||
 	    !std::isfinite(p.map_radius) || !(p.map_radius > 0) ||
 	    input.strict_slack <= 0 || !normalization_consistent(input))
 		return reject("invalid_request");
+	auto const family_radius = p.map_radius + std::abs(p.map_center - p.center);
+	if (!std::isfinite(family_radius))
+		return reject("invalid_request");
 	if ((isolated &&
-	     (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius))) ||
+	     (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < family_radius))) ||
 	    (!isolated &&
 	     (!std::isfinite(p.transition_width) || !(p.transition_width > 0) ||
-	      !(p.transition_width < p.map_radius) ||
+	      !(p.transition_width < family_radius) ||
 	      !std::isfinite(input.constructor_parameters.smoothing) ||
 	      !(input.constructor_parameters.smoothing > 0) ||
 	      input.constructor_parameters.smoothing > 64)))
 		return reject("invalid_request");
 	if (window &&
 	    (!std::isfinite(p.half_width) || p.half_width <= p.transition_width / 2 ||
-	     p.half_width >= p.map_radius - p.transition_width / 2))
+	     p.half_width >= family_radius - p.transition_width / 2))
 		return reject("invalid_request");
 	if (erf && input.constructor_parameters.smoothing *
-	                   (window ? 1 + p.half_width / p.map_radius : 1) >
+	                   (window ? 1 + p.half_width / family_radius : 1) >
 	               32)
 		return reject("unsupported_request");
-	if (p.center != p.map_center || input.parity != (even ? "even" : "odd") ||
+	if (input.parity != (centered ? (even ? "even" : "odd") : "unrestricted") ||
 	    input.constructor_parameters.degree_mode != "fixed")
 		return reject("unsupported_request");
 	if (input.degree > 512)
@@ -80,8 +85,10 @@ auto filter_construction(Request const& input, Executor const& executor)
 	options.strict_slack = input.strict_slack;
 	options.required_contractivity_margin = input.required_contractivity_margin;
 	options.max_result_bytes = input.max_workspace_bytes;
-	options.parity = even ? qsp_tools::approximation::ParityRequirement::even
-	                      : qsp_tools::approximation::ParityRequirement::odd;
+	options.parity =
+			!centered ? qsp_tools::approximation::ParityRequirement::unrestricted
+			: even    ? qsp_tools::approximation::ParityRequirement::even
+			          : qsp_tools::approximation::ParityRequirement::odd;
 	auto fixed = make_native_fixed_request(std::move(options));
 	if (!fixed)
 		return reject("invalid_request");
@@ -105,8 +112,10 @@ auto filter_construction(Request const& input, Executor const& executor)
 	                input.fitting_set[0][1] > p.center - p.transition_width / 2 ||
 	                input.fitting_set[1][0] < p.center + p.transition_width / 2))
 		return reject("invalid_fitting_set");
-	auto const mapped_gap = p.gap / p.map_radius;
-	auto const mapped_half_width = p.half_width / p.map_radius;
+	auto const mapped_gap = p.gap / family_radius;
+	auto const mapped_half_width = p.half_width / family_radius;
+	auto const slope = p.map_radius / family_radius;
+	auto const offset = (p.map_center - p.center) / family_radius;
 	if (!rounding.restore())
 		return reject("rounding_mode_failure");
 	auto const begin = std::chrono::steady_clock::now();
@@ -119,27 +128,30 @@ auto filter_construction(Request const& input, Executor const& executor)
 	auto result = [&] {
 		if (isolated)
 			return qsp_tools::approximation::approximate(
-					executor, filters::LinTongIsolated{mapped_gap}, target, *fixed);
+					executor, filters::LinTongIsolated{mapped_gap, slope, offset}, target,
+					*fixed);
 		if (window && !erf)
 			return qsp_tools::approximation::approximate(
 					executor,
 					filters::RuleGaussianWindow{input.constructor_parameters.smoothing,
-					                            mapped_half_width},
+					                            mapped_half_width, slope, offset},
 					target, *fixed);
 		if (window)
 			return qsp_tools::approximation::approximate(
 					executor,
 					filters::ErfFilter<true>{input.constructor_parameters.smoothing,
-					                         mapped_half_width},
+					                         mapped_half_width, slope, offset},
 					target, *fixed);
 		if (erf)
 			return qsp_tools::approximation::approximate(
 					executor,
-					filters::ErfFilter<false>{input.constructor_parameters.smoothing, 0},
+					filters::ErfFilter<false>{input.constructor_parameters.smoothing, 0,
+					                          slope, offset},
 					target, *fixed);
 		return qsp_tools::approximation::approximate(
 				executor,
-				filters::RuleGaussianSign{input.constructor_parameters.smoothing},
+				filters::RuleGaussianSign{input.constructor_parameters.smoothing, 0,
+				                          slope, offset},
 				target, *fixed);
 	}();
 	output.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
