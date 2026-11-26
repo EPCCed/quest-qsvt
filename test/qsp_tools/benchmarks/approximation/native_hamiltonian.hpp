@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <boost/math/policies/policy.hpp>
 #include <boost/math/special_functions/bessel.hpp>
+#include <cfenv>
 #include <chrono>
 #include <cmath>
 #include <expected>
@@ -16,9 +17,38 @@ using HamiltonianBesselPolicy = boost::math::policies::policy<
 		boost::math::policies::promote_float<false>,
 		boost::math::policies::promote_double<false>,
 		boost::math::policies::max_series_iterations<100000>,
+		boost::math::policies::evaluation_error<
+				boost::math::policies::throw_on_error>,
+		boost::math::policies::overflow_error<
+				boost::math::policies::throw_on_error>,
+		boost::math::policies::domain_error<boost::math::policies::throw_on_error>,
 		boost::math::policies::underflow_error<
 				boost::math::policies::throw_on_error>,
 		boost::math::policies::denorm_error<boost::math::policies::throw_on_error>>;
+
+class HamiltonianRounding final {
+ public:
+	HamiltonianRounding()
+			: original_{std::fegetround()},
+				active_{original_ != -1 && std::fesetround(FE_TONEAREST) == 0} {}
+	~HamiltonianRounding() noexcept {
+		if (active_)
+			static_cast<void>(std::fesetround(original_));
+	}
+	HamiltonianRounding(HamiltonianRounding const&) = delete;
+	auto operator=(HamiltonianRounding const&) -> HamiltonianRounding& = delete;
+	[[nodiscard]] auto admitted() const noexcept -> bool { return active_; }
+	[[nodiscard]] auto restore() noexcept -> bool {
+		if (active_ && std::fesetround(original_) != 0)
+			return false;
+		active_ = false;
+		return true;
+	}
+
+ private:
+	int original_{};
+	bool active_{};
+};
 
 // Numerical evaluations of exact-arithmetic tail theorems, never certificates
 // for rounded coefficients. d is FIRST OMITTED order; retained degree is d-1.
@@ -67,7 +97,12 @@ using HamiltonianBesselPolicy = boost::math::policies::policy<
 	auto result = Construction{};
 	result.target_evaluations = 0;
 	auto const begin = std::chrono::steady_clock::now();
+	auto rounding = HamiltonianRounding{};
 	auto finish = [&]() -> Construction {
+		if (!rounding.restore()) {
+			result.coefficients.clear();
+			result.failure = Failure{"approximation", "rounding_mode_failure", 0, {}};
+		}
 		result.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
 														std::chrono::steady_clock::now() - begin)
 		                        .count();
@@ -76,6 +111,10 @@ using HamiltonianBesselPolicy = boost::math::policies::policy<
 	auto fail = [&](std::string code, std::optional<Resource> resource = {}) {
 		result.failure = Failure{"approximation", std::move(code), 0, resource};
 	};
+	if (!rounding.admitted()) {
+		fail("rounding_mode_failure");
+		return finish();
+	}
 	bool const cosine =
 			input.target == "cosine" || input.target == "hamiltonian_cosine";
 	bool const sine =
