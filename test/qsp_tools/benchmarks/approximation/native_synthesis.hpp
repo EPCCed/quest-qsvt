@@ -3,6 +3,7 @@
 #include <chrono>
 #include <complex>
 #include <qsp_solver.hpp>
+#include <ranges>
 #include <type_traits>
 #include "native_dispatch.hpp"
 #include "native_observer.hpp"
@@ -205,7 +206,12 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	auto const materialized = Clock::now();
 	row.materialization_duration_samples_ns.push_back(
 			nanos(made.elapsed_ns ? construction_finished : begin, materialized));
-	row.actual_degree = made.coefficients.size() - 1;
+	auto const last_nonzero = std::ranges::find_if(
+			made.coefficients | std::views::reverse, [](double x) { return x != 0; });
+	row.actual_degree = last_nonzero == made.coefficients.rend()
+	                        ? 0U
+	                        : static_cast<std::size_t>(std::distance(
+																	made.coefficients.begin(), last_nonzero.base()) - 1);
 	if (!request) {
 		failure_row(row, request.error());
 		row.duration_samples_ns.push_back(nanos(begin, Clock::now()));
