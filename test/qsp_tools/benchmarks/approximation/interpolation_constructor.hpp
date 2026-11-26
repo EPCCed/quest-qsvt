@@ -5,6 +5,7 @@
 
 #include <bit>
 #include <chrono>
+#include <cstdint>
 #include <numeric>
 
 namespace test::approximation_bench::interpolation {

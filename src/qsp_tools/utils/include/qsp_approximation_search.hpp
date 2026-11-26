@@ -79,11 +79,12 @@ struct ToleranceOptions final {
 	FixedDegreeOptions<Real> construction;
 	AcceptanceCriterion<Real> criterion;
 	SearchLimits limits;
+	/** Positive additive step; still validated when doubling is selected. */
 	int degree_step{1};
-	DegreeSchedule degree_schedule{DegreeSchedule::additive};
 	CandidateRetention retention{CandidateRetention::none};
 	/** Reserve compact observations for the finite degree schedule. */
 	bool retain_history{};
+	DegreeSchedule degree_schedule{DegreeSchedule::additive};
 };
 
 /** Validated fitting problem and an independent accuracy stopping criterion. */
@@ -476,9 +477,9 @@ template <critical_point::interval_real Destination,
 					.samples_per_interval = source.criterion().samples_per_interval},
 			.limits = source.limits(),
 			.degree_step = source.degree_step(),
-			.degree_schedule = source.degree_schedule(),
 			.retention = source.retention(),
-			.retain_history = source.retain_history()};
+			.retain_history = source.retain_history(),
+			.degree_schedule = source.degree_schedule()};
 	promoted.construction.fitting_set.reserve(original.fitting_set().size());
 	std::ranges::transform(
 			original.fitting_set(),
