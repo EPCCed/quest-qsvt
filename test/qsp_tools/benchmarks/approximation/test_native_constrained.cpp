@@ -226,3 +226,39 @@ TEST_CASE("Constrained targets preserve soft-filter and Hamiltonian objectives",
 		CHECK_FALSE(made.minimax_optimality_gap);
 	}
 }
+
+TEST_CASE("Constrained isolated targets preserve physical fitting singletons",
+          "[approximation][constrained][roundtrip]") {
+	auto request = test::approximation_bench::Request{};
+	request.target = "isolated_filter";
+	request.degree = 0;
+	request.parity = "even";
+	request.physical_domain = {-1, 0};
+	request.target_parameters.map_center = -0.5;
+	request.target_parameters.map_radius = 0.5;
+	request.target_parameters.center = -0.1;
+	request.target_parameters.gap = 1.0 / 16;
+	request.fitting_set = {{-1, -0.25}, {-0.1, -0.1}, {-0.03125, 0}};
+	request.strict_slack = 0.25;
+	request.output_scale = 0.75;
+	request.constructor_parameters.global_bound = 0.75;
+	for (auto const& method : {std::string{"constrained_lp"},
+	                          std::string{"constrained_exchange"}}) {
+		request.method = method;
+		auto made = test::approximation_bench::construct(
+		    request, test::approximation_bench::Sequenced{});
+		INFO("method: " << method);
+		INFO("failure stage: " << (made.failure ? made.failure->stage : "none"));
+		INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+		INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
+		REQUIRE_FALSE(made.failure);
+		REQUIRE(made.coefficients.size() == 1);
+		// The target values are exactly 0 and 3/4, so their constant minimax
+		// midpoint is 3/8. Coordinate roundoff must not erase the singleton.
+		// Mathematica confirms that reconstructing this stored -0.1 changes it
+		// by 2^-55; an equality test on reconstructed x changes the objective.
+		CHECK_THAT(made.coefficients[0], Catch::Matchers::WithinAbs(0.375, 2e-10));
+		CHECK_FALSE(made.fitting_uniform_upper_bound);
+		CHECK_FALSE(made.minimax_optimality_gap);
+	}
+}
