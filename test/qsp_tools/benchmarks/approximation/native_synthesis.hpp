@@ -186,6 +186,23 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 		row.failure = std::move(made.failure);
 		row.status = row.failure->code;
 		row.duration_samples_ns.push_back(nanos(begin, Clock::now()));
+		// A constructor may explicitly retain its last completed candidate on
+		// failure. Publish that owner after timing, without admitting or solving
+		// it.
+		if (!made.coefficients.empty()) {
+			auto const last_nonzero =
+					std::ranges::find_if(made.coefficients | std::views::reverse,
+					                     [](double x) { return x != 0; });
+			row.actual_degree = last_nonzero == made.coefficients.rend()
+			                        ? 0U
+			                        : static_cast<std::size_t>(
+																		std::distance(made.coefficients.begin(),
+																		              last_nonzero.base()) -
+																		1);
+			std::ranges::transform(made.coefficients,
+			                       std::back_inserter(row.stored_coefficients),
+			                       scalar_text);
+		}
 		return row;
 	}
 	using Complex = std::complex<double>;
