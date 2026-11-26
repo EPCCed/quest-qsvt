@@ -39,6 +39,55 @@ TEST_CASE(
 }
 
 TEST_CASE(
+		"Integrated-Gaussian sign and window constructors match source "
+		"coefficients",
+		"[approximation][analytic_filter][erf]") {
+	auto request = test::approximation_bench::Request{};
+	request.strict_slack = 0.0625;
+	request.output_scale = 0.9375;
+	request.constructor_parameters.smoothing = 2;
+	auto raw = std::vector<double>{};
+	SECTION("odd sign has an excluded transition and no constant term") {
+		request.method = "erf_sign";
+		request.target = "sign";
+		request.degree = 7;
+		request.parity = "odd";
+		request.target_parameters.transition_width = 0.5;
+		request.fitting_set = {{-1, -0.25}, {0.25, 1}};
+		raw = {0, 1.182039490698208639418717032746348,
+		       0, -0.232076242696763376224127865593232,
+		       0, 0.055078559425109378564056655030721,
+		       0, -0.009282118806167896413461873477222};
+	}
+	SECTION("even central-pass window uses the corrected half difference") {
+		request.method = "erf_window";
+		request.target = "window";
+		request.degree = 4;
+		request.parity = "even";
+		request.target_parameters.half_width = 0.5;
+		request.target_parameters.transition_width = 0.25;
+		request.fitting_set = {{-1, -0.625}, {-0.375, 0.375}, {0.625, 1}};
+		raw = {0.387105233805404148020614310207466, 0,
+		       -0.329567887277350090602328996195985, 0,
+		       0.052698518422324431791259305794104};
+	}
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE_FALSE(made.failure);
+	REQUIRE(made.coefficients.size() == raw.size());
+	// Independent 80-digit Mathematica evaluations of Low--Chuang Eq. (70),
+	// followed by its exact shifted-erf identity for the central-pass window.
+	for (std::size_t j = 0; j < raw.size(); ++j) {
+		if (raw[j] == 0)
+			CHECK(made.coefficients[j] == 0);
+		else
+			CHECK_THAT(made.coefficients[j],
+			           Catch::Matchers::WithinAbs(0.9375 * raw[j], 3e-15));
+	}
+	CHECK_FALSE(made.fitting_uniform_upper_bound);
+}
+
+TEST_CASE(
 		"Gaussian-damped sign coefficients match an independent high-precision "
 		"reference",
 		"[approximation][analytic_filter][rule_sign]") {
