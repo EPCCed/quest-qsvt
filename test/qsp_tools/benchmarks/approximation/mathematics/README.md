@@ -30,3 +30,21 @@ and Pocrnic and Motlagh, Eqs. 3–4 and Lemma 3,
 The exact baseline coefficient identities are implemented in
 `../materialize_baseline.py` and independently checked here; no minimax claim
 is made for those geometric, binomial or Taylor fixtures.
+
+`barycentric-native-checks.wlt` runs directly through `TestReport` and locates its
+sibling source with `$TestFileName`. It checks 69 exact leveling, conversion,
+reference-update and failure-witness groups, the degree-one cosine minimax
+polynomial, and a 70-digit sine equioscillation reference. On 2026-11-26,
+Mathematica 15.0.1 passed all three tests in a fresh kernel with 120-second and
+1 GiB per-file limits. These finite checks establish neither floating-point
+convergence nor uniform error bounds for native results.
+
+The barycentric formulas follow Pachón and Trefethen, *Barycentric-Remez
+algorithms for best polynomial approximation in the chebfun system*, Theorems
+2.1–2.2 and Section 3,
+[DOI:10.1007/s10543-009-0240-1](https://doi.org/10.1007/s10543-009-0240-1).
+The residual convention here is `f-p`: the leveled ordinates subtract the
+alternating amplitude. Perturbed weights can represent a rational function,
+so neither the ideal degree cancellation nor interpolation-node agreement
+certifies the converted stored polynomial. Parity, weighted objectives and
+disconnected fitting sets require their own approximation-space argument.

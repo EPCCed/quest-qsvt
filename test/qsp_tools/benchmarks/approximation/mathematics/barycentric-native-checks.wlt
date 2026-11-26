@@ -1,0 +1,25 @@
+(* Independent algebra and high-precision oracles; no project timing claim. *)
+VerificationTest[
+  Block[{$ContextPath = {"System`"}, $Context = "BarycentricExactOracle`"},
+    Module[{result = Get[FileNameJoin[{DirectoryName[$TestFileName],
+                                      "barycentric-checks.wl"}]]},
+      {result["checkCount"], result["passedCount"], result["allPassed"]}]],
+  {69, 69, True}, TestID -> "exact-leveling-conversion-and-failure-witnesses"]
+
+VerificationTest[
+  Module[{x, c = (1 + Cos[1])/2, h = (Cos[1] - 1)/2},
+    FullSimplify[Cos[{-1, 0, 1}] - c - h {1, -1, 1}] == {0, 0, 0} &&
+    FullSimplify[-Sin[x] < 0, Assumptions -> 0 < x <= 1] &&
+    Abs[N[15 c/32, 70] -
+      0.36100835293784524626584451736944764149976025483232552211017904423`65] < 10^-60],
+  True, TestID -> "cosine-degree-one-minimax-and-stored-scaling"]
+
+VerificationTest[
+  Module[{x, a, c, e},
+    a = x /. FindRoot[Sin[x] + Sin[1] - (x + 1) Cos[x] == 0,
+                     {x, 1/2}, WorkingPrecision -> 70];
+    c = Cos[a]; e = c - Sin[1];
+    0 < a < 1 && e > 0 &&
+    Abs[Sin[a] - a c - e] < 10^-60 &&
+    Abs[c - 0.88060405438812856099111530564484889104368968798859869978231195854`65] < 10^-60],
+  True, TestID -> "sine-degree-one-equioscillation-numerical-oracle"]
