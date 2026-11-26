@@ -185,3 +185,28 @@ TEST_CASE(
 	CHECK(calls == 0);
 	CHECK(session.samples.size() == 0);
 }
+
+TEST_CASE(
+		"Root sample-count doubling uses disjoint grids and counts transactional "
+		"overlap",
+		"[approximation][interpolation_boundaries]") {
+	auto session = interp::Session<double>{};
+	auto method = interp::Constructor<interp::Grid::roots, double>{session};
+	auto calls = std::size_t{};
+	auto target = [&](double x) {
+		++calls;
+		return x;
+	};
+	for (int degree : {3, 7, 15}) {
+		auto request = app::FixedDegreeRequest<double>::create({.degree = degree});
+		REQUIRE(request);
+		auto result = app::approximate(hpx::execution::sequenced_executor{}, method,
+		                               target, *request);
+		REQUIRE(result);
+		CHECK(result->coefficients().size() == degree + 1);
+	}
+	CHECK(calls == 28);
+	CHECK(session.statistics.target_calls == 28);
+	CHECK(session.statistics.reused_samples == 0);
+	CHECK(session.statistics.peak_sample_bytes == 24U * sizeof(double));
+}
