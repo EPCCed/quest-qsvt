@@ -30,3 +30,8 @@ VerificationTest[
  TestID->"constant endpoint exact lower objective"]
 VerificationTest[FullSimplify[Sin[-tau*x]==-Sin[tau*x]],True,
  TestID->"signed Hamiltonian time changes the sine sign"]
+VerificationTest[
+ Module[{center=-0.5,radius=0.5,peak=-0.1,y,reconstructed},
+  y=(peak-center)/radius; reconstructed=center+radius*y;
+  SetPrecision[reconstructed,Infinity]-SetPrecision[peak,Infinity]],
+ 1/2^55, TestID->"binary64 roundtrip cannot identify a physical singleton"]

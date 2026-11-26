@@ -104,9 +104,11 @@ inline auto node(double lo, double hi, std::size_t j, std::size_t count) -> doub
 		return lo;
 	if (j + 1 == count)
 		return hi;
-	return std::midpoint(lo, hi) - (hi - lo) / 2 *
-	       std::cos(std::numbers::pi * static_cast<double>(j) /
-	                static_cast<double>(count - 1));
+	auto const fraction =
+	    (1 - std::cos(std::numbers::pi * static_cast<double>(j) /
+	                  static_cast<double>(count - 1))) /
+	    2;
+	return std::lerp(lo, hi, fraction);
 }
 inline auto model(std::vector<Sample> const& samples,
                   std::span<int const> indices, int degree, double beta) -> Model {
@@ -312,20 +314,27 @@ auto solve(Request const& request, Target const& target) -> Construction {
 			})) samples.push_back(sample);
 			return true;
 		};
-		auto scaled_target = [&](double y) {
+		auto scaled_target = [&](double physical_point) {
 			++*output.target_evaluations;
 			++*output.target_point_evaluations;
-			return request.output_scale * target(request.target_parameters.map_center + request.target_parameters.map_radius * y);
+			return request.output_scale * target(physical_point);
 		};
+		// Evaluate fitting targets at their declared physical nodes. Rebuilding
+		// a physical singleton from its rounded standard coordinate can erase
+		// an isolated target or change a discontinuous endpoint's value.
 		for (std::size_t piece = 0; piece < pieces; ++piece) {
 			auto const fitting = piece < request.fitting_set.size();
-			auto const lo = fitting ? (request.fitting_set[piece][0] - request.target_parameters.map_center) / request.target_parameters.map_radius : -1;
-			auto const hi = fitting ? (request.fitting_set[piece][1] - request.target_parameters.map_center) / request.target_parameters.map_radius : 1;
+			auto const lo = fitting ? request.fitting_set[piece][0] : -1;
+			auto const hi = fitting ? request.fitting_set[piece][1] : 1;
 			auto const count = lo == hi ? std::size_t{1} : initial_nodes;
 			for (std::size_t j = 0; j < count; ++j) {
 				if (!budget.charge(static_cast<std::size_t>(request.degree + 2))) return output;
-				auto const y = node(lo, hi, j, count);
-				auto const value = fitting ? scaled_target(y) : 0;
+				auto const point = node(lo, hi, j, count);
+				auto const y = fitting
+				                   ? (point - request.target_parameters.map_center) /
+				                         request.target_parameters.map_radius
+				                   : point;
+				auto const value = fitting ? scaled_target(point) : 0;
 				if (!std::isfinite(value)) { budget.stop("invalid_request", "nonfinite_target"); return output; }
 				if (!append({y, value, fitting})) return output;
 			}
@@ -373,15 +382,19 @@ auto solve(Request const& request, Target const& target) -> Construction {
 			bool violated{};
 			for (std::size_t piece = 0; piece < pieces; ++piece) {
 				auto const fitting = piece < request.fitting_set.size();
-				auto const lo = fitting ? (request.fitting_set[piece][0] - request.target_parameters.map_center) / request.target_parameters.map_radius : -1;
-				auto const hi = fitting ? (request.fitting_set[piece][1] - request.target_parameters.map_center) / request.target_parameters.map_radius : 1;
+				auto const lo = fitting ? request.fitting_set[piece][0] : -1;
+				auto const hi = fitting ? request.fitting_set[piece][1] : 1;
 				auto const count = lo == hi ? std::size_t{1} : controls.separation_nodes;
 				auto witness = Sample{};
 				double maximum = -1;
 				for (std::size_t j = 0; j < count; ++j) {
 					if (!budget.charge(static_cast<std::size_t>(request.degree + 2))) return output;
-					auto const y = node(lo, hi, j, count);
-					auto const value = fitting ? scaled_target(y) : 0;
+					auto const point = node(lo, hi, j, count);
+					auto const y = fitting
+					                   ? (point - request.target_parameters.map_center) /
+					                         request.target_parameters.map_radius
+					                   : point;
+					auto const value = fitting ? scaled_target(point) : 0;
 					auto const error = std::abs(evaluate(evaluated, y) - value);
 					++output.constrained->separation_evaluations;
 					if (!std::isfinite(error)) { budget.stop("nonconvergence", "nonfinite_separation"); return output; }
