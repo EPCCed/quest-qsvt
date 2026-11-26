@@ -205,7 +205,16 @@ TEST_CASE("Remez Hamiltonian zero time gives the exact constant target",
 	INFO("termination=" << result.optimizer_termination.value_or("absent"));
 	REQUIRE_FALSE(result.failure);
 	REQUIRE(result.coefficients.size() == 1);
-	CHECK(result.coefficients[0] == input.output_scale);
+	// Remez's floating-point linear solve need not return the exact constant's
+	// bits. Eight relative binary64 epsilons allow its rounding while decisively
+	// distinguishing a fit to cos(x), which would ignore the declared zero time.
+	CHECK_THAT(
+			result.coefficients[0],
+			Catch::Matchers::WithinAbs(
+					input.output_scale,
+					8 * std::numeric_limits<double>::epsilon() * input.output_scale));
+	CHECK(result.optimizer_termination == "certified");
+	REQUIRE(result.fitting_uniform_upper_bound);
 }
 
 TEST_CASE("Hamiltonian Remez rejection preserves its optimizer termination",
