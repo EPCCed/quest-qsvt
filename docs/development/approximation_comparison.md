@@ -181,6 +181,10 @@ behavior only.
 
 ## Application interpretation
 
+The separate [Hamiltonian constructor comparison](hamiltonian_comparison.md)
+adds Jacobi–Anger prototypes, explicit tail-degree requests, and physical
+coherent-circuit validation of saved phase artifacts.
+
 The reference applies the reconstructed response to a small diagonal Hermitian
 operator in the declared physical coordinates. Filter inputs place half their
 population on selected points when both selected and rejected points exist.
