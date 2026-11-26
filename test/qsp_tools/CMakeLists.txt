@@ -941,4 +941,6 @@ catch_discover_tests(
 	.xml
 )
 
+add_subdirectory(benchmarks/approximation)
+
 add_subdirectory(benchmarks/hpx_features)
