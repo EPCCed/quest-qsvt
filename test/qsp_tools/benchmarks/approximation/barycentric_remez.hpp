@@ -109,9 +109,67 @@ inline auto evaluate(Trial const& trial, double point, double condition_limit,
 }
 
 inline auto polynomial(std::vector<double> const& coefficients, double point) -> double {
+	if (coefficients.empty()) return 0;
 	auto const view = Eigen::Map<Eigen::VectorXd const>{coefficients.data(),
 	    static_cast<Eigen::Index>(coefficients.size())};
 	return qsp_tools::chebyshev::evaluate_chebyshev(view, point);
+}
+
+inline auto derivative(std::vector<double> const& coefficients) -> std::vector<double> {
+	auto const degree = coefficients.size() - 1;
+	auto result = std::vector<double>(degree);
+	for (std::size_t k = degree; k-- > 0;)
+		result[k] = (k + 2 < degree ? result[k + 2] : 0) +
+		            2 * static_cast<double>(k + 1) * coefficients[k + 1];
+	if (!result.empty()) result.front() /= 2;
+	return result;
+}
+
+struct Sample final { double point{}, error{}; };
+
+// A numerical full exchange. Actual stored-polynomial residuals determine
+// signs and magnitudes; the trial's ideal ordinates are never reused here.
+inline auto exchange(std::vector<Sample> candidates, std::size_t required,
+                     double minimum_magnitude) -> std::vector<double> {
+	std::erase_if(candidates, [=](Sample const& sample) {
+		return sample.error == 0 || std::abs(sample.error) < minimum_magnitude;
+	});
+	if (candidates.empty()) return {};
+	std::ranges::sort(candidates, {}, &Sample::point);
+	auto collapsed = std::vector<Sample>{};
+	collapsed.reserve(candidates.size());
+	for (auto const& sample : candidates) {
+		if (!collapsed.empty() && std::signbit(collapsed.back().error) == std::signbit(sample.error)) {
+			if (std::abs(sample.error) > std::abs(collapsed.back().error)) collapsed.back() = sample;
+		} else collapsed.push_back(sample);
+	}
+	if (collapsed.size() < required) return {};
+	auto const strongest = static_cast<std::size_t>(std::ranges::max_element(collapsed, {},
+	    [](Sample const& sample) { return std::abs(sample.error); }) - collapsed.begin());
+	auto best_begin = std::size_t{};
+	auto best_minimum = -1.0;
+	for (std::size_t begin = 0; begin + required <= collapsed.size(); ++begin) {
+		if (strongest < begin || strongest >= begin + required) continue;
+		auto minimum = std::numeric_limits<double>::infinity();
+		for (std::size_t i = begin; i < begin + required; ++i)
+			minimum = std::min(minimum, std::abs(collapsed[i].error));
+		if (minimum > best_minimum) { best_minimum = minimum; best_begin = begin; }
+	}
+	auto result = std::vector<double>{};
+	result.reserve(required);
+	for (std::size_t i = best_begin; i < best_begin + required; ++i) result.push_back(collapsed[i].point);
+	return result;
+}
+
+inline auto seed_exchange(std::vector<double> nodes, double point) -> std::vector<double> {
+	if (std::ranges::find(nodes, point) != nodes.end()) return {};
+	auto const required = nodes.size();
+	nodes.push_back(point);
+	std::ranges::sort(nodes);
+	auto const inserted = static_cast<std::size_t>(std::ranges::find(nodes, point) - nodes.begin());
+	auto const begin = inserted < required ? std::size_t{} : std::size_t{1};
+	return {nodes.begin() + static_cast<std::ptrdiff_t>(begin),
+	        nodes.begin() + static_cast<std::ptrdiff_t>(begin + required)};
 }
 
 inline auto convert(Trial const& trial, double condition_limit, double& observed_condition)
