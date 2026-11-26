@@ -87,6 +87,7 @@ struct FixedDegreeOptions final {
 };
 
 /** Validated physical mapping and explicit output scaling for a fixed degree.
+ * Mapping and scaling use nearest rounding and restore the caller's mode.
  */
 template <critical_point::interval_real Real>
 class FixedDegreeRequest final {
@@ -109,8 +110,15 @@ class FixedDegreeRequest final {
 		     options.parity != ParityRequirement::odd)) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
-		auto const scale = (Real{1} - options.strict_slack) / options.normalization;
-		if (!std::isfinite(scale) || !(scale > Real{})) {
+		auto scale = remez::detail::with_nearest_rounding(
+				[&]() -> std::expected<Real, remez::RemezFailure> {
+					return (Real{1} - options.strict_slack) / options.normalization;
+				});
+		if (!scale) {
+			return std::unexpected(Failure{.code = FailureCode::construction_failure,
+			                               .remez_cause = scale.error()});
+		}
+		if (!std::isfinite(*scale) || !(*scale > Real{})) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_request});
 		}
 		try {
@@ -133,7 +141,7 @@ class FixedDegreeRequest final {
 			if (!contained || overlap != options.fitting_set.end()) {
 				return std::unexpected(Failure{.code = FailureCode::invalid_request});
 			}
-			return FixedDegreeRequest{std::move(options), std::move(*map), scale};
+			return FixedDegreeRequest{std::move(options), std::move(*map), *scale};
 		} catch (std::bad_alloc const&) {
 			return std::unexpected(Failure{.code = FailureCode::allocation_failure});
 		} catch (std::length_error const&) {

@@ -79,18 +79,8 @@ auto interpolation_fixed(Request const& input,
 				input.constructor_parameters.degree_schedule == "doubling"
 		        ? app::DegreeSchedule::doubling
 		        : app::DegreeSchedule::additive;
-		auto request = [&]() -> std::expected<app::ToleranceRequest<double>, app::Failure> {
-			auto rounding = NativeNearestRounding{};
-			auto failure = [] { return std::unexpected(app::Failure{
-					.code = app::FailureCode::construction_failure,
-					.remez_cause = qsp_tools::remez::RemezFailure::RoundingModeFailure}); };
-			if (!rounding.admitted())
-				return failure();
-			auto result = app::ToleranceRequest<double>::create(std::move(search_options));
-			if (!rounding.restore())
-				return failure();
-			return result;
-		}();
+		auto request =
+				app::ToleranceRequest<double>::create(std::move(search_options));
 		if (!request) {
 			fail(request.error());
 			return output;
