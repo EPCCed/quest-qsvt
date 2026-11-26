@@ -4,7 +4,8 @@
 
 namespace test::approximation_bench {
 template <typename Executor>
-auto filter_construction(Request const& input, Executor const& executor) -> Construction {
+auto filter_construction(Request const& input, Executor const& executor)
+		-> Construction {
 	auto output = Construction{};
 	output.target_evaluations = 0;
 	auto reject = [&](std::string code, std::optional<Resource> resource = {}) {
@@ -14,38 +15,46 @@ auto filter_construction(Request const& input, Executor const& executor) -> Cons
 	auto const& p = input.target_parameters;
 	auto const isolated = input.method == "lin_tong_isolated";
 	if (input.target != (isolated ? "isolated_filter" : "sign") ||
-	    input.degree < (isolated ? 2 : 1) || input.degree % 2 != (isolated ? 0 : 1) ||
-	    !std::isfinite(p.map_radius) || !(p.map_radius > 0) ||
-	    input.strict_slack <= 0 ||
+	    input.degree < (isolated ? 2 : 1) ||
+	    input.degree % 2 != (isolated ? 0 : 1) || !std::isfinite(p.map_radius) ||
+	    !(p.map_radius > 0) || input.strict_slack <= 0 ||
 	    input.output_scale != (1 - input.strict_slack) / input.normalization)
 		return reject("invalid_request");
-	if ((isolated && (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius))) ||
-	    (!isolated && (!std::isfinite(p.transition_width) || !(p.transition_width > 0) ||
-	                   !(p.transition_width < p.map_radius) ||
-	                   !std::isfinite(input.constructor_parameters.smoothing) ||
-	                   !(input.constructor_parameters.smoothing > 0) ||
-	                   input.constructor_parameters.smoothing > 64)))
+	if ((isolated &&
+	     (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius))) ||
+	    (!isolated &&
+	     (!std::isfinite(p.transition_width) || !(p.transition_width > 0) ||
+	      !(p.transition_width < p.map_radius) ||
+	      !std::isfinite(input.constructor_parameters.smoothing) ||
+	      !(input.constructor_parameters.smoothing > 0) ||
+	      input.constructor_parameters.smoothing > 64)))
 		return reject("invalid_request");
 	if (p.center != p.map_center || input.parity != (isolated ? "even" : "odd") ||
 	    input.constructor_parameters.degree_mode != "fixed")
 		return reject("unsupported_request");
 	if (input.degree > 512)
-		return reject("resource_limit", Resource{"degree", static_cast<std::size_t>(input.degree), 512});
+		return reject(
+				"resource_limit",
+				Resource{"degree", static_cast<std::size_t>(input.degree), 512});
 	auto const count = static_cast<std::size_t>(input.degree) + 1;
 	if (count > input.max_coefficients)
-		return reject("resource_limit", Resource{"coefficients", count, input.max_coefficients});
+		return reject("resource_limit",
+		              Resource{"coefficients", count, input.max_coefficients});
 	// Conservative live scalar payload, separate from measured process RSS.
 	auto const bytes = 8 * count * sizeof(double);
 	auto const work = 8 * count * count;
 	if (bytes > input.max_workspace_bytes)
-		return reject("resource_limit", Resource{"bytes", bytes, input.max_workspace_bytes});
+		return reject("resource_limit",
+		              Resource{"bytes", bytes, input.max_workspace_bytes});
 	if (work > input.max_work)
-		return reject("resource_limit", Resource{"logical_work", work, input.max_work});
+		return reject("resource_limit",
+		              Resource{"logical_work", work, input.max_work});
 	output.peak_workspace_bytes = bytes;
 	output.charged_work = work;
 	auto options = qsp_tools::approximation::FixedDegreeOptions<double>{};
 	options.degree = input.degree;
-	options.physical_domain = {input.physical_domain[0], input.physical_domain[1]};
+	options.physical_domain = {input.physical_domain[0],
+	                           input.physical_domain[1]};
 	for (auto const& interval : input.fitting_set)
 		options.fitting_set.emplace_back(interval[0], interval[1]);
 	options.normalization = input.normalization;
@@ -54,7 +63,8 @@ auto filter_construction(Request const& input, Executor const& executor) -> Cons
 	options.max_result_bytes = input.max_workspace_bytes;
 	options.parity = isolated ? qsp_tools::approximation::ParityRequirement::even
 	                          : qsp_tools::approximation::ParityRequirement::odd;
-	auto fixed = qsp_tools::approximation::FixedDegreeRequest<double>::create(std::move(options));
+	auto fixed = qsp_tools::approximation::FixedDegreeRequest<double>::create(
+			std::move(options));
 	if (!fixed)
 		return reject("invalid_request");
 	if (fixed->domain_map().center() != p.map_center ||
@@ -75,19 +85,24 @@ auto filter_construction(Request const& input, Executor const& executor) -> Cons
 	auto result = [&] {
 		if (isolated)
 			return qsp_tools::approximation::approximate(
-					executor, filters::LinTongIsolated{p.gap / p.map_radius}, target, *fixed);
+					executor, filters::LinTongIsolated{p.gap / p.map_radius}, target,
+					*fixed);
 		return qsp_tools::approximation::approximate(
-				executor, filters::RuleGaussianSign{input.constructor_parameters.smoothing},
+				executor,
+				filters::RuleGaussianSign{input.constructor_parameters.smoothing},
 				target, *fixed);
 	}();
 	output.elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::steady_clock::now() - begin).count();
+													std::chrono::steady_clock::now() - begin)
+	                        .count();
 	if (!result) {
-		output.failure = Failure{"approximation", approximation_code(result.error().code), 0, {}};
+		output.failure = Failure{
+				"approximation", approximation_code(result.error().code), 0, {}};
 		return output;
 	}
 	output.output_owned_bytes = result->modeled_storage_bytes();
-	output.coefficients.assign(result->coefficients().begin(), result->coefficients().end());
+	output.coefficients.assign(result->coefficients().begin(),
+	                           result->coefficients().end());
 	return output;
 }
 }  // namespace test::approximation_bench
