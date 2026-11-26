@@ -93,3 +93,49 @@ TEST_CASE("Interpolation callable clocks are restricted to separate profiling",
 	CHECK(timing.coefficients == rss.coefficients);
 	CHECK(timing.coefficients == profile.coefficients);
 }
+
+TEST_CASE(
+		"Native interpolation distinguishes completed fixed degree from sampled "
+		"tolerance acceptance",
+		"[approximation][interpolation]") {
+	using namespace test::approximation_bench;
+	auto request = Request{};
+	request.method = "interpolation_extrema_fft";
+	SECTION("extrema") {}
+	SECTION("roots") {
+		request.method = "interpolation_roots_fft";
+	}
+	request.target = "cosine";
+	request.parity = "even";
+	request.degree = 4;
+	request.normalization = 4;
+	request.constructor_parameters.approximation_tolerance = 1e-8;
+	request.constructor_parameters.sampling_nodes = 17;
+	request.constructor_parameters.degree_schedule = "doubling";
+	request.constructor_parameters.max_degree = 16;
+	auto fixed = construct(request, Sequenced{});
+	REQUIRE_FALSE(fixed.failure);
+	REQUIRE(fixed.interpolation);
+	CHECK(fixed.coefficients.size() == 5);
+	CHECK_FALSE(fixed.interpolation->sampled_error_estimate);
+	request.constructor_parameters.degree_mode = "tolerance";
+	auto searched = construct(request, Sequenced{});
+	REQUIRE_FALSE(searched.failure);
+	REQUIRE(searched.interpolation);
+	REQUIRE(searched.interpolation->sampled_error_estimate);
+	CHECK(parse_scalar(*searched.interpolation->sampled_error_estimate) <= 1e-8);
+	CHECK(searched.coefficients.size() == 9);
+	CHECK(searched.interpolation->target_calls ==
+	      (request.method == "interpolation_extrema_fft" ? 9U : 13U));
+	CHECK(searched.interpolation->validation_calls == 34);
+	CHECK(searched.target_point_evaluations ==
+	      searched.interpolation->target_calls + 34U);
+	CHECK_FALSE(searched.fitting_uniform_upper_bound);
+	request.constructor_parameters.max_degree = 4;
+	auto exhausted = construct(request, Sequenced{});
+	REQUIRE(exhausted.failure);
+	REQUIRE(exhausted.failure->exhausted);
+	CHECK(exhausted.failure->exhausted->unit == "degree");
+	CHECK(exhausted.failure->exhausted->requested == 8);
+	CHECK(exhausted.coefficients.empty());
+}
