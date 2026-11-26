@@ -176,6 +176,7 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	row.construction_peak_workspace_bytes = made.peak_workspace_bytes;
 	row.construction_numerical_tail_log_estimate = made.numerical_tail_log_estimate;
 	row.construction_first_omitted_order = made.first_omitted_order;
+	row.construction_interpolation = std::move(made.interpolation);
 	row.fitting_uniform_upper_bound = made.fitting_uniform_upper_bound;
 	row.minimax_optimality_gap = made.minimax_optimality_gap;
 	row.optimizer_termination = made.optimizer_termination;
