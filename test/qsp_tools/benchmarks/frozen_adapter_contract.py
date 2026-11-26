@@ -1408,6 +1408,16 @@ def _ninja_rule_evidence(
                     paths_only=False,
                 )
             )
+    for edge in edges:
+        if not edge.rule.startswith("CXX_EXECUTABLE_LINKER"):
+            continue
+        operands = _link_value_tokens(
+            edge.variables.get("LINK_LIBRARIES", ""), "HPX link operands", paths_only=False,
+        )
+        if any(re.fullmatch(r"libhpx(?:_core)?\.so(?:\.[0-9.]+)?|libhpx_init\.a", Path(token).name) for token in operands):
+            flags = _parse_flag_value(edge.variables.get("LINK_FLAGS", ""), "HPX link flags")
+            if "-pthread" not in flags:
+                raise FrozenAdapterError("HPX linker option vector omits its declared pthread runtime")
     for edge, name, encoded in (
         (edge, name, encoded)
         for edge in edges
@@ -1883,13 +1893,41 @@ def attest_build_dependency_usage(
     """Bind actual Ninja header inputs and linked libraries to their file inventory."""
     build_dir = Path(evidence["build_dir"])
     ninja = Path(evidence["cache"]["make_program"])
+    additional_inputs: set[str] = set()
     try:
         compilation_inputs = []
         for item in evidence["rules"]["compile_inputs"]:
             compilation_inputs.extend(provenance.inspect_compilation_dependency_inputs(
                 build_dir, Path(item["object_output"]), ninja=ninja,
             ))
-        linked = [Path(item["resolved_path"]) for item in evidence["rules"]["linked_files"]]
+        declarations = evidence["rules"].get("declared_link_options", [])
+        if declarations:
+            roots = {item["id"]: Path(item["absolute_path"]) for item in build["dependency_provenance"]["roots"]}
+            inventory = {
+                str((roots[item["root_id"]] / item["path"]).resolve()): item["sha256"]
+                for item in build["dependency_provenance"]["identity_files"]
+            }
+            for declaration in declarations:
+                for item in declaration["package_files"]:
+                    path = str(Path(item["path"]).resolve(strict=True))
+                    if inventory.get(path) != item["sha256"] or _sha256_file(Path(path)) != item["sha256"]:
+                        raise FrozenAdapterError("HPX option declaration is absent from pinned dependency evidence or changed")
+                    additional_inputs.add(path)
+        # These system libraries are selected by the exact compiler driver.
+        # Re-resolve the complete closure; a broad filesystem prefix exemption
+        # would allow an unrelated library to evade dependency admission.
+        runtime_tokens = {"-lpthread", "-lc", "-ldl", "-lrt"}
+        runtime_records = [item for item in evidence["rules"]["linked_files"] if item["path"] in runtime_tokens]
+        if runtime_records:
+            provenance.verify_toolchain_provenance(build)
+            compiler = Path(evidence["cache"]["cxx_compiler"])
+            if compiler.resolve() != Path(build["toolchain_provenance"]["compilers"]["cxx"]["invoked_path"]).resolve():
+                raise FrozenAdapterError("runtime compiler differs from pinned toolchain")
+            for item in runtime_records:
+                if _runtime_library_evidence(item["path"], compiler) != item:
+                    raise FrozenAdapterError("compiler runtime closure changed")
+                additional_inputs.update(str(Path(member["resolved_path"]).resolve()) for member in item["closure"])
+        linked = [Path(item["resolved_path"]) for item in evidence["rules"]["linked_files"] if item["path"] not in runtime_tokens]
         consumed = provenance.verify_dependency_usage_attested(
             build=build, compilation_inputs=compilation_inputs,
             link_argv=[], linked_libraries=linked,
@@ -1900,7 +1938,7 @@ def attest_build_dependency_usage(
     # Generated and ignored project headers also influence compilation. Keep
     # their bytes in the live contract even though they require no external
     # dependency-prefix record.
-    all_inputs = sorted(set(consumed) | {str(path.resolve()) for path in compilation_inputs})
+    all_inputs = sorted(set(consumed) | additional_inputs | {str(path.resolve()) for path in compilation_inputs})
     return [{"path": value, "sha256": _sha256_file(Path(value))} for value in all_inputs]
 
 
