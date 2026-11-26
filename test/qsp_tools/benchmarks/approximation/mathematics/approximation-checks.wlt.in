@@ -1,0 +1,6 @@
+(* Prepared include path is bound in preparation.json; supports AgentTools wrappers. *)
+Get[@CHECK_SOURCE@];
+VerificationTest[ApproximationReview`report["all_exact_checks_pass"],True,TestID->"31 exact mathematical checks"]
+VerificationTest[Length[ApproximationReview`report["fixture_rounding"]],68,TestID->"68 independently recovered noncatalog components"]
+VerificationTest[ApproximationReview`roundBinary64 /@ {0,1,1+2^-53,1+3*2^-53},{0,1,1,1+2^-51},TestID->"exact nearest-even halfway cases"]
+VerificationTest[And@@Lookup[ApproximationReview`report["numerical_jacobi_anger"],"sample_below_formula"],True,TestID->"small sampled Bessel checks; numerical only"]
