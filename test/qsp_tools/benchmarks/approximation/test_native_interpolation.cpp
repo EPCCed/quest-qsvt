@@ -1,7 +1,45 @@
 #include "native_dispatch.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <cfenv>
 #include <cmath>
+
+TEST_CASE(
+		"Native interpolation preserves canonical normalization under directed rounding",
+		"[approximation][interpolation_normalization]") {
+	using namespace test::approximation_bench;
+	struct Restore final {
+		int mode{std::fegetround()};
+		~Restore() { static_cast<void>(std::fesetround(mode)); }
+	} restore;
+	REQUIRE(restore.mode != -1);
+	auto request = Request{};
+	request.method = "interpolation_extrema_fft";
+	SECTION("extrema") {}
+	SECTION("roots") { request.method = "interpolation_roots_fft"; }
+	request.target = "cosine";
+	request.parity = "even";
+	request.degree = 0;
+	request.normalization = 3;
+	request.strict_slack = 0x1.5555555555555p-1;
+	request.output_scale = 0x1.c71c71c71c71dp-4;
+	request.constructor_parameters.approximation_tolerance = 0.2;
+	request.constructor_parameters.max_degree = 0;
+	request.constructor_parameters.sampling_nodes = 3;
+	REQUIRE(std::fesetround(FE_UPWARD) == 0);
+	CHECK_NOTHROW(metadata(request));
+	for (auto const mode : {"fixed", "tolerance"}) {
+		CAPTURE(mode, request.method);
+		request.constructor_parameters.degree_mode = mode;
+		auto result = construct(request, Sequenced{});
+		REQUIRE_FALSE(result.failure);
+		REQUIRE(result.coefficients.size() == 1);
+		// Both degree-zero grids sample cos(0)=1 exactly, so this checks
+		// request scaling independently of any transform approximation.
+		CHECK(result.coefficients[0] == request.output_scale);
+		CHECK(std::fegetround() == FE_UPWARD);
+	}
+}
 
 TEST_CASE(
 		"Extrema interpolation constructs a normalized even cosine from point "
