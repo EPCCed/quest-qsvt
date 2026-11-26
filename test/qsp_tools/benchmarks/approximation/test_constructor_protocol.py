@@ -1,8 +1,10 @@
 """Typed constructed candidates use the same campaign boundary as fixtures."""
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import unittest
+from tempfile import TemporaryDirectory
 
 from approximation_campaign import digest, load_manifest, plan_campaign
 
@@ -10,6 +12,27 @@ HERE = Path(__file__).resolve().parent
 
 
 class ConstructorProtocol(unittest.TestCase):
+    def test_explicit_paired_remez_replaces_only_implicit_comparator(self):
+        manifest = deepcopy(load_manifest(HERE / "baseline-v1.json"))
+        case = deepcopy(next(c for c in manifest["cases"] if c["family"] == "hamiltonian"))
+        candidate = {"candidate_id": "paired-remez", "method": "certified_remez",
+            "components": [{"name": name, "target": "hamiltonian_"+name,
+                "parity": "unrestricted", "route": "phases", "degree": degree}
+                for name, degree in (("cosine", 8), ("sine", 9))]}
+        candidate["sha256"] = digest(candidate)
+        case["candidates"] = [candidate]
+        manifest["cases"], manifest["diagnostic_controls"] = [case], []
+        manifest["sha256"] = digest({k: v for k, v in manifest.items() if k != "sha256"})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "paired-remez.json"
+            path.write_text(json.dumps(manifest))
+            loaded = load_manifest(path)
+        jobs = plan_campaign(loaded, "smoke", ["sequenced"], 2)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual([x["target"] for x in jobs[0]["components"]],
+                         ["hamiltonian_cosine", "hamiltonian_sine"])
+        self.assertTrue(all(x["parity"] == "unrestricted" for x in jobs[0]["components"]))
+
     def test_baseline_bytes_and_request_identities_remain_immutable(self):
         # Qualified .25 campaign at 8d6a87d, both policies, two HPX workers.
         self.assertEqual(hashlib.sha256((HERE / "baseline-v1.json").read_bytes()).hexdigest(),

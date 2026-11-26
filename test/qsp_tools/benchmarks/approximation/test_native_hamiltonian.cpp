@@ -186,6 +186,29 @@ TEST_CASE("Hamiltonian degree work bytes and precision limits are distinct",
 	REQUIRE(result.failure);
 	CHECK(result.failure->code == "unresolved_requested_accuracy");
 }
+
+TEST_CASE("Remez Hamiltonian components use the declared effective time",
+          "[approximation][hamiltonian][remez-time]") {
+	auto input = hamiltonian_request();
+	input.method = "certified_remez";
+	input.parity = "unrestricted";
+	input.target_parameters.effective_time = 2;
+	input.degree = 8;
+	auto const result = bench::construct(input, bench::Sequenced{});
+	REQUIRE_FALSE(result.failure);
+	REQUIRE_FALSE(result.coefficients.empty());
+	for (double x : {-1.0, 0.5, 1.0}) {
+		double first = 0, second = 0;
+		for (std::size_t n = result.coefficients.size() - 1; n > 0; --n) {
+			auto const next = result.coefficients[n] + 2 * x * first - second;
+			second = first;
+			first = next;
+		}
+		CHECK_THAT(
+				result.coefficients[0] + x * first - second,
+				Catch::Matchers::WithinAbs(input.output_scale * std::cos(2 * x), 1e-5));
+	}
+}
 }  // namespace
 
 TEST_CASE(
