@@ -128,9 +128,9 @@ def inspect_toolchain_provenance(build: dict[str, Any]) -> dict[str, Any]:
             item["absolute_path"] for item in record["configuration_files"]
         }:
             raise CampaignRunError("compiler configuration input inventory changed")
-        if not {str(path.resolve()) for path in discovered_support}.issubset({
+        if {str(path.resolve()) for path in discovered_support} != {
             item["absolute_path"] for item in record["support_files"]
-        }):
+        }:
             raise CampaignRunError("compiler wrapper support input inventory changed")
         checked = dict(record)
         for path_key, hash_key in (
@@ -861,6 +861,48 @@ def _compiler_identity(compiler: Path) -> dict[str, str]:
     return {"id": compiler_id, "version": match.group(1), "target": target}
 
 
+def _nix_gnu_header_inputs(invoked: Path, underlying: Path, support_root: Path) -> list[Path]:
+    """Inventory the pinned GNU provider's headers, including libc's symlinks.
+
+    Wrapper metadata identifies libc; driver queries identify intrinsic header
+    directories. Every discovered terminal is captured before compilation and
+    rediscovered during verification. No consumed path receives a root-wide
+    exemption from the exact input inventory.
+    """
+    prefix = underlying.resolve().parent.parent
+    if not (prefix / "lib/gcc").is_dir():
+        return []
+    identity = _compiler_identity(invoked)
+    if identity["id"] != "GNU" or "linux" not in identity["target"]:
+        return []
+    roots = [prefix / "include"] if (prefix / "include").is_dir() else []
+    for name in ("include", "include-fixed"):
+        try:
+            value = subprocess.run(
+                [str(invoked), "-print-file-name=" + name], check=True,
+                capture_output=True, text=True,
+                env={"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"},
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise CampaignRunError("cannot inspect GNU compiler header directory") from error
+        if value == name:
+            continue
+        path = Path(value)
+        if not path.is_absolute() or not path.is_dir() or not path.resolve().is_relative_to(prefix):
+            raise CampaignRunError("GNU intrinsic headers escape the pinned compiler provider")
+        roots.append(path)
+    libc_record = support_root / "orig-libc-dev"
+    if libc_record.is_file():
+        libc = Path(libc_record.read_text().strip())
+        if not libc.is_absolute() or not (libc / "include").is_dir():
+            raise CampaignRunError("pinned compiler libc header provider is invalid")
+        roots.append(libc / "include")
+    # Follow the package's actual include-directory symlinks (for example
+    # glibc's linux/asm headers). Exact rediscovery below catches retargeting,
+    # added inputs, removed inputs, and changed terminal bytes.
+    return sorted({path.resolve() for root in roots for path in _dependency_files(root)})
+
+
 def _compiler_wrapper_inputs(invoked: Path) -> tuple[Path, list[Path]]:
     """Resolve a Nix cc-wrapper to its real compiler and complete support tree."""
 
@@ -883,7 +925,8 @@ def _compiler_wrapper_inputs(invoked: Path) -> tuple[Path, list[Path]]:
     support = sorted(path for path in support_root.rglob("*") if path.is_file())
     if original_record not in support:
         raise CampaignRunError("Nix compiler wrapper support inventory is incomplete")
-    return underlying.resolve(), support
+    support.extend(_nix_gnu_header_inputs(invoked, underlying, support_root))
+    return underlying.resolve(), sorted({path.resolve() for path in support})
 
 
 def inspect_compilation_dependency_inputs(
