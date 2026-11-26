@@ -24,6 +24,18 @@ struct ConstructorParameters final {
 	std::size_t sampling_nodes{};
 	std::string degree_mode{"fixed"};
 	int max_degree{32767};
+	std::string resolution_policy{"sampled"}, degree_schedule{"additive"};
+	int degree_step{1};
+	double coefficient_tolerance{1e-12};
+};
+// Observed interpolation resolution is separate from uniform error evidence.
+struct InterpolationEvidence final {
+	std::size_t sample_count{}, target_calls{}, reused_samples{};
+	std::size_t retained_sample_bytes{}, peak_sample_bytes{};
+	std::size_t effective_degree{}, resolution_cutoff{};
+	std::string coefficient_tail_estimate;
+	bool coefficient_resolution{};
+	std::optional<std::string> refinement_agreement_estimate;
 };
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
@@ -93,6 +105,7 @@ struct Row final {
 	// outward-rounded certificate for stored coefficients or synthesized output.
 	std::optional<std::string> construction_numerical_tail_log_estimate;
 	std::optional<std::size_t> construction_first_omitted_order;
+	std::optional<InterpolationEvidence> construction_interpolation;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -127,6 +140,7 @@ struct Construction final {
 	std::optional<std::size_t> charged_work, peak_workspace_bytes;
 	std::optional<std::string> numerical_tail_log_estimate;
 	std::optional<std::size_t> first_omitted_order;
+	std::optional<InterpolationEvidence> interpolation;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };
