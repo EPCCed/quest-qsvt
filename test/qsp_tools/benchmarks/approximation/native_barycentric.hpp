@@ -18,6 +18,12 @@ inline auto barycentric_construction(Request const& request) -> Construction {
 	auto reject = [&](std::string code, std::optional<Resource> resource = {}) {
 		output.failure = Failure{"approximation", std::move(code), 0, resource};
 	};
+	auto exhausted_iterations = [&] {
+		output.optimizer_termination = "iteration_limit";
+		auto const available = request.constructor_parameters.max_optimizer_iterations;
+		if (available == std::numeric_limits<std::size_t>::max()) reject("resource_overflow");
+		else reject("nonconvergence", Resource{"iterations", available + 1, available});
+	};
 	auto finish = [&] {
 		if (!rounding.restore()) reject("rounding_mode_failure");
 		if (output.failure && !request.constructor_parameters.retain_candidate_on_failure) {
@@ -86,7 +92,11 @@ inline auto barycentric_construction(Request const& request) -> Construction {
 				nodes[i] = i == 0 ? -1 : i + 1 == references ? 1
 				    : -std::cos(std::numbers::pi * static_cast<double>(i) / static_cast<double>(references - 1));
 		}
-		if (nodes.size() != references) { reject("invalid_references"); return finish(); }
+		if (nodes.size() != references ||
+		    !std::ranges::all_of(nodes, [](double x) { return std::isfinite(x) && std::abs(x) <= 1; }) ||
+		    std::ranges::adjacent_find(nodes, std::greater_equal{}) != nodes.end()) {
+			reject("invalid_references"); return finish();
+		}
 		auto target = [&](double point) {
 			++*output.target_evaluations; ++*output.target_point_evaluations;
 			auto const physical = std::lerp(request.physical_domain[0], request.physical_domain[1], (point + 1) / 2);
@@ -189,6 +199,9 @@ inline auto barycentric_construction(Request const& request) -> Construction {
 			if (fitting_error <= controls.optimizer_tolerance || (alternating && gap <= controls.optimizer_tolerance)) {
 				output.optimizer_termination = "numerical_convergence"; return finish();
 			}
+			if (iteration + 1 == controls.max_optimizer_iterations) {
+				exhausted_iterations(); return finish();
+			}
 			if (!charge(candidates.size() * references + candidates.size())) return finish();
 			nodes = barycentric::exchange(std::move(candidates), references,
 			    std::max(0.0, std::abs(trial->level) - controls.optimizer_tolerance));
@@ -198,8 +211,7 @@ inline auto barycentric_construction(Request const& request) -> Construction {
 			if (nodes == trial->nodes) { reject("stalled_reference_exchange"); return finish(); }
 			previous_level = std::abs(trial->level);
 		}
-		output.optimizer_termination = "iteration_limit";
-		reject("nonconvergence");
+		exhausted_iterations();
 	} catch (std::bad_alloc const&) { reject("allocation_failure"); }
 	catch (std::length_error const&) { reject("allocation_failure"); }
 	return finish();
