@@ -44,11 +44,11 @@ struct State final {
 	std::vector<BlockObservation> observations;
 };
 
-// The pinned value-returning bulk API owns a detached operation. Its result
-// futures can become ready before that operation destroys its callable. Keep
-// the graph activity alive with every callable copy, including queued work;
-// destroy its state reference before releasing the activity lease.
-struct BulkOwnership final {
+// Pinned bulk operations and make_future receivers can publish readiness before
+// destroying their callables. Keep the graph activity alive with every callable
+// copy, including queued work; destroy the state reference before releasing the
+// activity lease.
+struct OperationOwnership final {
 	graph::implementation::GraphActivityCounter::Lease activity;
 	std::shared_ptr<State> state;
 };
@@ -227,8 +227,8 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 			if constexpr (mode == Mode::bulk) {
 				// Value-returning bulk retains the existing indexed join. The void
 				// aggregate fast path is a different experiment and is not measured.
-				auto ownership = std::make_shared<BulkOwnership>(
-						BulkOwnership{context->begin_activity(), state});
+				auto ownership = std::make_shared<OperationOwnership>(
+						OperationOwnership{context->begin_activity(), state});
 				auto futures = executor.bulk_async_execute(
 						[ownership = std::move(ownership)](std::size_t index) {
 							return scoped_evaluate<Observe>(*ownership->state, index);
@@ -258,9 +258,16 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 				                  .on(executor).with(parameter),
 				              indices.begin(), indices.end(), hpx::medium_task(body)).get();
 			} else {
+				auto ownership = std::make_shared<OperationOwnership>(
+						OperationOwnership{context->begin_activity(), state});
+				auto sender_body = [ownership](std::size_t index) {
+					ownership->state->outcomes[index] =
+							scoped_evaluate<Observe>(*ownership->state, index);
+				};
 				auto sender = ex::then(
-						ex::bulk(ex::schedule(executor.sched()), indices.size(), body),
-						[state] { return fold(*state); });
+						ex::bulk(ex::schedule(executor.sched()), indices.size(),
+						         std::move(sender_body)),
+						[ownership = std::move(ownership)] { return fold(*ownership->state); });
 				auto future = normalized_future(std::move(sender));
 #if defined(HPX_FEATURE_TRIAL_FAULT_PROBE)
 				fault_probe::after_sender_launch(future);
@@ -274,7 +281,7 @@ auto run_impl(graph::ScheduledExecutor const& executor, Values input,
 	try {
 		result = execute();
 	} catch (...) {
-		// The launch temporary has unwound here. A retained bulk callable owns
+		// The launch temporary has unwound here. A retained operation owns
 		// the activity until its accepted work and captures are destroyed, even
 		// when later reserve/join bookkeeping or submission throws.
 		context->when_idle().get();
