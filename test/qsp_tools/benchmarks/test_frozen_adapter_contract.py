@@ -92,9 +92,13 @@ def _fake_toolchain(root: Path) -> dict[str, object]:
     math_runtime = root / "lib/libm.so"
     math_terminal = root / "lib/libm.so.6"
     math_vector = root / "lib/libmvec.so.1"
+    pthread_runtime = root / "lib/libpthread.a"
+    libc_runtime = root / "lib/libc.so"
+    libc_terminal = root / "lib/libc.so.6"
     runtime.parent.mkdir()
     runtime.write_text("GROUP ( libgcc_s.so.1 -lgcc )\n")
     math_runtime.write_text("GROUP ( libm.so.6 AS_NEEDED ( libmvec.so.1 ) )\n")
+    libc_runtime.write_text("GROUP ( libc.so.6 )\n")
     for terminal in (
         atomic_runtime,
         scientific_runtime,
@@ -102,6 +106,8 @@ def _fake_toolchain(root: Path) -> dict[str, object]:
         gcc_s_terminal,
         math_terminal,
         math_vector,
+        pthread_runtime,
+        libc_terminal,
     ):
         terminal.write_bytes(b"!<arch>\nfixture runtime\n")
     gcc_s_runtime.symlink_to(gcc_s_terminal.name)
@@ -120,6 +126,9 @@ def _fake_toolchain(root: Path) -> dict[str, object]:
         f"  -print-file-name=libgcc.a) printf '{gcc_runtime}\\n' ;;\n"
         f"  -print-file-name=libgcc_s_asneeded.so) printf '{runtime}\\n' ;;\n"
         f"  -print-file-name=libm.so) printf '{math_runtime}\\n' ;;\n"
+        f"  -print-file-name=libpthread.a) printf '{pthread_runtime}\\n' ;;\n"
+        f"  -print-file-name=libc.so) printf '{libc_runtime}\\n' ;;\n"
+        "  -dumpspecs) printf '*lib:\\n%%{pthread:-lpthread} -lc\\n' ;;\n"
         "  -print-file-name=*) printf '%s\\n' \"${1#-print-file-name=}\" ;;\n"
         "  --version) printf 'g++ (fixture) 16.1.1\\n' ;;\n"
         "esac\n"
@@ -292,6 +301,37 @@ def _fake_build_tree(
     )
     (build / "fixture-deps.txt").write_text("object: #deps 1\n    " + str(source.resolve()) + "\n")
     return build
+
+
+def _fake_hpx_link_package(root: Path) -> tuple[Path, list[Path]]:
+    """Relevant imported records from the pinned HPX 2.0 generated package."""
+    prefix = root / "hpx"
+    config = prefix / "lib/cmake/HPX"
+    config.mkdir(parents=True)
+    libraries = [prefix / "lib" / name for name in (
+        "libhpx.so.2.0.0", "libhpx_core.so", "libhpx_init.a",
+    )]
+    for library in libraries:
+        library.write_bytes(b"!<arch>\nfixture HPX library\n")
+    (config / "HPXInternalTargets.cmake").write_text(
+        'set_target_properties(HPXInternal::hpx_private_flags PROPERTIES\n'
+        '  INTERFACE_LINK_OPTIONS "\\$<\\$<STREQUAL:\\$<TARGET_PROPERTY:TYPE>,SHARED_LIBRARY>:-Wl,-z,defs>;'
+        '\\$<\\$<STREQUAL:\\$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-Wl,-z,defs>;'
+        '\\$<\\$<STREQUAL:\\$<TARGET_PROPERTY:TYPE>,SHARED_LIBRARY>:-fvisibility=hidden>;'
+        '\\$<\\$<STREQUAL:\\$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-fvisibility=hidden>"\n)\n'
+        'set_target_properties(HPXInternal::hpx_public_flags PROPERTIES\n'
+        '  INTERFACE_LINK_OPTIONS "-pthread"\n)\n'
+        'set_target_properties(HPXInternal::hpx_full PROPERTIES\n'
+        '  INTERFACE_LINK_LIBRARIES "HPXInternal::hpx_public_flags;HPXInternal::hpx_core"\n)\n'
+        'set_target_properties(HPXInternal::hpx_init PROPERTIES\n'
+        '  INTERFACE_LINK_LIBRARIES "\\$<LINK_ONLY:HPXInternal::hpx_full>;\\$<LINK_ONLY:HPXInternal::hpx_private_flags>"\n)\n'
+    )
+    (config / "HPXInternalTargets-release.cmake").write_text("".join(
+        f'set_target_properties(HPXInternal::{target} PROPERTIES\n'
+        f'  IMPORTED_LOCATION_RELEASE "{library}"\n)\n'
+        for target, library in zip(("hpx_full", "hpx_core", "hpx_init"), libraries)
+    ))
+    return prefix, libraries
 
 
 def _description(generation: str, identity: str = "a" * 64) -> dict[str, object]:
@@ -697,6 +737,47 @@ class FrozenAdapterContractTests(unittest.TestCase):
             self.assertEqual(
                 evidence["rules"]["rpath_directories"][0]["path"],
                 str(library_root.resolve()),
+            )
+
+    def test_build_tree_attests_declared_hpx_link_options_and_pthread_bytes(self) -> None:
+        """The actual HPX executable option vector needs package and runtime evidence."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            hpx, libraries = _fake_hpx_link_package(root)
+            flags = ["-pthread", "-Wl,-z,defs", "-fvisibility=hidden"]
+            build = _fake_build_tree(
+                root, "hpx-flags", cxx=cxx, link_flags=flags,
+                link_libraries=[str(path) for path in libraries],
+            )
+            evidence = frozen._build_tree_evidence(
+                build, ["cmake", "-S", "/source"],
+                release_flags=_RELEASE_FLAGS,
+                interprocedural_optimization=False, openmp=False,
+                expected_cxx=cxx,
+                expected_cmake=Path(toolchain["cmake_executable"]),
+                expected_ninja=Path(toolchain["ninja_executable"]),
+                attested_include_roots=(build,),
+                attested_library_roots=(build, hpx),
+                attested_dependency_roots=(hpx,),
+                expected_executable_output="hpx-flags",
+            )
+            self.assertIn(flags, evidence["rules"]["link_flag_sets"])
+            linked = {record["path"]: record for record in evidence["rules"]["linked_files"]}
+            self.assertEqual(
+                linked["-lpthread"]["sha256"],
+                hashlib.sha256((root / "lib/libpthread.a").read_bytes()).hexdigest(),
+            )
+            self.assertEqual(
+                {Path(record["resolved_path"]).name for record in linked["-lc"]["closure"]},
+                {"libc.so", "libc.so.6"},
+            )
+            declarations = evidence["rules"]["declared_link_options"]
+            self.assertEqual(declarations[0]["options"], flags)
+            self.assertEqual(
+                {Path(item["path"]).name for item in declarations[0]["package_files"]},
+                {"HPXInternalTargets.cmake", "HPXInternalTargets-release.cmake"},
             )
 
     def test_runtime_link_evidence_rejects_implicit_runtime_flags(self) -> None:
