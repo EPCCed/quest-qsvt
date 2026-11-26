@@ -45,6 +45,7 @@ set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL
 	test_native_policy.cpp test_native_failure.cpp test_native_interpolation.cpp
 	test_interpolation_search.cpp
+	test_interpolation_search_failures.cpp
 	test_interpolation_boundaries.cpp
 	test_interpolation_environment.cpp
 	native_common.cpp native_construction_sequenced.cpp native_interpolation_sequenced.cpp)
