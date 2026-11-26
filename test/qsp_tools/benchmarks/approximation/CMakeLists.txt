@@ -51,3 +51,18 @@ target_link_libraries(approximation_native_contract PRIVATE
 qsp_limit_template_test_compilation(approximation_native_contract)
 set_target_properties(approximation_native_contract PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
+
+# Keep deep phase pipeline instantiations separate from constructor TDD.
+add_executable(approximation_constrained_pipeline_contract EXCLUDE_FROM_ALL
+	test_native_constrained_pipeline.cpp native_common.cpp
+	native_phase_sequenced.cpp native_phase_scheduled.cpp
+	native_construction_sequenced.cpp native_construction_scheduled.cpp
+	native_constrained_sequenced.cpp native_constrained_scheduled.cpp)
+target_link_libraries(approximation_constrained_pipeline_contract PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain glaze::glaze qsp_solver qsp_utils HPX::hpx)
+target_compile_definitions(approximation_constrained_pipeline_contract PRIVATE
+	"QUEST_QSVT_BENCH_HPX_VERSION=\"${HPX_VERSION_STRING}\"")
+qsp_limit_template_test_compilation(approximation_constrained_pipeline_contract)
+set_target_properties(approximation_constrained_pipeline_contract PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
