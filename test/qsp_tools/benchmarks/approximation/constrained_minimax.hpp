@@ -11,6 +11,7 @@
 #include <new>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <vector>
 #include "native_contract.hpp"
@@ -101,7 +102,7 @@ inline auto node(double lo, double hi, std::size_t j, std::size_t count) -> doub
 	                static_cast<double>(count - 1));
 }
 inline auto model(std::vector<Sample> const& samples,
-                  std::vector<int> const& indices, int degree, double beta) -> Model {
+                  std::span<int const> indices, int degree, double beta) -> Model {
 	auto const rows = static_cast<Eigen::Index>(2 * samples.size() + 1);
 	auto const columns = static_cast<Eigen::Index>(indices.size() + 1);
 	auto result = Model{Matrix::Zero(rows, columns), Vector::Zero(rows), 0};
@@ -253,8 +254,8 @@ inline auto exchange(Model const& finite, Budget& budget) -> std::optional<Vecto
 	}
 }
 
-template <typename Target>
-auto solve(Request const& request, Method method, Target const& target) -> Construction {
+template <Method Selected, typename Target>
+auto solve(Request const& request, Target const& target) -> Construction {
 	auto output = Construction{};
 	output.constrained.emplace();
 	output.target_evaluations = 0;
@@ -265,9 +266,11 @@ auto solve(Request const& request, Method method, Target const& target) -> Const
 	auto budget = Budget{request, output};
 	try {
 	auto const& controls = request.constructor_parameters;
-	auto indices = std::vector<int>{};
+	auto index_storage = std::array<int, 129>{};
+	std::size_t index_count{};
 	for (int j = 0; j <= request.degree; ++j)
-		if (request.parity == "unrestricted" || (j % 2 == 0) == (request.parity == "even")) indices.push_back(j);
+		if (request.parity == "unrestricted" || (j % 2 == 0) == (request.parity == "even")) index_storage[index_count++] = j;
+	auto const indices = std::span<int const>{index_storage}.first(index_count);
 	auto const dimension = indices.size() + 1;
 	auto const initial_nodes = controls.sampling_nodes == 0 ? 17 : controls.sampling_nodes;
 	auto const pieces = request.fitting_set.size() + 1;
@@ -309,16 +312,19 @@ auto solve(Request const& request, Method method, Target const& target) -> Const
 	for (std::size_t outer = 0; outer < request.max_iterations; ++outer) {
 		auto const rows = 2 * samples.size() + 1;
 		auto const model_scalars = multiply(rows, dimension + 1);
-		auto const solver_scalars = method == Method::simplex
+		auto const solver_scalars = Selected == Method::simplex
 		    ? multiply(rows + 1, 2 * (dimension - 1) + rows + 2)
 		    : multiply(16, multiply(dimension, dimension));
-		auto const scalars = add(add(model_scalars, solver_scalars), add(multiply(12, dimension), rows));
+		auto const scalars = add(add(model_scalars, solver_scalars), add(multiply(12, dimension), multiply(4, rows)));
 		if (!budget.admit(add(budget.retained_bytes, multiply(scalars, sizeof(double)))) ||
 		    !budget.charge(multiply(rows, static_cast<std::size_t>(request.degree + 2)))) return output;
 		auto const finite = model(samples, indices, request.degree, *controls.global_bound);
 		output.constrained->constraint_rows = rows;
 		++output.constrained->outer_iterations;
-		auto solved = method == Method::simplex ? simplex(finite, budget) : exchange(finite, budget);
+		auto solved = [&] {
+			if constexpr (Selected == Method::simplex) return simplex(finite, budget);
+			else return exchange(finite, budget);
+		}();
 		if (!solved) return output;
 		auto const residual = std::max(0.0, (finite.a * *solved - finite.b).maxCoeff());
 		if (!solved->allFinite() || !std::isfinite(residual) ||
