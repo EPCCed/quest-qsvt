@@ -17,16 +17,18 @@ let
     boost = sameCompiler pkgs.boost190;
     jemalloc = sameCompiler pkgs.jemalloc;
     hwloc = pkgs.hwloc;
+    openssl = pkgs.openssl;
+    asio = pkgs.asio;
     stdexec = pkgs.callPackage ./stdexec.nix { inherit hpxSource; };
     # HPX's installed C++ API and shared libraries must use the same runtime as
     # consumers. Keep its local task runtime independent of MPI/networking and
     # QuEST's MPI policy. Use jemalloc consistently in builds and consumers.
-    hpx = (pkgs.hpx.override { inherit stdenv; inherit (final) boost hwloc; }).overrideAttrs (old: {
+    hpx = (pkgs.hpx.override { inherit stdenv; inherit (final) boost hwloc asio; }).overrideAttrs (old: {
       version = "2.0.0";
       src = hpxSource;
       # The nixpkgs HPX 1.11 Asio patch is already incorporated upstream.
       patches = [ ./hpx-external-stdexec.patch ];
-      buildInputs = [ pkgs.asio final.boost ];
+      buildInputs = [ final.asio final.boost ];
       propagatedBuildInputs = (old.propagatedBuildInputs or []) ++ [ final.stdexec final.jemalloc ];
       cmakeFlags = (old.cmakeFlags or []) ++ [
         "-DHPX_WITH_CXX_STANDARD=20"
@@ -93,7 +95,7 @@ let
     };
     range-v3 = pkgs.range-v3;
     cli11 = pkgs.cli11;
-    glaze = pkgs.glaze;
+    glaze = pkgs.glaze.override { inherit (final) openssl; };
     openmp = if darwin then pkgs.llvmPackages_23.openmp else pkgs.llvmPackages.openmp;
     mpi = (pkgs.mpich.override { inherit stdenv; }).overrideAttrs (old:
       lib.optionalAttrs darwin {
@@ -212,14 +214,22 @@ let
     # HPX records hwloc's dev root, but its find module also needs the split
     # library output when CMAKE_LIBRARY_PATH from Nix setup hooks is absent.
     # Select lib explicitly: getDev below preserves an already selected output.
-    ++ [ dependencies.hwloc (lib.getLib dependencies.hwloc) ];
+    ++ [ dependencies.hwloc (lib.getLib dependencies.hwloc) ]
+    # Glaze's installed SSL-enabled config discovers OpenSSL at consumer time.
+    ++ [ dependencies.openssl (lib.getLib dependencies.openssl) ]
+    # HPX's public targets also export Asio headers to consumers.
+    ++ [ dependencies.asio ];
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
     ++ (with dependencies; [ python graphviz mermaid browser ])
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
     ++ lib.optionals darwin [ pkgs.llvmPackages_23.clang-tools ];
   env = {
-    CMAKE_PREFIX_PATH = lib.makeSearchPath "" (map lib.getDev cmakeDependencies);
+    # Keep development discovery order, then expose split libraries from the
+    # same direct package values. Do not derive getLib from selected dev outputs.
+    CMAKE_PREFIX_PATH = lib.makeSearchPath "" (lib.unique (map toString (
+      (map lib.getDev cmakeDependencies) ++ (map lib.getLib cmakeDependencies)
+    )));
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
     PYTHONNOUSERSITE = "1";
     PUPPETEER_EXECUTABLE_PATH = lib.getExe dependencies.browser;
