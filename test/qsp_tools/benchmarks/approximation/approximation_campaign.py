@@ -10,7 +10,8 @@ from approximation_provenance import (load_build_receipt, verify_build_associati
 CONSTRUCTED_METHODS = frozenset({
     "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
     "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
-    "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft"})
+    "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft",
+    "constrained_lp", "constrained_exchange"})
 
 
 def typed_parameters(value, group):
@@ -18,20 +19,27 @@ def typed_parameters(value, group):
     target = {"effective_time", "map_center", "map_radius", "center",
               "half_width", "transition_width", "gap"}
     floating = target if group == "target_parameters" else {
-        "smoothing", "approximation_tolerance", "coefficient_tolerance"}
-    integer = set() if group == "target_parameters" else {"sampling_nodes", "max_degree", "degree_step"}
+        "smoothing", "approximation_tolerance", "coefficient_tolerance", "global_bound", "optimizer_tolerance"}
+    integer = set() if group == "target_parameters" else {
+        "sampling_nodes", "max_degree", "degree_step", "separation_nodes", "max_optimizer_iterations"}
+    boolean = set() if group == "target_parameters" else {"retain_candidate_on_failure"}
     choices = {} if group == "target_parameters" else {
         "degree_mode": {"fixed", "tolerance"},
         "resolution_policy": {"sampled", "coefficient_envelope"},
         "degree_schedule": {"additive", "doubling"}}
     result = {}
     for key, item in value.items():
-        if key in choices:
+        if key in boolean:
+            if type(item) is not bool:
+                raise ValueError("invalid Boolean constructor parameter: " + key)
+            result[key] = item
+        elif key in choices:
             if item not in choices[key]:
                 raise ValueError("invalid constructor parameter choice: " + key)
             result[key] = item
         elif key in integer:
-            if type(item) is not int or item < (1 if key == "degree_step" else 0):
+            minimum = 2 if key == "separation_nodes" else (1 if key in {"degree_step", "max_optimizer_iterations"} else 0)
+            if type(item) is not int or item < minimum:
                 raise ValueError("invalid integer constructor parameter: " + key)
             result[key] = item
         elif key in floating:
@@ -40,8 +48,10 @@ def typed_parameters(value, group):
             number = float(rational(item))
             if not math.isfinite(number):
                 raise ValueError("nonfinite constructor parameter: " + key)
-            if key in {"map_radius", "approximation_tolerance"} and number <= 0:
+            if key in {"map_radius", "approximation_tolerance", "optimizer_tolerance", "global_bound"} and number <= 0:
                 raise ValueError("nonpositive constructor parameter: " + key)
+            if key == "global_bound" and number >= 1:
+                raise ValueError("global bound must be strictly below one")
             if key in {"half_width", "transition_width", "gap", "smoothing", "coefficient_tolerance"} and number < 0:
                 raise ValueError("negative constructor parameter: " + key)
             result[key] = number
@@ -158,7 +168,11 @@ def plan_campaign(manifest, profile, executors, hpx_workers):
                         "workers": hpx_workers if executor == "hpx" else 1, "mode": "timing",
                         "warmups": settings["warmups"], "samples": settings["samples"],
                         "raw_coefficients": component.get("raw_coefficients", []),
-                        "output_scale": float(rational(case["output_scale"])),
+                        # The manifest keeps the exact rational intent. Native
+                        # construction uses these serialized binary64 inputs;
+                        # record that arithmetic result, not a bound on error.
+                        "output_scale": (1.0 - float(rational(case["strict_slack"]))) /
+                                        float(rational(case["normalization"])),
                         "normalization": float(rational(case["normalization"])),
                         "strict_slack": float(rational(case["strict_slack"])),
                         "required_contractivity_margin": float(rational(case["required_contractivity_margin"])),
