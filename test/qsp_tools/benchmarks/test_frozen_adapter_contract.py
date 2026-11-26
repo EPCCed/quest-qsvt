@@ -203,7 +203,7 @@ def _fake_build_tree(
     fixture_library = dependency / "libfixture.a"
     fixture_library.write_bytes(b"fixture archive")
     cache = {
-        "CMAKE_AR": "/usr/bin/ar",
+        "CMAKE_AR": str(ar.resolve()),
         "BUILD_SHARED_LIBS": "OFF",
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_CXX_COMPILER": str(cxx.resolve()),
@@ -219,7 +219,7 @@ def _fake_build_tree(
         "CMAKE_MAKE_PROGRAM": str(cxx.with_name("ninja").resolve()),
         "CMAKE_MODULE_LINKER_FLAGS": "",
         "CMAKE_MODULE_LINKER_FLAGS_RELEASE": "",
-        "CMAKE_RANLIB": "/usr/bin/ranlib",
+        "CMAKE_RANLIB": str(ranlib.resolve()),
         "CMAKE_SHARED_LINKER_FLAGS": "",
         "CMAKE_SHARED_LINKER_FLAGS_RELEASE": "",
     }
@@ -1937,7 +1937,7 @@ class FrozenAdapterContractTests(unittest.TestCase):
                 ("link-library-wrap", {"link_libraries": ["-Wl,--wrap=malloc"]}),
                 ("external-header", {"includes": [f"-I{external_include}"]}),
                 ("external-search", {"link_paths": [f"-L{external_search}"]}),
-                ("wrong-ar", {"ar": Path("/tmp/ar")}),
+                ("missing-ar", {"ar": root / "tools/missing-ar"}),
             ):
                 with self.subTest(injection=name):
                     injected = _fake_build_tree(root, name, cxx=cxx, **arguments)
