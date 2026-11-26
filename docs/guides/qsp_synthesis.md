@@ -188,7 +188,12 @@ Include `qsp_approximation_search.hpp` through `quest_qsvt::qsp_utils` to search
 for an approximation meeting an explicit accuracy criterion. Create a
 `ToleranceRequest<Real>` and call `approximate_tolerance()` with a concrete
 executor, `CertifiedRemez<Real>`, and target. Search starts at
-`construction.degree` and advances by the positive `degree_step`. It returns
+`construction.degree` and defaults to additive progression by the positive
+`degree_step`. Selecting `DegreeSchedule::doubling` through `degree_schedule`
+visits twice the previous degree; degree zero advances to one. The degree cap
+does not insert an off-schedule final candidate. History capacity and resource
+preflight use the selected finite schedule. This choice controls degree
+progression and does not itself cache samples or select an approximator. Search returns
 the first visited degree meeting the criterion within the declared limits;
 it does not promise the smallest possible degree or retry another method.
 

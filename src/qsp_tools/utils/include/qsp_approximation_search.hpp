@@ -73,7 +73,7 @@ struct AttemptRecord final {
 	AttemptStatus status{AttemptStatus::criterion_not_met};
 };
 
-/** Deterministic progression from construction.degree in degree_step steps. */
+/** Deterministic additive or explicitly selected doubling degree progression. */
 template <critical_point::interval_real Real>
 struct ToleranceOptions final {
 	FixedDegreeOptions<Real> construction;
@@ -262,6 +262,34 @@ struct StrategyResult final {
 
 /** @cond INTERNAL */
 namespace detail {
+[[nodiscard]] inline auto next_degree(std::size_t degree, std::size_t step,
+                                      DegreeSchedule schedule)
+		-> std::optional<std::size_t> {
+	if (schedule == DegreeSchedule::additive)
+		return remez::detail::checked_size_sum(degree, step);
+	return degree == 0 ? std::optional<std::size_t>{1U}
+	                   : remez::detail::checked_size_product(degree, 2U);
+}
+
+[[nodiscard]] inline auto degree_schedule_count(std::size_t first,
+                                                std::size_t maximum,
+                                                std::size_t step,
+                                                DegreeSchedule schedule)
+		-> remez::detail::ResourceSize {
+	using Size = remez::detail::ResourceSize;
+	if (first > maximum) return Size{0};
+	if (schedule == DegreeSchedule::additive)
+		return Size{(maximum - first) / step} + 1U;
+	auto count = Size{0};
+	for (auto degree = first; degree <= maximum;) {
+		count = count + 1U;
+		auto next = next_degree(degree, step, schedule);
+		if (!next) return Size{std::nullopt};
+		degree = *next;
+	}
+	return count;
+}
+
 [[nodiscard]] inline auto search_resource_failure(Resource resource,
                                                   std::size_t requested,
                                                   std::size_t available)
@@ -572,8 +600,8 @@ auto run_tolerance_search(
 	// then check its count and byte products before reserving any storage.
 	auto const history_capacity =
 			total_history_capacity ? Size{*total_history_capacity}
-			: request.retain_history() && degree <= maximum
-			    ? Size{(maximum - degree) / step} + 1U
+			: request.retain_history()
+			    ? degree_schedule_count(degree, maximum, step, request.degree_schedule())
 			    : Size{0};
 	auto const history_bytes =
 			request.retain_history()
@@ -711,7 +739,7 @@ auto run_tolerance_search(
 		} catch (std::length_error const&) {
 			return fail(Failure{.code = FailureCode::allocation_failure});
 		}
-		auto next = remez::detail::checked_size_sum(degree, step);
+		auto next = next_degree(degree, step, request.degree_schedule());
 		if (!next) {
 			return fail(Failure{.code = FailureCode::resource_overflow});
 		}
@@ -834,10 +862,10 @@ template <typename Executor,
 	using Size = remez::detail::ResourceSize;
 	auto const first = static_cast<std::size_t>(request.construction().degree());
 	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
-	auto const count = request.retain_history() && first <= maximum
-	                       ? (Size{(maximum - first) /
-	                               static_cast<std::size_t>(request.degree_step())} + 1U) *
-	                             sizeof...(Methods)
+	auto const count = request.retain_history()
+	                       ? degree_schedule_count(first, maximum,
+	                             static_cast<std::size_t>(request.degree_step()),
+	                             request.degree_schedule()) * sizeof...(Methods)
 	                       : Size{0};
 	if (!count.value) {
 		outcome.failure = Failure{.code = FailureCode::resource_overflow};
