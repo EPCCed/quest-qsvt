@@ -3,8 +3,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 
-TEST_CASE("Extrema interpolation constructs a normalized even cosine from point samples",
-          "[approximation][interpolation]") {
+TEST_CASE(
+		"Extrema interpolation constructs a normalized even cosine from point "
+		"samples",
+		"[approximation][interpolation]") {
 	using namespace test::approximation_bench;
 	auto request = Request{};
 	request.method = "interpolation_extrema_fft";
@@ -44,13 +46,18 @@ TEST_CASE("Fixed interpolation admits work and bytes before point evaluations",
 	auto exact = construct(request, Sequenced{});
 	REQUIRE_FALSE(exact.failure);
 	CHECK(exact.coefficients == baseline.coefficients);
-	SECTION("one fewer work unit") { --request.max_work; }
-	SECTION("one fewer modeled byte") { --request.max_workspace_bytes; }
+	SECTION("one fewer work unit") {
+		--request.max_work;
+	}
+	SECTION("one fewer modeled byte") {
+		--request.max_workspace_bytes;
+	}
 	auto limited = construct(request, Sequenced{});
 	REQUIRE(limited.failure);
 	CHECK(limited.failure->code == "resource_limit");
 	REQUIRE(limited.failure->exhausted);
-	CHECK(limited.failure->exhausted->requested == limited.failure->exhausted->available + 1U);
+	CHECK(limited.failure->exhausted->requested ==
+	      limited.failure->exhausted->available + 1U);
 	CHECK(limited.target_evaluations == 0);
 	CHECK(limited.coefficients.empty());
 }

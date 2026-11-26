@@ -21,14 +21,16 @@ template <typename Derived>
 	using Real = typename Vector::RealScalar;
 	static_assert(Vector::ColsAtCompileTime == 1);
 	auto const n = samples.rows();
-	if (n <= 1) return Vector{samples};
+	if (n <= 1)
+		return Vector{samples};
 	// Eigen's configured FFT backend converts lengths to int. Both branches
 	// are checked before allocating an extension or delegating to dct2.
-	auto const length = grid == Grid::extrema
-	                        ? std::size_t{2} * static_cast<std::size_t>(n - 1)
-	                        : (utils::transform::details::complex_value<Scalar> || n % 2
-	                               ? std::size_t{2} * static_cast<std::size_t>(n)
-	                               : static_cast<std::size_t>(n));
+	auto const length =
+			grid == Grid::extrema
+	        ? std::size_t{2} * static_cast<std::size_t>(n - 1)
+	        : (utils::transform::details::complex_value<Scalar> || n % 2
+	               ? std::size_t{2} * static_cast<std::size_t>(n)
+	               : static_cast<std::size_t>(n));
 	if (length > static_cast<std::size_t>(std::numeric_limits<int>::max()))
 		return std::unexpected(TransformFailure::length_overflow);
 	if (grid == Grid::roots) {
@@ -39,11 +41,13 @@ template <typename Derived>
 	}
 	Eigen::VectorX<Scalar> extension(static_cast<Eigen::Index>(length));
 	extension.head(n) = samples;
-	if (n > 2) extension.tail(n - 2) = samples.segment(1, n - 2).reverse();
+	if (n > 2)
+		extension.tail(n - 2) = samples.segment(1, n - 2).reverse();
 	Eigen::VectorX<std::complex<Real>> spectrum;
 	{
 #if defined(EIGEN_FFTW_DEFAULT)
-		auto lock = std::scoped_lock{utils::transform::fft_lifecycle::process_mutex()};
+		auto lock =
+				std::scoped_lock{utils::transform::fft_lifecycle::process_mutex()};
 #endif
 		Eigen::FFT<Real> fft;
 		spectrum = fft.fwd(extension);
