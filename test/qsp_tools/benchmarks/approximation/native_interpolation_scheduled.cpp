@@ -1,0 +1,6 @@
+#include "native_interpolation.hpp"
+namespace test::approximation_bench {
+auto construct_interpolation(Request const& request, Scheduled const& executor) -> Construction {
+	return interpolation_construction(request, executor);
+}
+}
