@@ -87,6 +87,15 @@ def target(case, kind, physical):
     if kind == "hamiltonian":
         sine, cosine = sincos(scalar(case["parameters"]["effective_time"])*physical)
         return cosine, -sine
+    if kind in ("absolute", "cosine_sum64", "tanh16"):
+        center, radius = (scalar(case["standard_map"][x]) for x in ("center", "radius"))
+        y = (physical-center)/radius
+        if kind == "absolute": return abs(y), D(0)
+        if kind == "cosine_sum64":
+            return sum(sincos(D(k)*y)[1]/D(k*k) for k in range(1, 65)), D(0)
+        exponential = (D(32)*abs(y)).exp()
+        value = (exponential-1)/(exponential+1)
+        return (-value if y < 0 else value), D(0)
     raise ValueError("unknown target kind: "+kind)
 
 
