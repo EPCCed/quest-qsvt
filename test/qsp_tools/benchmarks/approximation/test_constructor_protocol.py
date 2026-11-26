@@ -12,6 +12,27 @@ HERE = Path(__file__).resolve().parent
 
 
 class ConstructorProtocol(unittest.TestCase):
+    def test_barycentric_protocol_preserves_ordered_reference_points_and_conversion_controls(self):
+        manifest = deepcopy(load_manifest(HERE / "baseline-v1.json"))
+        case = deepcopy(manifest["diagnostic_controls"][0])
+        candidate = {"candidate_id": "barycentric", "method": "barycentric_remez",
+            "constructor_parameters": {"initial_references": ["-1", "-1/2", "1/2", "1"],
+                "conversion_tolerance": "1/10000000000", "max_evaluation_condition": "1000000"},
+            "components": [{"name": "real", "route": "controls", "parity": "unrestricted", "degree": 2}]}
+        candidate["sha256"] = digest(candidate)
+        case["candidates"] = [candidate]
+        manifest["cases"], manifest["diagnostic_controls"] = [case], []
+        manifest["sha256"] = digest({k: v for k, v in manifest.items() if k != "sha256"})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "barycentric.json"
+            path.write_text(json.dumps(manifest))
+            loaded = load_manifest(path)
+        request = plan_campaign(loaded, "smoke", ["sequenced"], 2)[0]["components"][0]
+        self.assertEqual(request["method"], "barycentric_remez")
+        self.assertEqual(request["constructor_parameters"], {
+            "initial_references": [-1.0, -0.5, 0.5, 1.0],
+            "conversion_tolerance": 1e-10, "max_evaluation_condition": 1e6})
+
     def test_explicit_paired_remez_replaces_only_implicit_comparator(self):
         manifest = deepcopy(load_manifest(HERE / "baseline-v1.json"))
         case = deepcopy(next(c for c in manifest["cases"] if c["family"] == "hamiltonian"))
