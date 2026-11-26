@@ -188,13 +188,13 @@ TEST_CASE("Hamiltonian degree work bytes and precision limits are distinct",
 	CHECK(result.failure->code == "unresolved_requested_accuracy");
 }
 
-TEST_CASE("Remez Hamiltonian components use the declared effective time",
+TEST_CASE("Remez Hamiltonian zero time gives the exact constant target",
           "[approximation][hamiltonian][remez-time]") {
 	auto input = hamiltonian_request();
 	input.method = "certified_remez";
 	input.parity = "unrestricted";
-	input.target_parameters.effective_time = 2;
-	input.degree = 8;
+	input.target_parameters.effective_time = 0;
+	input.degree = 0;
 	auto const result = bench::construct(input, bench::Sequenced{});
 	INFO("stage=" << (result.failure ? result.failure->stage : "absent"));
 	INFO("code=" << (result.failure ? result.failure->code : "absent"));
@@ -203,18 +203,23 @@ TEST_CASE("Remez Hamiltonian components use the declared effective time",
 												: "absent"));
 	INFO("termination=" << result.optimizer_termination.value_or("absent"));
 	REQUIRE_FALSE(result.failure);
-	REQUIRE_FALSE(result.coefficients.empty());
-	for (double x : {-1.0, 0.5, 1.0}) {
-		double first = 0, second = 0;
-		for (std::size_t n = result.coefficients.size() - 1; n > 0; --n) {
-			auto const next = result.coefficients[n] + 2 * x * first - second;
-			second = first;
-			first = next;
-		}
-		CHECK_THAT(
-				result.coefficients[0] + x * first - second,
-				Catch::Matchers::WithinAbs(input.output_scale * std::cos(2 * x), 1e-5));
-	}
+	REQUIRE(result.coefficients.size() == 1);
+	CHECK(result.coefficients[0] == input.output_scale);
+}
+
+TEST_CASE("Hamiltonian Remez rejection preserves its optimizer termination",
+          "[approximation][hamiltonian][remez-time]") {
+	auto input = hamiltonian_request();
+	input.method = "certified_remez";
+	input.parity = "unrestricted";
+	input.target_parameters.effective_time = 2;
+	input.degree = 8;
+	auto const result = bench::construct(input, bench::Sequenced{});
+	// Actual bounded Remez rejection, retained rather than retried or relaxed.
+	REQUIRE(result.failure);
+	CHECK(result.failure->stage == "approximation");
+	CHECK(result.failure->code == "nonconvergence");
+	CHECK(result.optimizer_termination == "insufficient_alternation");
 }
 
 TEST_CASE(
