@@ -48,6 +48,58 @@ screening, not a tolerance solver or a smallest-degree proof. A group with
 fewer than two accepted methods says so explicitly. Component cost records
 remain separate; no default method or speedup is selected by the smoke run.
 
+## Barycentric exchange comparison
+
+`barycentric-v1.json` separately pairs `barycentric_remez` with
+`certified_remez` for unrestricted sine and cosine on `[-1,1]`, at requested
+degrees 1, 4, 6 and 8. Both use binary64, normalization 2, strict slack `1/16`,
+and output scale `15/32`. The independent normalized fitting and application
+threshold is `1e-6`. The baseline profile also includes a degree-32768 resource
+failure pair; that pair cannot supply an accuracy or speed comparison.
+`materialize_barycentric.py` reproduces these input bytes. The qualified
+`baseline-v1.json` and its request identities remain separate.
+
+The build-tree barycentric prototype follows the polynomial leveling and
+reference-exchange formulation of Pachón and Trefethen,
+[Section 3](https://doi.org/10.1007/s10543-009-0240-1).
+It uses signed logarithmic weights and rejects coalesced references,
+unrepresentable relative weights, and excessive evaluator cancellation.
+Rounded weights can describe a rational evaluator. Each trial is therefore
+sampled into stored Chebyshev coefficients by a DCT-II, and conversion
+discrepancy is observed separately. The residual and derivative of the stored
+polynomial determine reference updates. A finite grid and derivative
+sign-change refinement provide numerical extrema observations.
+
+`construction_barycentric` records the leveled amplitude, sampled fitting
+error, sampled conversion discrepancy, stopping gap, evaluation conditioning,
+iteration count and validation evaluations. These fields provide no uniform
+error or minimax certificate. Numerical convergence is distinct from the
+application accuracy threshold. Parity constraints, positive weights and
+disconnected fitting sets are unsupported. Optional initial references use
+the standard coordinate; their geometry does not change the requested
+approximation space. The Wolfram checks beside the harness independently
+exercise leveling, representation failure witnesses, low-degree minimax
+solutions and Chebyshev differentiation.
+
+Construction timing includes reference generation, all leveling and extrema
+work, every stored conversion, and conversion validation. The certified
+comparator includes its existing interval and optimality analysis in its
+construction cost. Its raw absolute-plus-relative stopping tolerance and the
+barycentric method's normalized absolute stopping tolerance are recorded
+separately in the manifest. Acceptance and comparison use the same independent
+stored-polynomial and response checks. Target point counts for the barycentric
+method include real scalar target and analytic-derivative calls. Modeled
+workspace covers explicit vectors; allocator metadata and library scratch
+remain outside that model and within the separate process-RSS observation.
+
+After preparing a fresh build receipt as below, select this manifest with
+`--manifest test/qsp_tools/benchmarks/approximation/barycentric-v1.json` and
+`--profile baseline`. Run independent accuracy in a separate process, as for
+the baseline campaign. Retain failures, actual stored degrees, construction
+and synthesis samples, and paired RSS observations when forming a recommendation.
+The common four-family smoke verifier applies to `baseline-v1.json`; its
+four-family coverage requirement does not describe this targeted comparison.
+
 ## Reproduce the smoke protocol
 
 Use the pinned development environment and a fresh build directory when changing
