@@ -26,3 +26,31 @@ TEST_CASE("Extrema interpolation constructs a normalized even cosine from point 
 	CHECK(std::abs(result.coefficients[0] - 0.2869491324592375) < 1e-10);
 	CHECK(std::abs(result.coefficients[2] + 0.0861776136989254) < 1e-10);
 }
+
+TEST_CASE("Fixed interpolation admits work and bytes before point evaluations",
+          "[approximation][interpolation]") {
+	using namespace test::approximation_bench;
+	auto request = Request{};
+	request.method = "interpolation_roots_fft";
+	request.target = "cosine";
+	request.parity = "even";
+	request.degree = 8;
+	auto baseline = construct(request, Sequenced{});
+	REQUIRE_FALSE(baseline.failure);
+	REQUIRE(baseline.charged_work);
+	REQUIRE(baseline.peak_workspace_bytes);
+	request.max_work = *baseline.charged_work;
+	request.max_workspace_bytes = *baseline.peak_workspace_bytes;
+	auto exact = construct(request, Sequenced{});
+	REQUIRE_FALSE(exact.failure);
+	CHECK(exact.coefficients == baseline.coefficients);
+	SECTION("one fewer work unit") { --request.max_work; }
+	SECTION("one fewer modeled byte") { --request.max_workspace_bytes; }
+	auto limited = construct(request, Sequenced{});
+	REQUIRE(limited.failure);
+	CHECK(limited.failure->code == "resource_limit");
+	REQUIRE(limited.failure->exhausted);
+	CHECK(limited.failure->exhausted->requested == limited.failure->exhausted->available + 1U);
+	CHECK(limited.target_evaluations == 0);
+	CHECK(limited.coefficients.empty());
+}
