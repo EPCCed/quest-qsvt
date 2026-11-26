@@ -12,7 +12,7 @@ CONSTRUCTED_METHODS = frozenset({
     "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
     "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
     "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft",
-    "constrained_lp", "constrained_exchange"})
+    "constrained_lp", "constrained_exchange", "barycentric_remez"})
 
 
 def typed_parameters(value, group):
@@ -20,7 +20,8 @@ def typed_parameters(value, group):
     target = {"effective_time", "map_center", "map_radius", "center",
               "half_width", "transition_width", "gap"}
     floating = target if group == "target_parameters" else {
-        "smoothing", "approximation_tolerance", "coefficient_tolerance", "global_bound", "optimizer_tolerance"}
+        "smoothing", "approximation_tolerance", "coefficient_tolerance", "global_bound", "optimizer_tolerance",
+        "conversion_tolerance", "max_evaluation_condition"}
     integer = set() if group == "target_parameters" else {
         "sampling_nodes", "max_degree", "degree_step", "separation_nodes", "max_optimizer_iterations"}
     boolean = set() if group == "target_parameters" else {"retain_candidate_on_failure"}
@@ -30,7 +31,15 @@ def typed_parameters(value, group):
         "degree_schedule": {"additive", "doubling"}}
     result = {}
     for key, item in value.items():
-        if key in boolean:
+        if group == "constructor_parameters" and key == "initial_references":
+            if not isinstance(item, list) or any(isinstance(x, bool) for x in item):
+                raise ValueError("invalid reference points")
+            points = [float(rational(x)) for x in item]
+            if (any(not math.isfinite(x) or abs(x) > 1 for x in points)
+                    or any(a >= b for a, b in zip(points, points[1:]))):
+                raise ValueError("reference points must increase strictly within [-1,1]")
+            result[key] = points
+        elif key in boolean:
             if type(item) is not bool:
                 raise ValueError("invalid Boolean constructor parameter: " + key)
             result[key] = item
@@ -49,8 +58,10 @@ def typed_parameters(value, group):
             number = float(rational(item))
             if not math.isfinite(number):
                 raise ValueError("nonfinite constructor parameter: " + key)
-            if key in {"map_radius", "approximation_tolerance", "optimizer_tolerance", "global_bound"} and number <= 0:
+            if key in {"map_radius", "approximation_tolerance", "optimizer_tolerance", "global_bound", "conversion_tolerance"} and number <= 0:
                 raise ValueError("nonpositive constructor parameter: " + key)
+            if key == "max_evaluation_condition" and number < 1:
+                raise ValueError("evaluation condition cap must be at least one")
             if key == "global_bound" and number >= 1:
                 raise ValueError("global bound must be strictly below one")
             if key in {"half_width", "transition_width", "gap", "smoothing", "coefficient_tolerance"} and number < 0:
