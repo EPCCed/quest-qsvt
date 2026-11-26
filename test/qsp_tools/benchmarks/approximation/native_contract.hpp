@@ -38,6 +38,9 @@ struct InterpolationEvidence final {
 	std::optional<std::string> refinement_agreement_estimate;
 	// Separate profiling only; absent from ordinary timing and RSS runs.
 	std::optional<std::int64_t> target_evaluation_ns, transform_ns;
+	// Independent finite-sample acceptance; never a uniform error bound.
+	std::optional<std::string> sampled_error_estimate;
+	std::size_t validation_calls{};
 };
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
