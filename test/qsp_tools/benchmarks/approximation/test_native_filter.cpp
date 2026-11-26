@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <glaze/glaze.hpp>
-#include "native_construction.hpp"
+#include "native_dispatch.hpp"
 
 TEST_CASE("Analytic isolated filter preserves its hard-peak objective with strict slack",
           "[approximation][analytic_filter][lin_tong]") {
@@ -21,8 +21,8 @@ TEST_CASE("Analytic isolated filter preserves its hard-peak objective with stric
 	auto request = test::approximation_bench::Request{};
 	auto parsed = glz::read<glz::opts{.error_on_unknown_keys = false}>(request, source);
 	REQUIRE_FALSE(parsed);
-	auto made = test::approximation_bench::construction(
-			request, hpx::execution::sequenced_executor{});
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
 	REQUIRE_FALSE(made.failure);
 	REQUIRE(made.coefficients.size() == 3);
 	CHECK_THAT(made.coefficients[0], Catch::Matchers::WithinAbs(3.0 / 208.0, 1e-16));
