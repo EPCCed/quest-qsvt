@@ -105,7 +105,9 @@ def make_case(name, target, center=Q(0), half_width=Q(0), transition=Q(0), gap=Q
             "candidates": []}
 
 
-def make_manifest():
+def make_manifest(version=1):
+    if version not in (1, 2):
+        raise ValueError("unsupported filter manifest version")
     baseline = json.loads((HERE / "baseline-v1.json").read_text())
     cases = []
     specifications = [
@@ -140,8 +142,37 @@ def make_manifest():
     manifest["numerical_profile"].update(max_coefficients=256, max_grid_size=16384,
                                         max_workspace_bytes=67108864, max_work=16777216)
     manifest["sha256"] = digest(manifest)
+    if version == 2:
+        original_hash = manifest.pop("sha256")
+        schedule = {"analytic-sign-wide": (15, 4),
+                    "analytic-window-central": (32, 8),
+                    "analytic-window-shifted": (32, 8),
+                    "analytic-window-endpoint": (32, 10)}
+        for case in cases:
+            if case["case_id"] not in schedule:
+                continue
+            degree, smoothing = schedule[case["case_id"]]
+            for previous in case["candidates"][:2]:
+                added = candidate(previous["method"], degree, case["parity"], smoothing,
+                                  Q(case["target_parameters"]["center"]))
+                added.pop("sha256")
+                added["candidate_id"] += "-screened"
+                added["source"].update(version=2,
+                    screening="60-digit sampled public formulas; no native accuracy or admission claim",
+                    screening_source="mathematics/analytic-filter-screening.wl")
+                added["sha256"] = digest(added)
+                case["candidates"].append(added)
+        manifest.update(manifest_id="analytic-filters-v2", previous_manifest_sha256=original_hash)
+        manifest["baseline"]["candidate_limit"] = 6
+        manifest["budget"]["native_candidates_per_executor"] = 34
+        manifest["budget"]["additional_screened_candidates_per_executor"] = 8
+        manifest["sha256"] = digest(manifest)
     return manifest
 
 
 if __name__ == "__main__":
-    (HERE / "analytic-filters-v1.json").write_text(json.dumps(make_manifest(), indent=2) + "\n")
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", type=int, choices=(1, 2), default=1)
+    version = parser.parse_args().version
+    (HERE / f"analytic-filters-v{version}.json").write_text(json.dumps(make_manifest(version), indent=2) + "\n")
