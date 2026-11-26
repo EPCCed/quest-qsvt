@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <cfenv>
 #include <cmath>
 #include <limits>
 #include "native_dispatch.hpp"
@@ -207,6 +208,30 @@ TEST_CASE("Remez Hamiltonian components use the declared effective time",
 		CHECK_THAT(
 				result.coefficients[0] + x * first - second,
 				Catch::Matchers::WithinAbs(input.output_scale * std::cos(2 * x), 1e-5));
+	}
+}
+
+TEST_CASE(
+		"Hamiltonian arithmetic restores rounding while preserving nearest results",
+		"[approximation][hamiltonian][rounding]") {
+	struct Restore final {
+		int previous{std::fegetround()};
+		~Restore() { static_cast<void>(std::fesetround(previous)); }
+	} restore;
+	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+	auto input = hamiltonian_request();
+	input.target_parameters.effective_time = 4;
+	auto const nearest = bench::construct(input, bench::Sequenced{});
+	REQUIRE_FALSE(nearest.failure);
+	for (auto mode : {FE_UPWARD, FE_DOWNWARD}) {
+		REQUIRE(std::fesetround(mode) == 0);
+		auto const directed = bench::construct(input, bench::Sequenced{});
+		CHECK(std::fegetround() == mode);
+		REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+		REQUIRE_FALSE(directed.failure);
+		CHECK(directed.coefficients == nearest.coefficients);
+		CHECK(directed.numerical_tail_log_estimate ==
+		      nearest.numerical_tail_log_estimate);
 	}
 }
 }  // namespace
