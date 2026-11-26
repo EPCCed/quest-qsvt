@@ -143,3 +143,45 @@ TEST_CASE(
 	CHECK(std::abs(last.evaluate(0.5) - target(0.5)) > 1.4);
 	CHECK_FALSE(last.error().uniform_upper_bound);
 }
+
+TEST_CASE("Nonfinite interpolation samples fail without committing a grid",
+          "[approximation][interpolation_boundaries]") {
+	auto request = app::FixedDegreeRequest<double>::create({.degree = 8});
+	REQUIRE(request);
+	auto session = interp::Session<double>{};
+	auto result = app::approximate(
+			hpx::execution::sequenced_executor{},
+			interp::Constructor<interp::Grid::roots, double>{session},
+			[](double) { return std::numeric_limits<double>::quiet_NaN(); },
+			*request);
+	REQUIRE_FALSE(result);
+	CHECK(result.error().code == app::FailureCode::construction_failure);
+	CHECK(session.degree == -1);
+	CHECK(session.samples.size() == 0);
+	CHECK(session.statistics.target_calls == 1);
+}
+
+TEST_CASE(
+		"Interpolation FFT integer length overflow rejects before target calls",
+		"[approximation][interpolation_boundaries]") {
+	auto options = app::ToleranceOptions<double>{};
+	options.construction.degree = std::numeric_limits<int>::max() - 1;
+	options.limits.max_degree = options.construction.degree;
+	options.criterion.evidence = app::AcceptanceEvidence::equispaced_samples;
+	auto request = app::ToleranceRequest<double>::create(options);
+	REQUIRE(request);
+	auto calls = std::size_t{};
+	auto session = interp::Session<double>{};
+	auto result = app::approximate_tolerance(
+			hpx::execution::sequenced_executor{},
+			std::tuple{interp::Constructor<interp::Grid::extrema, double>{session}},
+			[&](double) {
+				++calls;
+				return 0.0;
+			},
+			*request);
+	REQUIRE(result.failure);
+	CHECK(result.failure->code == app::FailureCode::resource_overflow);
+	CHECK(calls == 0);
+	CHECK(session.samples.size() == 0);
+}
