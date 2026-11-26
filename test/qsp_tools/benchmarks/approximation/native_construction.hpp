@@ -4,7 +4,22 @@
 #include <cmath>
 #include <qsp_approximation.hpp>
 #include "native_dispatch.hpp"
+#include "native_normalization.hpp"
 namespace test::approximation_bench {
+inline auto make_native_fixed_request(qsp_tools::approximation::FixedDegreeOptions<double> options)
+		-> std::expected<qsp_tools::approximation::FixedDegreeRequest<double>, qsp_tools::approximation::Failure> {
+	namespace app = qsp_tools::approximation;
+	auto rounding = NativeNearestRounding{};
+	auto fail = [] { return std::unexpected(app::Failure{
+			.code = app::FailureCode::construction_failure,
+			.remez_cause = qsp_tools::remez::RemezFailure::RoundingModeFailure}); };
+	if (!rounding.admitted())
+		return fail();
+	auto result = app::FixedDegreeRequest<double>::create(std::move(options));
+	if (!rounding.restore())
+		return fail();
+	return result;
+}
 struct TargetCounts final {
 	std::atomic_size_t point{}, interval{}, dual{};
 };
@@ -141,7 +156,7 @@ auto construction(Request const& input, Executor const& executor)
 	        : (input.parity == "odd" || input.parity == "component_even_odd"
 	               ? app::ParityRequirement::odd
 	               : app::ParityRequirement::unrestricted);
-	auto fixed = app::FixedDegreeRequest<double>::create(std::move(options));
+	auto fixed = make_native_fixed_request(std::move(options));
 	if (!fixed || !app::CertifiedRemez<double>::supports(*fixed)) {
 		output.failure = Failure{"approximation",
 		                         fixed ? "unsupported_request" : "invalid_request",
