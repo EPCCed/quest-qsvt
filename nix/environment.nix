@@ -17,6 +17,7 @@ let
     boost = sameCompiler pkgs.boost190;
     jemalloc = sameCompiler pkgs.jemalloc;
     hwloc = pkgs.hwloc;
+    openssl = pkgs.openssl;
     stdexec = pkgs.callPackage ./stdexec.nix { inherit hpxSource; };
     # HPX's installed C++ API and shared libraries must use the same runtime as
     # consumers. Keep its local task runtime independent of MPI/networking and
@@ -93,7 +94,7 @@ let
     };
     range-v3 = pkgs.range-v3;
     cli11 = pkgs.cli11;
-    glaze = pkgs.glaze;
+    glaze = pkgs.glaze.override { inherit (final) openssl; };
     openmp = if darwin then pkgs.llvmPackages_23.openmp else pkgs.llvmPackages.openmp;
     mpi = (pkgs.mpich.override { inherit stdenv; }).overrideAttrs (old:
       lib.optionalAttrs darwin {
@@ -212,7 +213,9 @@ let
     # HPX records hwloc's dev root, but its find module also needs the split
     # library output when CMAKE_LIBRARY_PATH from Nix setup hooks is absent.
     # Select lib explicitly: getDev below preserves an already selected output.
-    ++ [ dependencies.hwloc (lib.getLib dependencies.hwloc) ];
+    ++ [ dependencies.hwloc (lib.getLib dependencies.hwloc) ]
+    # Glaze's installed SSL-enabled config discovers OpenSSL at consumer time.
+    ++ [ dependencies.openssl (lib.getLib dependencies.openssl) ];
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
     ++ (with dependencies; [ python graphviz mermaid browser ])
     ++ dependencies.quest.developmentTools
