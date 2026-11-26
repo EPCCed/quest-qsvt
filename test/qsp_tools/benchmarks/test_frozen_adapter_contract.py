@@ -982,7 +982,7 @@ class FrozenAdapterContractTests(unittest.TestCase):
                     "build archive-closure: CXX_EXECUTABLE_LINKER CMakeFiles/archive-closure.dir/fixture.cpp.o\n",
                     "build archive-closure: CXX_EXECUTABLE_LINKER CMakeFiles/archive-closure.dir/fixture.cpp.o | libarchive-closure.a\n",
                 )
-                archive_flags = "-O3 -DNDEBUG" + (" -ffast-math" if mutation == "hidden-flag" else "")
+                archive_flags = " ".join(_RELEASE_FLAGS) + (" -ffast-math" if mutation == "hidden-flag" else "")
                 graph.write_text(contents + f"build {archive_object}: CXX_COMPILER archive.cpp\n  DEFINES = -DFIXTURE=1\n  FLAGS = {archive_flags}\n  INCLUDES = -I{build}\n")
                 hidden = root / "unattested.hpp"
                 hidden.write_text("unattested header\n")
