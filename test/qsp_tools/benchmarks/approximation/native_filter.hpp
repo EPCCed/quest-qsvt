@@ -8,10 +8,13 @@ auto filter_construction(Request const& input, Executor const& executor)
 		-> Construction {
 	auto output = Construction{};
 	output.target_evaluations = 0;
+	auto rounding = NativeNearestRounding{};
 	auto reject = [&](std::string code, std::optional<Resource> resource = {}) {
 		output.failure = Failure{"approximation", std::move(code), 0, resource};
 		return output;
 	};
+	if (!rounding.admitted())
+		return reject("rounding_mode_failure");
 	auto const& p = input.target_parameters;
 	auto const isolated = input.method == "lin_tong_isolated";
 	auto const window = input.method == "erf_window";
@@ -24,8 +27,7 @@ auto filter_construction(Request const& input, Executor const& executor)
 	                              : "sign") ||
 	    input.degree < (even ? 2 : 1) || input.degree % 2 != (even ? 0 : 1) ||
 	    !std::isfinite(p.map_radius) || !(p.map_radius > 0) ||
-	    input.strict_slack <= 0 ||
-	    input.output_scale != (1 - input.strict_slack) / input.normalization)
+	    input.strict_slack <= 0 || !normalization_consistent(input))
 		return reject("invalid_request");
 	if ((isolated &&
 	     (!std::isfinite(p.gap) || !(p.gap > 0) || !(p.gap < p.map_radius))) ||
@@ -78,8 +80,7 @@ auto filter_construction(Request const& input, Executor const& executor)
 	options.max_result_bytes = input.max_workspace_bytes;
 	options.parity = even ? qsp_tools::approximation::ParityRequirement::even
 	                      : qsp_tools::approximation::ParityRequirement::odd;
-	auto fixed = qsp_tools::approximation::FixedDegreeRequest<double>::create(
-			std::move(options));
+	auto fixed = make_native_fixed_request(std::move(options));
 	if (!fixed)
 		return reject("invalid_request");
 	if (fixed->domain_map().center() != p.map_center ||
@@ -102,6 +103,10 @@ auto filter_construction(Request const& input, Executor const& executor)
 	                input.fitting_set[0][1] > p.center - p.transition_width / 2 ||
 	                input.fitting_set[1][0] < p.center + p.transition_width / 2))
 		return reject("invalid_fitting_set");
+	auto const mapped_gap = p.gap / p.map_radius;
+	auto const mapped_half_width = p.half_width / p.map_radius;
+	if (!rounding.restore())
+		return reject("rounding_mode_failure");
 	auto const begin = std::chrono::steady_clock::now();
 	auto target = [center = p.center, half_width = p.half_width, isolated,
 	               window](double x) {
@@ -112,13 +117,12 @@ auto filter_construction(Request const& input, Executor const& executor)
 	auto result = [&] {
 		if (isolated)
 			return qsp_tools::approximation::approximate(
-					executor, filters::LinTongIsolated{p.gap / p.map_radius}, target,
-					*fixed);
+					executor, filters::LinTongIsolated{mapped_gap}, target, *fixed);
 		if (window)
 			return qsp_tools::approximation::approximate(
 					executor,
 					filters::ErfFilter<true>{input.constructor_parameters.smoothing,
-					                         p.half_width / p.map_radius},
+					                         mapped_half_width},
 					target, *fixed);
 		if (erf)
 			return qsp_tools::approximation::approximate(

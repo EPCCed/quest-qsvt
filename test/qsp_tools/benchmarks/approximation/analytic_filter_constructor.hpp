@@ -135,7 +135,14 @@ struct RuleGaussianSign final {
 			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
 		return hpx::dataflow(
 							 executor,
-							 [&] {
+							 [&]() -> std::expected<app::NumericalConstruction<double>,
+							                        app::Failure> {
+								 auto rounding =
+										 qsp_tools::remez::detail::NearestRoundingGuard::create();
+								 if (!rounding)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = rounding.error()});
 								 auto coefficients =
 										 Eigen::VectorXd::Zero(request.degree() + 1).eval();
 								 // Rule Eq. (22), a=0. Alternating signs and parity are
@@ -147,6 +154,10 @@ struct RuleGaussianSign final {
 											 request.output_scale() * 4 / std::numbers::pi * sign *
 											 std::exp(-0.25 * frequency * frequency) / j;
 								 }
+								 if (auto restored = rounding->restore(); !restored)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = restored.error()});
 								 return std::expected<app::NumericalConstruction<double>,
 								                      app::Failure>{
 										 app::NumericalConstruction<double>{
@@ -169,7 +180,14 @@ struct LinTongIsolated final {
 			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
 		return hpx::dataflow(
 							 executor,
-							 [&] {
+							 [&]() -> std::expected<app::NumericalConstruction<double>,
+							                        app::Failure> {
+								 auto rounding =
+										 qsp_tools::remez::detail::NearestRoundingGuard::create();
+								 if (!rounding)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = rounding.error()});
 								 auto const count =
 										 static_cast<std::size_t>(request.degree()) + 1;
 								 auto previous = std::vector<double>(count, 0.0);
@@ -209,6 +227,10 @@ struct LinTongIsolated final {
 								 std::ranges::transform(current, coefficients.data(),
 								                        [scale = request.output_scale()](
 																						double x) { return scale * x; });
+								 if (auto restored = rounding->restore(); !restored)
+									 return std::unexpected(app::Failure{
+											 .code = app::FailureCode::construction_failure,
+											 .remez_cause = restored.error()});
 								 return std::expected<app::NumericalConstruction<double>,
 								                      app::Failure>{
 										 app::NumericalConstruction<double>{
