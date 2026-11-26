@@ -683,7 +683,21 @@ auto run_tolerance_search(
 			}
 			auto options = original.options();
 			options.degree = static_cast<int>(degree);
-			auto fixed = FixedDegreeRequest<Real>::create(std::move(options));
+			// Recreate only the degree-dependent request under nearest rounding.
+			// Restore the caller before invoking a constructor that may await work.
+			auto fixed = [&]() -> std::expected<FixedDegreeRequest<Real>, Failure> {
+				auto rounding = remez::detail::NearestRoundingGuard::create();
+				if (!rounding)
+					return std::unexpected(Failure{
+							.code = FailureCode::construction_failure,
+							.remez_cause = rounding.error()});
+				auto result = FixedDegreeRequest<Real>::create(std::move(options));
+				if (auto restored = rounding->restore(); !restored)
+					return std::unexpected(Failure{
+							.code = FailureCode::construction_failure,
+							.remez_cause = restored.error()});
+				return result;
+			}();
 			if (!fixed) {
 				return fail(fixed.error());
 			}

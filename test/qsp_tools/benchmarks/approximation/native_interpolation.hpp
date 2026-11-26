@@ -31,7 +31,7 @@ auto interpolation_fixed(Request const& input,
 	                 : input.parity == "odd"
 	                     ? app::ParityRequirement::odd
 	                     : app::ParityRequirement::unrestricted;
-	auto fixed = app::FixedDegreeRequest<double>::create(std::move(options));
+	auto fixed = make_native_fixed_request(std::move(options));
 	auto fail = [&](app::Failure const& failure) {
 		output.failure =
 				Failure{"approximation", approximation_code(failure.code), 0, {}};
@@ -79,8 +79,18 @@ auto interpolation_fixed(Request const& input,
 				input.constructor_parameters.degree_schedule == "doubling"
 		        ? app::DegreeSchedule::doubling
 		        : app::DegreeSchedule::additive;
-		auto request =
-				app::ToleranceRequest<double>::create(std::move(search_options));
+		auto request = [&]() -> std::expected<app::ToleranceRequest<double>, app::Failure> {
+			auto rounding = NativeNearestRounding{};
+			auto failure = [] { return std::unexpected(app::Failure{
+					.code = app::FailureCode::construction_failure,
+					.remez_cause = qsp_tools::remez::RemezFailure::RoundingModeFailure}); };
+			if (!rounding.admitted())
+				return failure();
+			auto result = app::ToleranceRequest<double>::create(std::move(search_options));
+			if (!rounding.restore())
+				return failure();
+			return result;
+		}();
 		if (!request) {
 			fail(request.error());
 			return output;
