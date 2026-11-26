@@ -51,3 +51,15 @@ target_link_libraries(approximation_native_contract PRIVATE
 qsp_limit_template_test_compilation(approximation_native_contract)
 set_target_properties(approximation_native_contract PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
+
+# Independent artifact application, never part of constructor/synthesis timing.
+if(quest_qsvt_ENABLE_QUEST)
+	add_executable(approximation_hamiltonian_action EXCLUDE_FROM_ALL
+		native_hamiltonian_action.cpp native_common.cpp)
+	target_link_libraries(approximation_hamiltonian_action PRIVATE
+		quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		CLI11::CLI11 glaze::glaze fmt::fmt-header-only
+		qsvt_quest_executor qsvt_transforms qsp_utils)
+	set_target_properties(approximation_hamiltonian_action PROPERTIES
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
+endif()
