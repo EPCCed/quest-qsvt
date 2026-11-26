@@ -36,6 +36,8 @@ struct InterpolationEvidence final {
 	std::string coefficient_tail_estimate;
 	bool coefficient_resolution{};
 	std::optional<std::string> refinement_agreement_estimate;
+	// Separate profiling only; absent from ordinary timing and RSS runs.
+	std::optional<std::int64_t> target_evaluation_ns, transform_ns;
 };
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
