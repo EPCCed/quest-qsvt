@@ -153,3 +153,76 @@ TEST_CASE("Gaussian-damped central-pass window retains its constant term",
 	CHECK_FALSE(made.fitting_uniform_upper_bound);
 	CHECK_FALSE(made.minimax_optimality_gap);
 }
+
+TEST_CASE("Shifted filters retain physical mapping and mixed parity",
+          "[approximation][analytic_filter][shifted]") {
+	auto request = test::approximation_bench::Request{};
+	request.parity = "unrestricted";
+	request.strict_slack = 0.0625;
+	request.output_scale = 0.9375;
+	request.target_parameters.center = 0.25;
+	request.constructor_parameters.smoothing = 2;
+	auto raw = std::vector<double>{};
+	SECTION("isolated hard peak uses a safe shifted global radius") {
+		request.method = "lin_tong_isolated";
+		request.target = "isolated_filter";
+		request.degree = 2;
+		request.target_parameters.gap = 0.125;
+		request.fitting_set = {{-1, 0.125}, {0.25, 0.25}, {0.375, 1}};
+		// Exact source polynomial R_1((4y-1)/5;1/10), independently
+		// expanded by Mathematica: the central unit peak is at physical x=1/4.
+		raw = {29.0 / 101.0, 64.0 / 101.0, -64.0 / 101.0};
+	}
+	SECTION("Gaussian-damped shifted window") {
+		request.method = "rule_gaussian_window";
+		raw = {0.451124567677567696799882352224707,
+		       0.264415724933394775440026785215834,
+		       -0.305953786439839559913376699986465,
+		       -0.083076123012889568946699829541262,
+		       0.041538061506444784473349914770631};
+	}
+	SECTION("integrated-Gaussian shifted window") {
+		request.method = "erf_window";
+		raw = {0.478119477800926387026276205803283,
+		       0.205527119571058036170065604652114,
+		       -0.227112432716842123431765416305379,
+		       -0.043170626291568174523399623306530,
+		       0.021585313145784087261699811653265};
+	}
+	if (request.method != "lin_tong_isolated") {
+		request.target = "window";
+		request.degree = 4;
+		request.target_parameters.half_width = 0.625;
+		request.target_parameters.transition_width = 0.15625;
+		request.fitting_set = {
+				{-1, -0.453125}, {-0.296875, 0.796875}, {0.953125, 1}};
+	}
+	auto made = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE_FALSE(made.failure);
+	REQUIRE(made.coefficients.size() == raw.size());
+	// The window references use 80-digit public formulas followed by the exact
+	// substitution y -> (4y-1)/5; no binary64 recurrence is used as the oracle.
+	for (std::size_t j = 0; j < raw.size(); ++j)
+		CHECK_THAT(made.coefficients[j],
+		           Catch::Matchers::WithinAbs(0.9375 * raw[j], 4e-15));
+	CHECK(made.coefficients[1] != 0);
+	CHECK_FALSE(made.fitting_uniform_upper_bound);
+
+	// Translate and dilate the physical problem without changing its polynomial
+	// coordinate: physical x'=4+2x, with the same stored coefficients.
+	request.physical_domain = {2, 6};
+	request.target_parameters.map_center = 4;
+	request.target_parameters.map_radius = 2;
+	request.target_parameters.center = 4.5;
+	request.target_parameters.gap *= 2;
+	request.target_parameters.half_width *= 2;
+	request.target_parameters.transition_width *= 2;
+	for (auto& piece : request.fitting_set)
+		for (auto& endpoint : piece)
+			endpoint = 4 + 2 * endpoint;
+	auto mapped = test::approximation_bench::construct(
+			request, test::approximation_bench::Sequenced{});
+	REQUIRE_FALSE(mapped.failure);
+	CHECK(mapped.coefficients == made.coefficients);
+}
