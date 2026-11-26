@@ -29,6 +29,9 @@ TEST_CASE("Constrained minimax constructors preserve the bounded inverse problem
 	}
 	auto made = test::approximation_bench::construct(
 			request, test::approximation_bench::Sequenced{});
+	INFO("failure stage: " << (made.failure ? made.failure->stage : "none"));
+	INFO("failure code: " << (made.failure ? made.failure->code : "none"));
+	INFO("optimizer termination: " << made.optimizer_termination.value_or("none"));
 	REQUIRE_FALSE(made.failure);
 	REQUIRE(made.coefficients.size() == 2);
 	CHECK(made.coefficients[0] == 0);
