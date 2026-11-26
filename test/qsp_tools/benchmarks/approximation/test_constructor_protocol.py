@@ -1,5 +1,6 @@
 """Typed constructed candidates use the same campaign boundary as fixtures."""
 from copy import deepcopy
+import hashlib
 from pathlib import Path
 import unittest
 
@@ -9,6 +10,16 @@ HERE = Path(__file__).resolve().parent
 
 
 class ConstructorProtocol(unittest.TestCase):
+    def test_baseline_bytes_and_request_identities_remain_immutable(self):
+        # Qualified .25 campaign at 8d6a87d, both policies, two HPX workers.
+        self.assertEqual(hashlib.sha256((HERE / "baseline-v1.json").read_bytes()).hexdigest(),
+                         "f1e08938578ade0321181f4159d9210459506016ec840f9b9153213fa5a87736")
+        manifest = load_manifest(HERE / "baseline-v1.json")
+        jobs = plan_campaign(manifest, "smoke", ["sequenced", "hpx"], 2)
+        identities = [component["request_sha256"] for job in jobs for component in job["components"]]
+        self.assertEqual(digest(identities),
+                         "cdd06a9ddccc9325cf79dd433d4056f5409afa5a108730d1df47abcc88a0e956")
+
     def test_plan_transfers_typed_parameters_and_component_interpretation(self):
         manifest = deepcopy(load_manifest(HERE / "baseline-v1.json"))
         case = deepcopy(next(c for c in manifest["cases"] if c["family"] == "hamiltonian"))
