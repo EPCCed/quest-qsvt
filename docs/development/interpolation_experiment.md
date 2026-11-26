@@ -92,6 +92,10 @@ Root sample-count doubling `4,8,16` instead uses `4+8+16=28` calls. These are
 different schedules. Validation calls are additional and separately reported.
 Both degree-doubling sessions reach a peak of `9+17=26` live sample values
 before committing the last grid. No parity-based call reduction is assumed.
+`retained_sample_bytes` describes the last committed grid at the construction
+checkpoint; that session is destroyed before subsequent synthesis. The peak
+sample field counts simultaneous old/new values, with descriptors included
+separately in the constructor plan.
 
 The constructor plan counts transactional old/new samples, coefficients,
 extension, full FFT output, DCT-II weights and declared owner/array descriptors.
