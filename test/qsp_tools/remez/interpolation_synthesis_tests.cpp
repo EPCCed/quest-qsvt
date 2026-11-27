@@ -1,6 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
 
-#if __has_include(<qsp_approximation_interpolation.hpp>)
 #include <qsp_approximation_interpolation.hpp>
 #include <qsp_approximation_synthesis.hpp>
 
@@ -17,12 +16,13 @@ namespace {
 template <typename Executor>
 void check_synthesis(Executor executor) {
 	auto fixed = app::FixedDegreeRequest<double>::create(
-			{.degree = 1, .required_contractivity_margin = 0.0625,
+			{.degree = 1,
+			 .required_contractivity_margin = 0.0625,
 			 .parity = app::ParityRequirement::odd});
 	REQUIRE(fixed);
-	auto source = app::approximate(executor,
-		app::FftChebyshev<app::InterpolationGrid::extrema, double>{},
-		[](double x) { return 0.25 * x; }, *fixed);
+	auto source = app::approximate(
+			executor, app::FftChebyshev<app::InterpolationGrid::extrema, double>{},
+			[](double x) { return 0.25 * x; }, *fixed);
 	REQUIRE(source);
 	auto request = solvers::make_approximation_phase_request(*source);
 	REQUIRE(request);
@@ -44,30 +44,33 @@ void check_synthesis(Executor executor) {
 	REQUIRE_FALSE(failed.synthesis);
 	REQUIRE(failed.approximation);
 	CHECK(&failed.approximation->polynomial() == &source->polynomial());
-	auto const* failure = std::get_if<solvers::PipelineFailure<double>>(
-		&failed.synthesis.error());
+	auto const* failure =
+			std::get_if<solvers::PipelineFailure<double>>(&failed.synthesis.error());
 	REQUIRE(failure);
 	CHECK(failure->location().stage == solvers::PipelineStage::inverse_nlft);
 
 	// Construction succeeds even when its actual polynomial cannot be admitted.
-	auto noncontractive = app::approximate(executor,
-		app::FftChebyshev<app::InterpolationGrid::roots, double>{},
-		[](double x) { return 2 * x; }, *fixed);
+	auto noncontractive = app::approximate(
+			executor, app::FftChebyshev<app::InterpolationGrid::roots, double>{},
+			[](double x) { return 2 * x; }, *fixed);
 	REQUIRE(noncontractive);
-	auto rejected = solvers::run_approximation_qsp(executor, *noncontractive,
-	                                              options);
+	auto rejected =
+			solvers::run_approximation_qsp(executor, *noncontractive, options);
 	REQUIRE_FALSE(rejected.synthesis);
 	REQUIRE(rejected.approximation);
 	failure = std::get_if<solvers::PipelineFailure<double>>(
-		&rejected.synthesis.error());
+			&rejected.synthesis.error());
 	REQUIRE(failure);
-	CHECK(failure->code() == solvers::PipelineFailureCode::non_contractive_target);
+	CHECK(failure->code() ==
+	      solvers::PipelineFailureCode::non_contractive_target);
 	CHECK(&rejected.approximation->polynomial() == &noncontractive->polynomial());
 }
 }  // namespace
 
-TEST_CASE("Interpolation composition admits the actual polynomial and retains completed output",
-          "[unit][interpolation][installed_interpolation][interpolation_synthesis]") {
+TEST_CASE(
+		"Interpolation composition admits the actual polynomial and retains "
+		"completed output",
+		"[unit][interpolation][installed_interpolation][interpolation_synthesis]") {
 	check_synthesis(execution::SequencedExecutor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
@@ -87,9 +90,3 @@ TEST_CASE("Interpolation composition admits the actual polynomial and retains co
 	});
 	check_synthesis(executor);
 }
-#else
-TEST_CASE("Interpolation composition admits the actual polynomial and retains completed output",
-          "[unit][interpolation][installed_interpolation][interpolation_synthesis]") {
-	FAIL("The supported qsp_approximation_interpolation.hpp header is absent");
-}
-#endif

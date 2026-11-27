@@ -125,6 +125,10 @@ contractivity margin. `approximate(executor, CertifiedRemez<Real>{}, function,
 request)` explicitly selects the existing certified Remez constructor. A fixed
 degree selects an approximation space; it does not promise application accuracy.
 
+The installed [FFT Chebyshev interpolation strategies](fft_interpolation.md)
+provide explicit extrema-grid and root-grid alternatives for point callables,
+including the same bounded search and synthesis composition paths.
+
 `ChebyshevApproximation` keeps stable Chebyshev coefficients and evaluates them
 using the recorded physical-to-standard affine map. Its fitting set is in
 physical coordinates; its global real admissibility domain is the entire

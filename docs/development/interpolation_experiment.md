@@ -2,8 +2,9 @@
 
 The build-tree methods `interpolation_extrema_fft` and
 `interpolation_roots_fft` compare point-callable Chebyshev construction through
-the common approximation boundary. They are experimental harness adapters, not
-installed approximators or selected defaults. The installed orthonormal
+the common approximation boundary. These experimental harness adapters remain
+separate from the supported [installed strategies](../guides/fft_interpolation.md).
+Neither grid is selected by default. The installed orthonormal
 `utils::transform::dct1` remains the dense reference implementation.
 
 ## Coefficients, grids and mapping
