@@ -154,6 +154,15 @@ and optimizer stopping information. A point callable is sufficient for this
 path; interval and interval-autodiff capabilities belong specifically to
 `CertifiedRemez`. Numerical constructors remain explicit choices.
 
+A numerical constructor can attach `completion_failure` to a complete
+coefficient vector when a required producer contract remains unmet. This is
+separate from an optimizer diagnostic or the absence of a minimax proof.
+Fixed `approximate()` propagates that failure. Tolerance search can retain the
+validated complete vector as `last`, then stops before evaluating its fitting
+criterion or replacing an observed `best`. The immutable result exposes the
+same `completion_failure()`. Existing Remez optimizer stopping continues to be
+independent of its fitting-criterion acceptance.
+
 The stored `output_scale()` is the actual floating-point multiplier computed
 from `(1 - strict_slack) / normalization`. Construction approximates that
 multiplier times the original function. The coefficient values, fitting errors,
@@ -368,6 +377,15 @@ with no uniform fitting bound, certified minimax gap, or contractivity
 evidence. A fitting grid can miss a between-node violation. Ordinary synthesis
 admission still checks the actual prepared target.
 
+When a permitted separation pass finds a violated required global row and
+the pass budget is exhausted, the completed polynomial can be retained with
+`completion_failure()`. For example, the degree-three coarse sign candidate
+`(2/3)T1 - (1/6)T3` exceeds a requested construction bound of `1/2` at `3/4`,
+while its coefficient absolute sum is `5/6`. Construction therefore fails
+that bound even though an explicit later submission may satisfy ordinary
+synthesis admission. The pipeline neither silently relaxes the construction
+bound nor automatically submits its unsuccessful candidate.
+
 `ConstrainedOptions` controls initial and separation node counts, cumulative
 optimizer iterations, separation passes, and producer work/payload budgets.
 `resource_plan()` prepays the declared worst-case tariff for every permitted
@@ -408,6 +426,13 @@ function, fixed_request, options)` composes the same operations as two joined
 stages. The constructor remains explicit and executes once. Configure its
 optimizer through the selected algorithm; `options.pipeline` governs polynomial
 synthesis. Its legacy `remez` field is unused by this polynomial route.
+
+An unmet numerical producer contract stops `run_function_qsp()` before
+synthesis. A complete validated approximation is returned on that failure
+only when its retention was requested and its byte budget admitted before
+production. The metadata is part of the common modeled owner payload.
+Explicit `run_approximation_qsp()` still permits submission of such a retained
+polynomial and establishes its ordinary target admission independently.
 
 The polynomial acts on the standard variable
 `t = (x - domain_map().center()) / domain_map().scale()`. The physical block

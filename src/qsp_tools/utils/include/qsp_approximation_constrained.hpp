@@ -90,10 +90,9 @@ inline auto basis(double y, int degree) -> std::array<double, 129> {
 				result[static_cast<std::size_t>(j - 2)];
 	return result;
 }
-inline auto evaluate(std::vector<double> const& coefficients, double y)
-		-> double {
+inline auto evaluate(Eigen::VectorXd const& coefficients, double y) -> double {
 	double first{}, second{};
-	for (std::size_t j = coefficients.size(); j-- > 1;) {
+	for (Eigen::Index j = coefficients.size(); j-- > 1;) {
 		auto const next = coefficients[j] + 2 * y * first - second;
 		second = first;
 		first = next;
@@ -373,137 +372,150 @@ auto solve(FixedDegreeRequest<double> const& request,
            Target const& target)
 		-> std::expected<NumericalConstruction<double>, Failure> {
 	auto budget = Budget{options};
-	auto index_storage = std::array<int, 129>{};
-	std::size_t index_count{};
-	auto const degree = request.degree();
-	auto const parity = request.options().parity;
-	for (int j = 0; j <= degree; ++j)
-		if (parity == ParityRequirement::unrestricted ||
-		    (j % 2 == 0) == (parity == ParityRequirement::even))
-			index_storage[index_count++] = j;
-	auto const indices = std::span<int const>{index_storage}.first(index_count);
-	auto const fitting = request.fitting_set();
-	auto const pieces = fitting.size() + 1U;
-	// The caller admitted all products through resources() before allocation.
-	auto const maximum_samples =
-			pieces * (options.sampling_nodes + options.max_separation_iterations);
-	auto samples = std::vector<Sample>{};
-	samples.reserve(maximum_samples);
-	auto append = [&](Sample sample) -> bool {
-		if (!budget.charge(samples.size()))
-			return false;
-		if (std::ranges::none_of(samples, [&](auto const& old) {
-					return old.y == sample.y && old.fitting == sample.fitting;
-				}))
-			samples.push_back(sample);
-		return true;
+	auto output = NumericalConstruction<double>{};
+	output.optimizer_stopping =
+			OptimizerStopping<double>{options.optimizer_tolerance, 0};
+	auto fail = [&](Failure failure)
+			-> std::expected<NumericalConstruction<double>, Failure> {
+		if (output.coefficients.size() == 0)
+			return std::unexpected(std::move(failure));
+		output.completion_failure = std::move(failure);
+		return std::move(output);
 	};
-	// Evaluate targets at physical nodes before mapping basis arguments. In
-	// particular, reconstructing a rounded singleton could erase its target.
-	auto sample_at = [&](std::size_t piece, std::size_t j, std::size_t count) {
-		auto const is_fitting = piece < fitting.size();
-		auto const lo = is_fitting ? fitting[piece].lower_unchecked() : -1.0;
-		auto const hi = is_fitting ? fitting[piece].upper_unchecked() : 1.0;
-		auto const physical = node(lo, hi, j, count);
-		return Sample{
-				is_fitting ? request.domain_map().standard_argument(physical)
-				           : physical,
-				is_fitting ? static_cast<double>(std::invoke(target, physical)) : 0.0,
-				is_fitting};
-	};
-	auto node_count = [&](std::size_t piece, std::size_t ordinary) {
-		return piece < fitting.size() && fitting[piece].lower_unchecked() ==
-		                                     fitting[piece].upper_unchecked()
-							 ? std::size_t{1}
-							 : ordinary;
-	};
-	for (std::size_t piece = 0; piece < pieces; ++piece) {
-		auto const count = node_count(piece, options.sampling_nodes);
-		for (std::size_t j = 0; j < count; ++j) {
-			if (!budget.charge(static_cast<std::size_t>(degree) + 2U))
-				return std::unexpected(*budget.failure);
-			auto sample = sample_at(piece, j, count);
-			if (!std::isfinite(sample.y) || !std::isfinite(sample.target))
-				return std::unexpected(
-						Failure{.code = FailureCode::construction_failure});
-			if (!append(sample))
-				return std::unexpected(*budget.failure);
-		}
-	}
-	for (std::size_t outer = 0; outer < options.max_separation_iterations;
-	     ++outer) {
-		auto const rows = 2U * samples.size() + 1U;
-		if (!budget.charge(rows * (static_cast<std::size_t>(degree) + 2U)))
-			return std::unexpected(*budget.failure);
-		auto const finite = model(samples, indices, degree, options.global_bound);
-		auto solved = [&] {
-			if constexpr (Method == ConstrainedMethod::simplex)
-				return simplex(finite, budget);
-			else
-				return exchange(finite, budget);
-		}();
-		if (!solved)
-			return std::unexpected(*budget.failure);
-		auto const residual =
-				std::max(0.0, (finite.a * *solved - finite.b).maxCoeff());
-		if (!solved->allFinite() || !std::isfinite(residual) ||
-		    residual >
-		        32 * options.optimizer_tolerance * (1 + finite.initial_error))
-			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
-		auto candidate =
-				std::vector<double>(static_cast<std::size_t>(degree) + 1U, 0);
-		for (std::size_t k = 0; k < indices.size(); ++k)
-			candidate[static_cast<std::size_t>(indices[k])] =
-					(*solved)[static_cast<Eigen::Index>(k)];
-		auto const objective = (*solved)[static_cast<Eigen::Index>(indices.size())];
-		double fitting_max{};
-		std::size_t fitting_samples{};
-		bool violated{};
-		for (std::size_t piece = 0; piece < pieces; ++piece) {
+	try {
+		auto index_storage = std::array<int, 129>{};
+		std::size_t index_count{};
+		auto const degree = request.degree();
+		auto const parity = request.options().parity;
+		for (int j = 0; j <= degree; ++j)
+			if (parity == ParityRequirement::unrestricted ||
+			    (j % 2 == 0) == (parity == ParityRequirement::even))
+				index_storage[index_count++] = j;
+		auto const indices = std::span<int const>{index_storage}.first(index_count);
+		auto const fitting = request.fitting_set();
+		auto const pieces = fitting.size() + 1U;
+		// The caller admitted all products through resources() before allocation.
+		auto const maximum_samples =
+				pieces * (options.sampling_nodes + options.max_separation_iterations);
+		auto samples = std::vector<Sample>{};
+		samples.reserve(maximum_samples);
+		auto append = [&](Sample sample) -> bool {
+			if (!budget.charge(samples.size()))
+				return false;
+			if (std::ranges::none_of(samples, [&](auto const& old) {
+						return old.y == sample.y && old.fitting == sample.fitting;
+					}))
+				samples.push_back(sample);
+			return true;
+		};
+		// Evaluate targets at physical nodes before mapping basis arguments. In
+		// particular, reconstructing a rounded singleton could erase its target.
+		auto sample_at = [&](std::size_t piece, std::size_t j, std::size_t count) {
 			auto const is_fitting = piece < fitting.size();
-			auto const count = node_count(piece, options.separation_nodes);
-			auto witness = Sample{};
-			double maximum = -1;
+			auto const lo = is_fitting ? fitting[piece].lower_unchecked() : -1.0;
+			auto const hi = is_fitting ? fitting[piece].upper_unchecked() : 1.0;
+			auto const physical = node(lo, hi, j, count);
+			return Sample{
+					is_fitting ? request.domain_map().standard_argument(physical)
+					           : physical,
+					is_fitting ? static_cast<double>(std::invoke(target, physical)) : 0.0,
+					is_fitting};
+		};
+		auto node_count = [&](std::size_t piece, std::size_t ordinary) {
+			return piece < fitting.size() && fitting[piece].lower_unchecked() ==
+			                                     fitting[piece].upper_unchecked()
+								 ? std::size_t{1}
+								 : ordinary;
+		};
+		for (std::size_t piece = 0; piece < pieces; ++piece) {
+			auto const count = node_count(piece, options.sampling_nodes);
 			for (std::size_t j = 0; j < count; ++j) {
 				if (!budget.charge(static_cast<std::size_t>(degree) + 2U))
-					return std::unexpected(*budget.failure);
-				auto const sample = sample_at(piece, j, count);
-				auto const error =
-						std::abs(evaluate(candidate, sample.y) - sample.target);
-				if (!std::isfinite(error))
-					return std::unexpected(
-							Failure{.code = FailureCode::construction_failure});
-				if (error > maximum) {
-					maximum = error;
-					witness = sample;
+					return fail(*budget.failure);
+				auto sample = sample_at(piece, j, count);
+				if (!std::isfinite(sample.y) || !std::isfinite(sample.target))
+					return fail(Failure{.code = FailureCode::construction_failure});
+				if (!append(sample))
+					return fail(*budget.failure);
+			}
+		}
+		for (std::size_t outer = 0; outer < options.max_separation_iterations;
+		     ++outer) {
+			auto const rows = 2U * samples.size() + 1U;
+			if (!budget.charge(rows * (static_cast<std::size_t>(degree) + 2U)))
+				return fail(*budget.failure);
+			auto const finite = model(samples, indices, degree, options.global_bound);
+			auto solved = [&] {
+				if constexpr (Method == ConstrainedMethod::simplex)
+					return simplex(finite, budget);
+				else
+					return exchange(finite, budget);
+			}();
+			if (!solved)
+				return fail(*budget.failure);
+			auto const residual =
+					std::max(0.0, (finite.a * *solved - finite.b).maxCoeff());
+			if (!solved->allFinite() || !std::isfinite(residual) ||
+			    residual >
+			        32 * options.optimizer_tolerance * (1 + finite.initial_error))
+				return fail(Failure{.code = FailureCode::nonconvergence});
+			auto candidate = Eigen::VectorXd::Zero(degree + 1).eval();
+			for (std::size_t k = 0; k < indices.size(); ++k)
+				candidate[indices[k]] = (*solved)[static_cast<Eigen::Index>(k)];
+			// Allocation finished before replacing the completed old owner. Neither
+			// later failure publication nor coefficient transfer requires allocation.
+			output.coefficients.swap(candidate);
+			output.sampled_maximum.reset();
+			auto const objective =
+					(*solved)[static_cast<Eigen::Index>(indices.size())];
+			double fitting_max{};
+			std::size_t fitting_samples{};
+			bool violated{};
+			for (std::size_t piece = 0; piece < pieces; ++piece) {
+				auto const is_fitting = piece < fitting.size();
+				auto const count = node_count(piece, options.separation_nodes);
+				auto witness = Sample{};
+				double maximum = -1;
+				for (std::size_t j = 0; j < count; ++j) {
+					if (!budget.charge(static_cast<std::size_t>(degree) + 2U))
+						return fail(*budget.failure);
+					auto const sample = sample_at(piece, j, count);
+					auto const error =
+							std::abs(evaluate(output.coefficients, sample.y) - sample.target);
+					if (!std::isfinite(error))
+						return fail(Failure{.code = FailureCode::construction_failure});
+					if (error > maximum) {
+						maximum = error;
+						witness = sample;
+					}
+				}
+				if (is_fitting) {
+					fitting_max = std::max(fitting_max, maximum);
+					fitting_samples += count;
+				}
+				auto const allowed = is_fitting ? objective : options.global_bound;
+				if (maximum >
+				    allowed + options.optimizer_tolerance * (1 + std::abs(allowed))) {
+					violated = true;
+					if (!append(witness))
+						return fail(*budget.failure);
 				}
 			}
-			if (is_fitting) {
-				fitting_max = std::max(fitting_max, maximum);
-				fitting_samples += count;
-			}
-			auto const allowed = is_fitting ? objective : options.global_bound;
-			if (maximum >
-			    allowed + options.optimizer_tolerance * (1 + std::abs(allowed))) {
-				violated = true;
-				if (!append(witness))
-					return std::unexpected(*budget.failure);
-			}
+			output.sampled_maximum =
+					SampledMaximum<double>{fitting_max, fitting_samples};
+			if (!violated)
+				return std::move(output);
+			// Cold restart after adding at most one witness from each fitting piece
+			// and from the global bound domain. No implicit rescaling or retry.
 		}
-		if (!violated) {
-			auto coefficients = Eigen::VectorXd{degree + 1};
-			std::ranges::copy(candidate, coefficients.data());
-			return NumericalConstruction<double>{
-					.coefficients = std::move(coefficients),
-					.sampled_maximum =
-							SampledMaximum<double>{fitting_max, fitting_samples},
-					.optimizer_stopping =
-							OptimizerStopping<double>{options.optimizer_tolerance, 0}};
-		}
-		// Cold restart after adding at most one witness from each fitting piece
-		// and from the global bound domain. No implicit rescaling or retry.
+		return fail(Failure{.code = FailureCode::nonconvergence});
+	} catch (std::bad_alloc const&) {
+		return fail(Failure{.code = FailureCode::allocation_failure});
+	} catch (std::length_error const&) {
+		return fail(Failure{.code = FailureCode::allocation_failure});
+	} catch (...) {
+		return fail(Failure{.code = FailureCode::construction_failure});
 	}
-	return std::unexpected(Failure{.code = FailureCode::nonconvergence});
 }
 }  // namespace detail::constrained
 /** @endcond */
@@ -514,6 +526,9 @@ auto solve(FixedDegreeRequest<double> const& request,
  * A successful solve reports only finite separation-grid fitting observations;
  * it establishes neither uniform feasibility nor a minimax optimality bound.
  * The callable is already scaled by the shared approximation pipeline.
+ * A complete polynomial surviving failed required numerical checks carries
+ * completion_failure; the common fixed operation rejects it, while search or
+ * function-to-synthesis may retain it under their explicit retention policy.
  *
  * Both executors run identical ordered numerical arithmetic under nearest
  * rounding, restoring the worker mode. Resource plans prepay all permitted
