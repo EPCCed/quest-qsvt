@@ -177,3 +177,29 @@ TEST_CASE(
 	REQUIRE_FALSE(unsupported);
 	CHECK(unsupported.error().code == FailureCode::unsupported_request);
 }
+
+TEST_CASE(
+		"Hamiltonian target precision conversions preserve time and sample points",
+		"[unit][approximation][jacobi_anger][jacobi_anger_strategy]") {
+	auto target = HamiltonianSine<double>{1.0};
+	STATIC_REQUIRE(std::same_as<decltype(target(1.0L)), long double>);
+	if constexpr (std::numeric_limits<long double>::digits >
+	              std::numeric_limits<double>::digits) {
+		auto const energy = 1.0L + std::ldexp(1.0L, -54);
+		CHECK(target(energy) !=
+		      static_cast<long double>(target(static_cast<double>(energy))));
+		auto request = FixedDegreeRequest<double>::create({.degree = 12});
+		REQUIRE(request);
+		auto executor = hpx::execution::sequenced_executor{};
+		auto exact = approximate(executor, JacobiAnger<double>{},
+		                         HamiltonianSine<long double>{0.5L}, *request);
+		REQUIRE(exact);
+		for (auto time : {std::nextafter(0.5L, 1.0L),
+		                  std::numeric_limits<long double>::max()}) {
+			auto changed = approximate(executor, JacobiAnger<double>{},
+			                           HamiltonianSine<long double>{time}, *request);
+			REQUIRE_FALSE(changed);
+			CHECK(changed.error().code == FailureCode::unsupported_request);
+		}
+	}
+}
