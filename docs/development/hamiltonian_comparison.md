@@ -1,5 +1,65 @@
 # Hamiltonian constructor comparison
 
+## Installed construction and synthesis
+
+The installed `qsp_approximation_hamiltonian.hpp` provides
+`HamiltonianCosine<Real>`, `HamiltonianSine<Real>`, and the static constructor
+`JacobiAnger<Real>`. A target stores signed **physical time**. Its
+`FixedDegreeRequest` supplies the physical energy interval `[-alpha,alpha]`,
+with `alpha>0`; the constructor consequently uses effective time `alpha*time`.
+The supported fitting set is the full physical interval. The physical map
+must be symmetric about zero. Cosine supports even or unrestricted requests,
+and sine supports odd or unrestricted requests.
+
+Call `approximate(executor, JacobiAnger<Real>{}, target, request)` for a
+fixed degree, or pass the same arguments to `run_function_qsp` for explicit
+construction and synthesis. Completed approximations also compose through
+`make_approximation_phase_request` and `run_approximation_qsp`. Both supported
+executors use the same constructor contract. Synthesis admits the actual
+stored polynomial through the usual contractivity boundary; neither a tail
+estimate nor approximation normalization replaces admission. Retention and
+explicit retry follow the common
+[approximation composition contract](../guides/qsp_synthesis.md).
+
+`select_jacobi_anger_degree<JacobiAngerTail::factorial>` and
+`select_jacobi_anger_degree<JacobiAngerTail::kapteyn>` select a degree before
+construction. They take a typed target, a validated fixed-request prototype,
+and `JacobiAngerTailOptions<Real>`. The selected request preserves the
+prototype's map, fitting set, normalization, slack, parity, result limit and
+required admission margin, replacing its degree. The separate selection
+report records the chosen bound, signed effective time, first omitted order,
+numerical log-tail estimate and prepaid search work. Pass its `request` to
+the same fixed constructor. Its tolerance concerns the **unscaled exact
+truncation**, rather than the rounded stored coefficients or the subsequent
+synthesis response. No method supplies a uniform bound through this numerical
+constructor, and none changes the existing synthesis default.
+
+`JacobiAngerOptions` limits producer work and modeled workspace; common
+construction separately limits immutable result ownership. Tail selection has
+independent degree, iteration and work limits. Unsupported maps/parity return
+`unsupported_request`; invalid numeric parameters return `invalid_request`;
+exhausted degree/work/bytes return `resource_limit`; unresolved time,
+coefficient or requested-accuracy precision returns `nonconvergence`. There is
+no automatic degree relaxation, precision escalation or fallback method.
+The bounds and precision domains below apply to the installed implementation
+as well as to the preserved prototype.
+
+The installed implementation is
+`src/qsp_tools/utils/include/qsp_approximation_hamiltonian.hpp`. Focused public
+tests are `hamiltonian_approximation_tests.cpp` and
+`hamiltonian_synthesis_tests.cpp` under `test/qsp_tools/polynomial/`; the
+installed consumer is `test/install/qsp_graph_consumer/hamiltonian_approximation.cpp`.
+The explicit `hamiltonian_actual_output` validation target exports actual
+coefficients, tail selections and signed-time phases. Its two `action_input`
+objects feed the existing `approximation_hamiltonian_action` tool. The
+independent checker
+`test/qsp_tools/polynomial/mathematics/hamiltonian_actual_outputs.wl` compares
+these coefficients and full extracted action matrices with high-precision
+Bessel and `MatrixExp` references, without global-phase alignment. These are
+focused correctness checks, not a performance campaign.
+
+## Preserved comparison prototypes
+
 The build-tree approximation harness includes three Jacobi–Anger prototypes:
 `jacobi_anger_fixed`, `jacobi_anger_factorial`, and `jacobi_anger_kapteyn`.
 They are comparison tools, not installed APIs or a selected synthesis default.
