@@ -11,6 +11,60 @@ static_assert(std::numeric_limits<double>::radix == 2 &&
               std::numeric_limits<double>::digits == 53);
 using ComplexText = std::array<std::string, 2>;
 using GateText = std::array<ComplexText, 4>;
+// Physical x = map_center + map_radius * y, where stored Chebyshev data uses y.
+// Filter center, half-width, transition width and gap are physical quantities.
+// effective_time is the signed dimensionless Hamiltonian product alpha * t.
+struct TargetParameters final {
+	double effective_time{1};
+	double map_center{}, map_radius{1};
+	double center{}, half_width{}, transition_width{}, gap{};
+};
+struct ConstructorParameters final {
+	double smoothing{}, approximation_tolerance{1e-6};
+	std::size_t sampling_nodes{};
+	std::string degree_mode{"fixed"};
+	int max_degree{32767};
+	std::string resolution_policy{"sampled"}, degree_schedule{"additive"};
+	int degree_step{1};
+	double coefficient_tolerance{1e-12};
+	// Bound on the stored normalized polynomial over the real unit interval;
+	// it does not establish analytic-disc contractivity for a control lift.
+	std::optional<double> global_bound;
+	double optimizer_tolerance{1e-10};
+	std::size_t separation_nodes{1025}, max_optimizer_iterations{4096};
+	bool retain_candidate_on_failure{};
+	// Optional ordered references in the stored polynomial's standard coordinate.
+	std::vector<double> initial_references;
+	double conversion_tolerance{1e-10}, max_evaluation_condition{1e12};
+};
+// Observed interpolation resolution is separate from uniform error evidence.
+struct InterpolationEvidence final {
+	std::size_t sample_count{}, target_calls{}, reused_samples{};
+	std::size_t retained_sample_bytes{}, peak_sample_bytes{};
+	std::size_t effective_degree{}, resolution_cutoff{};
+	std::string coefficient_tail_estimate;
+	bool coefficient_resolution{};
+	std::optional<std::string> refinement_agreement_estimate;
+	// Separate profiling only; absent from ordinary timing and RSS runs.
+	std::optional<std::int64_t> target_evaluation_ns, transform_ns;
+	// Independent finite-sample acceptance; never a uniform error bound.
+	std::optional<std::string> sampled_error_estimate;
+	std::size_t validation_calls{};
+};
+// Finite-grid optimizer observations; none is a uniform or minimax certificate.
+struct ConstrainedEvidence final {
+	std::optional<std::string> finite_objective, primal_residual;
+	std::optional<std::string> sampled_fitting_error, sampled_global_max;
+	std::size_t outer_iterations{}, optimizer_iterations{};
+	std::size_t constraint_rows{}, separation_evaluations{};
+};
+// Finite-search exchange and conversion observations, never a minimax bound.
+struct BarycentricEvidence final {
+	std::optional<std::string> level_amplitude, sampled_fitting_error;
+	std::optional<std::string> sampled_conversion_error, stopping_gap;
+	std::optional<std::string> observed_max_evaluation_condition;
+	std::size_t iterations{}, reference_count{}, validation_evaluations{};
+};
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
 	std::string route, executor, mode{"timing"}, parity, target;
@@ -18,6 +72,8 @@ struct Request final {
 	std::uint32_t workers{1};
 	std::size_t samples{1}, warmups{};
 	std::vector<std::string> raw_coefficients;
+	TargetParameters target_parameters;
+	ConstructorParameters constructor_parameters;
 	double output_scale{1}, normalization{1}, strict_slack{};
 	double required_contractivity_margin{0.03125};
 	double completion_tolerance{2e-12};
@@ -73,6 +129,13 @@ struct Row final {
 			target_interval_evaluations, target_dual_evaluations;
 	std::optional<std::size_t> construction_charged_work,
 			construction_peak_workspace_bytes, construction_output_owned_bytes;
+	// Numerical evaluation of a method's analytic tail expression, not an
+	// outward-rounded certificate for stored coefficients or synthesized output.
+	std::optional<std::string> construction_numerical_tail_log_estimate;
+	std::optional<std::size_t> construction_first_omitted_order;
+	std::optional<InterpolationEvidence> construction_interpolation;
+	std::optional<ConstrainedEvidence> construction_constrained;
+	std::optional<BarycentricEvidence> construction_barycentric;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -104,6 +167,12 @@ struct Construction final {
 	std::optional<std::size_t> target_evaluations;
 	std::optional<std::size_t> target_point_evaluations,
 			target_interval_evaluations, target_dual_evaluations, output_owned_bytes;
+	std::optional<std::size_t> charged_work, peak_workspace_bytes;
+	std::optional<std::string> numerical_tail_log_estimate;
+	std::optional<std::size_t> first_omitted_order;
+	std::optional<InterpolationEvidence> interpolation;
+	std::optional<ConstrainedEvidence> constrained;
+	std::optional<BarycentricEvidence> barycentric;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include "native_contract.hpp"
+#include "native_normalization.hpp"
 namespace test::approximation_bench {
 auto parse_scalar(std::string const& text) -> double {
 	char* end{};
@@ -20,6 +21,11 @@ auto scalar_text(double value) -> std::string {
 }
 auto fixture(Request const& request) -> Construction {
 	auto result = Construction{};
+	auto rounding = NativeNearestRounding{};
+	if (!rounding.admitted()) {
+		result.failure = Failure{"materialization", "rounding_mode_failure", 0, {}};
+		return result;
+	}
 	if (request.raw_coefficients.size() > request.max_coefficients) {
 		result.failure =
 				Failure{"materialization", "resource_limit", 0,
@@ -34,9 +40,13 @@ auto fixture(Request const& request) -> Construction {
 												 });
 	while (result.coefficients.size() > 1 && result.coefficients.back() == 0.0)
 		result.coefficients.pop_back();
+	if (!rounding.restore())
+		result.failure = Failure{"materialization", "rounding_mode_failure", 0, {}};
 	return result;
 }
 auto metadata(Request const& request) -> Row {
+	if (!normalization_consistent(request))
+		throw std::invalid_argument{"output scale disagrees with native normalization"};
 	auto row = Row{};
 	row.case_id = request.case_id;
 	row.candidate_id = request.candidate_id;

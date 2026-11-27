@@ -4,6 +4,7 @@ add_executable(approximation_bench_harness EXCLUDE_FROM_ALL
 	native_phase_sequenced.cpp native_phase_scheduled.cpp
 	native_control_sequenced.cpp native_control_scheduled.cpp
 	native_construction_sequenced.cpp native_construction_scheduled.cpp
+	native_filter_sequenced.cpp native_filter_scheduled.cpp
 	native_profile_phase_sequenced.cpp native_profile_phase_scheduled.cpp
 	native_profile_control_sequenced.cpp native_profile_control_scheduled.cpp
 )
@@ -36,13 +37,14 @@ qsp_limit_template_test_compilation(approximation_bench_harness)
 set_target_properties(approximation_bench_harness PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
 add_test(NAME tooling.approximation_campaign_contract
-	COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py test_provenance_contract.py test_build_receipt.py)
+	COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py test_provenance_contract.py test_build_receipt.py test_constructor_protocol.py test_filter_manifest.py)
 set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Explicit focused check: no solve or measurement is registered with CTest.
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL
-	test_native_policy.cpp test_native_failure.cpp native_common.cpp)
+	test_native_policy.cpp test_native_failure.cpp test_native_filter.cpp test_native_normalization.cpp native_common.cpp
+	native_construction_sequenced.cpp native_filter_sequenced.cpp)
 target_link_libraries(approximation_native_contract PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 	Catch2::Catch2WithMain glaze::glaze qsp_solver qsp_utils)

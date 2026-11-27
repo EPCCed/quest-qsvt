@@ -1,0 +1,1771 @@
+{
+  "schema_version": "1.0.0",
+  "comparison_lanes": [
+    {
+      "kind": "matched_degree",
+      "degree": "actual_stored_nonzero_degree",
+      "padding_allowed": false
+    },
+    {
+      "kind": "matched_normalized_application_accuracy",
+      "acceptance": "sampled_fitting_and_normalized_output_error",
+      "selection": "first_frozen_candidate_meeting_threshold",
+      "is_tolerance_solver": false
+    }
+  ],
+  "numerical_profile": {
+    "analysis": {
+      "phase_certificate": false,
+      "phase_total_certificate": false,
+      "reflection_certificate": false,
+      "fast_diagnostic": false
+    },
+    "completion_tolerance": 2e-12,
+    "max_coefficients": 256,
+    "max_grid_size": 16384,
+    "max_workspace_bytes": 67108864,
+    "max_work": 16777216,
+    "max_iterations": 10
+  },
+  "reference": {
+    "decimal_digits": 60,
+    "samples_per_piece": 65,
+    "response_samples": 33,
+    "uniform_proof": false,
+    "response_tolerance": "1/10000000"
+  },
+  "cost_model": {
+    "operator": "diagonal Hermitian block encoding of standard coordinate",
+    "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
+    "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
+    "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
+    "query_unit": "controlled signal-or-adjoint application",
+    "repeat_model": "independent trials, queries/success_mass",
+    "amplitude_amplification": "not modeled",
+    "hardware_circuit_execution": false
+  },
+  "manifest_id": "analytic-filters-v1",
+  "cases": [
+    {
+      "case_id": "analytic-sign-wide",
+      "family": "sign",
+      "target": "sign",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/4"
+          ],
+          "target": "minus_one"
+        },
+        {
+          "interval": [
+            "1/4",
+            "1"
+          ],
+          "target": "one"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "0",
+        "transition_width": "1/2",
+        "gap": "0"
+      },
+      "parameters": {
+        "objective_kind": "sign_outside_transition",
+        "hard_peak_constraint": false
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "rule_gaussian_sign-degree-7",
+          "method": "rule_gaussian_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 7
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "1b22c028a9a27c21606615d3c8c57f2be8d2be686fa58bf8722ca7e19c623027"
+        },
+        {
+          "candidate_id": "erf_sign-degree-7",
+          "method": "erf_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 7
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "37ecbeb6e29ce7f52944ad437fb6e9cc379bd7f208b497cfe051b6760fbdcaaa"
+        },
+        {
+          "candidate_id": "rule_gaussian_sign-degree-15",
+          "method": "rule_gaussian_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "57e4a7181c156668820045e297e6401a25221fd1d7752006487217858fadbfae"
+        },
+        {
+          "candidate_id": "erf_sign-degree-15",
+          "method": "erf_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "2170728104d0b2997d24fff256069c1007a68e10c0ad45acc4ad61a716b09f73"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-sign-narrow",
+      "family": "sign",
+      "target": "sign",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/32"
+          ],
+          "target": "minus_one"
+        },
+        {
+          "interval": [
+            "1/32",
+            "1"
+          ],
+          "target": "one"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "0",
+        "transition_width": "1/16",
+        "gap": "0"
+      },
+      "parameters": {
+        "objective_kind": "sign_outside_transition",
+        "hard_peak_constraint": false
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "rule_gaussian_sign-degree-31",
+          "method": "rule_gaussian_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "4"
+          },
+          "sha256": "6663a8453a8e0d4637ca95402ff0e5f5febb51358d666d644a1eafc804d8ae01"
+        },
+        {
+          "candidate_id": "erf_sign-degree-31",
+          "method": "erf_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "4"
+          },
+          "sha256": "109cd49cb48fc9d01b8a1542f2376628c224713017ce9aff88946192a6aba474"
+        },
+        {
+          "candidate_id": "rule_gaussian_sign-degree-63",
+          "method": "rule_gaussian_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "6"
+          },
+          "sha256": "ad8e295d618901e59536f99c702729e2a9fc6f1245b3773ac02cc78bff11ce90"
+        },
+        {
+          "candidate_id": "erf_sign-degree-63",
+          "method": "erf_sign",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "6"
+          },
+          "sha256": "fc5a661c2227d47656080222c12f74a55471af73c18029863ed73c9ac253d630"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-window-central",
+      "family": "spectral_filter",
+      "target": "window",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "even",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-3/8"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "-1/4",
+            "1/4"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "3/8",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "5/16",
+        "transition_width": "1/8",
+        "gap": "0"
+      },
+      "parameters": {
+        "objective_kind": "passband_stopband",
+        "hard_peak_constraint": false
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "rule_gaussian_window-degree-8",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "d094fb1f07e03a52fc1088cf6b0767da774d301510e4a8460de912bfe29ca4b8"
+        },
+        {
+          "candidate_id": "erf_window-degree-8",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "1c68e00427ee50cc91171065d7915470125e9725108aa364bd7859421be5cdc7"
+        },
+        {
+          "candidate_id": "rule_gaussian_window-degree-16",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "122cbb22ab7fffb3e76621bce1367920194a03b7f187628b812c712c5b9add97"
+        },
+        {
+          "candidate_id": "erf_window-degree-16",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "bbbc564d8069848b2f9a6e5b1e99c1457e06d9bae4a36ef966ac746e96537095"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-window-endpoint",
+      "family": "spectral_filter",
+      "target": "window",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "even",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-63/64"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "-61/64",
+            "61/64"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "63/64",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "31/32",
+        "transition_width": "1/32",
+        "gap": "0"
+      },
+      "parameters": {
+        "objective_kind": "passband_stopband",
+        "hard_peak_constraint": false
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "rule_gaussian_window-degree-16",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "122cbb22ab7fffb3e76621bce1367920194a03b7f187628b812c712c5b9add97"
+        },
+        {
+          "candidate_id": "erf_window-degree-16",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "bbbc564d8069848b2f9a6e5b1e99c1457e06d9bae4a36ef966ac746e96537095"
+        },
+        {
+          "candidate_id": "rule_gaussian_window-degree-32",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "4"
+          },
+          "sha256": "1a565d5a3b2e5acb7925a660b3dda90d198f6615ad38353ea9eaeccca8cd4593"
+        },
+        {
+          "candidate_id": "erf_window-degree-32",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "4"
+          },
+          "sha256": "c2a4ceb35f6d6ec013d7b5ab38801b775e1660d8dd233a5bb5c9b807564858d5"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-window-shifted",
+      "family": "spectral_filter",
+      "target": "window",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "1/4",
+        "radius": "5/4"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "unrestricted",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-29/64"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "-19/64",
+            "51/64"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "61/64",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "1/4",
+        "half_width": "5/8",
+        "transition_width": "5/32",
+        "gap": "0"
+      },
+      "parameters": {
+        "objective_kind": "passband_stopband",
+        "hard_peak_constraint": false
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "rule_gaussian_window-degree-8",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "7e7ccaf5642b6870fc1900309ff30388187e352f6d97d011c3c57af617d2d1ed"
+        },
+        {
+          "candidate_id": "erf_window-degree-8",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "2"
+          },
+          "sha256": "bbade0bbaf702dcc726502a5371caaace9259f341ab37f56582a69e399d3a7ec"
+        },
+        {
+          "candidate_id": "rule_gaussian_window-degree-16",
+          "method": "rule_gaussian_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "f4a53edc0efd203232da091fe2a97176e61bf75fee9710c06496fa0b51789065"
+        },
+        {
+          "candidate_id": "erf_window-degree-16",
+          "method": "erf_window",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "3"
+          },
+          "sha256": "552edf7f9d2cdf94f401ae2c813b7db5eafed6261a15ef5dbe496e02ad4cd368"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-isolated-central",
+      "family": "spectral_filter",
+      "target": "isolated_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "even",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "0",
+            "0"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "0",
+        "transition_width": "0",
+        "gap": "1/2"
+      },
+      "parameters": {
+        "objective_kind": "hard_isolated_unit_peak",
+        "hard_peak_constraint": true
+      },
+      "objective": "stopband_norm_subject_to_ideal_raw_unit_peak",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "lin_tong_isolated-degree-8",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "d4492eb1137ff31b776b4b297438b3042517d9f24b757f2142e0131bb7a8291d"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-8",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "raw_coefficients": [
+                "0x1.1800000000000p-2",
+                "0x0.0p+0",
+                "-0x1.c000000000000p-2",
+                "0x0.0p+0",
+                "0x1.c000000000000p-3",
+                "0x0.0p+0",
+                "-0x1.0000000000000p-4",
+                "0x0.0p+0",
+                "0x1.0000000000000p-7"
+              ],
+              "actual_degree": 8
+            }
+          ],
+          "sha256": "e4e8f1128e1308d037644f710bec31b10c6aba4f2c56e25807a89a0db8b442c3"
+        },
+        {
+          "candidate_id": "lin_tong_isolated-degree-16",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "9b520659eb24edeaaeb8dec502866e43f1b3d1fbca27571b660a5b53fb97eee0"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-16",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "raw_coefficients": [
+                "0x1.9230000000000p-3",
+                "0x0.0p+0",
+                "-0x1.6580000000000p-2",
+                "0x0.0p+0",
+                "0x1.f480000000000p-3",
+                "0x0.0p+0",
+                "-0x1.1100000000000p-3",
+                "0x0.0p+0",
+                "0x1.c700000000000p-5",
+                "0x0.0p+0",
+                "-0x1.1800000000000p-6",
+                "0x0.0p+0",
+                "0x1.e000000000000p-9",
+                "0x0.0p+0",
+                "-0x1.0000000000000p-11",
+                "0x0.0p+0",
+                "0x1.0000000000000p-15"
+              ],
+              "actual_degree": 16
+            }
+          ],
+          "sha256": "d28844a5e87c4a6749377c8a7368bd84cfda387171761cc4be41a94b07513a1b"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-isolated-narrow",
+      "family": "spectral_filter",
+      "target": "isolated_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "even",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/64"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "0",
+            "0"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "1/64",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "half_width": "0",
+        "transition_width": "0",
+        "gap": "1/64"
+      },
+      "parameters": {
+        "objective_kind": "hard_isolated_unit_peak",
+        "hard_peak_constraint": true
+      },
+      "objective": "stopband_norm_subject_to_ideal_raw_unit_peak",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "lin_tong_isolated-degree-16",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "9b520659eb24edeaaeb8dec502866e43f1b3d1fbca27571b660a5b53fb97eee0"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-16",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "raw_coefficients": [
+                "0x1.9230000000000p-3",
+                "0x0.0p+0",
+                "-0x1.6580000000000p-2",
+                "0x0.0p+0",
+                "0x1.f480000000000p-3",
+                "0x0.0p+0",
+                "-0x1.1100000000000p-3",
+                "0x0.0p+0",
+                "0x1.c700000000000p-5",
+                "0x0.0p+0",
+                "-0x1.1800000000000p-6",
+                "0x0.0p+0",
+                "0x1.e000000000000p-9",
+                "0x0.0p+0",
+                "-0x1.0000000000000p-11",
+                "0x0.0p+0",
+                "0x1.0000000000000p-15"
+              ],
+              "actual_degree": 16
+            }
+          ],
+          "sha256": "d28844a5e87c4a6749377c8a7368bd84cfda387171761cc4be41a94b07513a1b"
+        },
+        {
+          "candidate_id": "lin_tong_isolated-degree-32",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "degree": 32
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "a50c0a622cbacedf3f5269a62aea539f8e3fd511314246e2dc1d996b3ea3718d"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-32",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "even",
+              "raw_coefficients": [
+                "0x1.1e9e123000000p-3",
+                "0x0.0p+0",
+                "-0x1.0dc1f30000000p-2",
+                "0x0.0p+0",
+                "0x1.c198950000000p-3",
+                "0x0.0p+0",
+                "-0x1.4b48020000000p-3",
+                "0x0.0p+0",
+                "0x1.aeaa690000000p-4",
+                "0x0.0p+0",
+                "-0x1.ec30780000000p-5",
+                "0x0.0p+0",
+                "0x1.ec30780000000p-6",
+                "0x0.0p+0",
+                "-0x1.abfda00000000p-7",
+                "0x0.0p+0",
+                "0x1.40fe380000000p-8",
+                "0x0.0p+0",
+                "-0x1.9adf000000000p-10",
+                "0x0.0p+0",
+                "0x1.ba7a000000000p-12",
+                "0x0.0p+0",
+                "-0x1.8950000000000p-14",
+                "0x0.0p+0",
+                "0x1.18f0000000000p-16",
+                "0x0.0p+0",
+                "-0x1.3600000000000p-19",
+                "0x0.0p+0",
+                "0x1.f000000000000p-23",
+                "0x0.0p+0",
+                "-0x1.0000000000000p-26",
+                "0x0.0p+0",
+                "0x1.0000000000000p-31"
+              ],
+              "actual_degree": 32
+            }
+          ],
+          "sha256": "52e1cbc782fa9589939dd75e32c48aa72df24a1903e3c49a3020ed878940916e"
+        }
+      ]
+    },
+    {
+      "case_id": "analytic-isolated-shifted",
+      "family": "spectral_filter",
+      "target": "isolated_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "family_map": {
+        "center": "1/4",
+        "radius": "5/4"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "unrestricted",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1/8"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "1/4",
+            "1/4"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "3/8",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "1/4",
+        "half_width": "0",
+        "transition_width": "0",
+        "gap": "1/8"
+      },
+      "parameters": {
+        "objective_kind": "hard_isolated_unit_peak",
+        "hard_peak_constraint": true
+      },
+      "objective": "stopband_norm_subject_to_ideal_raw_unit_peak",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "lin_tong_isolated-degree-8",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 8
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "f987100337fb61bf66dc653f7e7b1d6ecd7af2f0bf48507f32b45f11a60fb40a"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-8",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "raw_coefficients": [
+                "0x1.853b3dc3afedap-2",
+                "0x1.e32f0ee144531p-3",
+                "-0x1.7a7e765297a78p-2",
+                "-0x1.98059ac99a685p-3",
+                "0x1.5cf751db94e6bp-4",
+                "0x1.ad7f29abcaf48p-5",
+                "-0x1.ad7f29abcaf48p-7",
+                "-0x1.5798ee2308c3ap-8",
+                "0x1.5798ee2308c3ap-10"
+              ],
+              "actual_degree": 8
+            }
+          ],
+          "sha256": "15b69b440f20df0789d99b0c5e5923bb0170e178c2259c60e161aac914698194"
+        },
+        {
+          "candidate_id": "lin_tong_isolated-degree-16",
+          "method": "lin_tong_isolated",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_filters.py",
+            "version": 1
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "degree": 16
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 128,
+            "smoothing": "0"
+          },
+          "sha256": "57e8963efddaec5abd805ea5d573f0d5597709ab267257e0a7b6f380f510f3cf"
+        },
+        {
+          "candidate_id": "binomial-hard-peak-degree-16",
+          "method": "frozen_chebyshev_fixture",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "exact_rational_chebyshev_recurrence",
+            "generator": "materialize_filters.py",
+            "version": 1,
+            "formula": "(1-((x-center)/(1+abs(center)))^2)^(degree/2)",
+            "hard_ideal_peak": true,
+            "measured_construction": false
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "controls",
+              "parity": "unrestricted",
+              "raw_coefficients": [
+                "0x1.0ff2e514370bfp-2",
+                "0x1.38a5f8fad8f31p-3",
+                "-0x1.5fc1797c0fa83p-2",
+                "-0x1.e2bac6161f16dp-3",
+                "0x1.abce892626c8dp-4",
+                "0x1.0eb5641ce65eap-3",
+                "-0x1.67297d7024445p-7",
+                "-0x1.614047d0005c1p-5",
+                "-0x1.21eb52655b117p-9",
+                "0x1.3191b95dcda43p-7",
+                "0x1.acbe2092b500dp-11",
+                "-0x1.6db139e68b538p-10",
+                "-0x1.4442592c440d8p-14",
+                "0x1.203af9ee75616p-13",
+                "-0x1.cd2b297d889bcp-19",
+                "-0x1.cd2b297d889bcp-18",
+                "0x1.cd2b297d889bcp-21"
+              ],
+              "actual_degree": 16
+            }
+          ],
+          "sha256": "3dea0a358e2b907a6ed33548bf0fb3d53591b9c4bc5a1ea98a500a9e286521d4"
+        }
+      ]
+    }
+  ],
+  "diagnostic_controls": [],
+  "smoke": {
+    "warmups": 0,
+    "samples": 1,
+    "candidate_limit": 2,
+    "rss_pairs": 1,
+    "claim": "bounded_feasibility_and_correctness_only"
+  },
+  "baseline": {
+    "warmups": 0,
+    "samples": 3,
+    "candidate_limit": 4,
+    "rss_pairs": 1
+  },
+  "ranking": "no default adoption; compare only declared matching lanes",
+  "error_decomposition": "separate offline surrogate/truncation/coefficient/normalization observations",
+  "budget": {
+    "case_count": 8,
+    "native_candidates_per_executor": 26,
+    "fixture_candidates_per_executor": 6,
+    "unsupported_remez_rows_per_executor": 8,
+    "maximum_requested_degree": 63,
+    "adaptive_search": false
+  },
+  "sha256": "7013de5f4a52c306de21d9c2f961cb0fc8d82c1fe63dfc1f8ccbd35cf81f442d"
+}

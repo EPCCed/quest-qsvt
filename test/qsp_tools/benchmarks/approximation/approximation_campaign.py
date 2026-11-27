@@ -7,6 +7,70 @@ from pathlib import Path
 from approximation_provenance import (load_build_receipt, verify_build_association,
                                      validate_source_build_association)
 
+CONSTRUCTED_METHODS = frozenset({
+    "certified_remez",
+    "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
+    "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
+    "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft",
+    "constrained_lp", "constrained_exchange", "barycentric_remez"})
+
+
+def typed_parameters(value, group):
+    """Convert declared parameters only; absent fields keep native defaults."""
+    target = {"effective_time", "map_center", "map_radius", "center",
+              "half_width", "transition_width", "gap"}
+    floating = target if group == "target_parameters" else {
+        "smoothing", "approximation_tolerance", "coefficient_tolerance", "global_bound", "optimizer_tolerance",
+        "conversion_tolerance", "max_evaluation_condition"}
+    integer = set() if group == "target_parameters" else {
+        "sampling_nodes", "max_degree", "degree_step", "separation_nodes", "max_optimizer_iterations"}
+    boolean = set() if group == "target_parameters" else {"retain_candidate_on_failure"}
+    choices = {} if group == "target_parameters" else {
+        "degree_mode": {"fixed", "tolerance"},
+        "resolution_policy": {"sampled", "coefficient_envelope"},
+        "degree_schedule": {"additive", "doubling"}}
+    result = {}
+    for key, item in value.items():
+        if group == "constructor_parameters" and key == "initial_references":
+            if not isinstance(item, list) or any(isinstance(x, bool) for x in item):
+                raise ValueError("invalid reference points")
+            points = [float(rational(x)) for x in item]
+            if (any(not math.isfinite(x) or abs(x) > 1 for x in points)
+                    or any(a >= b for a, b in zip(points, points[1:]))):
+                raise ValueError("reference points must increase strictly within [-1,1]")
+            result[key] = points
+        elif key in boolean:
+            if type(item) is not bool:
+                raise ValueError("invalid Boolean constructor parameter: " + key)
+            result[key] = item
+        elif key in choices:
+            if item not in choices[key]:
+                raise ValueError("invalid constructor parameter choice: " + key)
+            result[key] = item
+        elif key in integer:
+            minimum = 2 if key == "separation_nodes" else (1 if key in {"degree_step", "max_optimizer_iterations"} else 0)
+            if type(item) is not int or item < minimum:
+                raise ValueError("invalid integer constructor parameter: " + key)
+            result[key] = item
+        elif key in floating:
+            if isinstance(item, bool):
+                raise ValueError("invalid numeric constructor parameter: " + key)
+            number = float(rational(item))
+            if not math.isfinite(number):
+                raise ValueError("nonfinite constructor parameter: " + key)
+            if key in {"map_radius", "approximation_tolerance", "optimizer_tolerance", "global_bound", "conversion_tolerance"} and number <= 0:
+                raise ValueError("nonpositive constructor parameter: " + key)
+            if key == "max_evaluation_condition" and number < 1:
+                raise ValueError("evaluation condition cap must be at least one")
+            if key == "global_bound" and number >= 1:
+                raise ValueError("global bound must be strictly below one")
+            if key in {"half_width", "transition_width", "gap", "smoothing", "coefficient_tolerance"} and number < 0:
+                raise ValueError("negative constructor parameter: " + key)
+            result[key] = number
+        else:
+            raise ValueError("unknown constructor parameter: " + key)
+    return result
+
 
 def rational(value):
     return Fraction(value)
@@ -41,6 +105,17 @@ def load_manifest(path):
             if candidate["sha256"] != digest({k: v for k, v in candidate.items() if k != "sha256"}):
                 raise ValueError("candidate digest mismatch")
             for component in candidate["components"]:
+                if candidate["method"] in CONSTRUCTED_METHODS:
+                    if type(component.get("degree")) is not int or component["degree"] < 0:
+                        raise ValueError("invalid requested constructor degree")
+                    if component.get("raw_coefficients") or "actual_degree" in component:
+                        raise ValueError("constructed candidate supplies fixture output")
+                    for group in ("target_parameters", "constructor_parameters"):
+                        parameters = case.get(group, {}) | candidate.get(group, {}) | component.get(group, {})
+                        typed_parameters(parameters, group)
+                    continue
+                if candidate["method"] != "frozen_chebyshev_fixture":
+                    raise ValueError("unknown constructor method")
                 coefficients = [float.fromhex(x) for x in component["raw_coefficients"]]
                 if not coefficients or not all(map(math.isfinite, coefficients)):
                     raise ValueError("invalid stored coefficients")
@@ -92,7 +167,11 @@ def plan_campaign(manifest, profile, executors, hpx_workers):
         pseudo = {"candidate_id": "certified-remez", "method": "certified_remez",
                   "components": [{"name": "real", "route": "controls" if case["parity"] == "unrestricted" else "phases",
                                   "raw_coefficients": [], "actual_degree": case.get("remez_degree", 1)}]}
-        candidates = case["candidates"] + [pseudo]
+        # An explicit comparator can specify multiple application components.
+        # Historical manifests without one retain the exact implicit request.
+        candidates = case["candidates"] + ([] if any(
+            candidate["method"] == "certified_remez" for candidate in case["candidates"])
+            else [pseudo])
         for index, candidate in enumerate(candidates):
             selected = (profile in case.get("profiles", ["smoke", "baseline"]) and
                         (index < settings["candidate_limit"] or candidate["method"] == "certified_remez"))
@@ -104,15 +183,24 @@ def plan_campaign(manifest, profile, executors, hpx_workers):
                         "method": candidate["method"], "route": component["route"], "executor": executor,
                         "workers": hpx_workers if executor == "hpx" else 1, "mode": "timing",
                         "warmups": settings["warmups"], "samples": settings["samples"],
-                        "raw_coefficients": component["raw_coefficients"],
-                        "output_scale": float(rational(case["output_scale"])),
+                        "raw_coefficients": component.get("raw_coefficients", []),
+                        # The manifest keeps the exact rational intent. Native
+                        # construction uses these serialized binary64 inputs;
+                        # record that arithmetic result, not a bound on error.
+                        "output_scale": (1.0 - float(rational(case["strict_slack"]))) /
+                                        float(rational(case["normalization"])),
                         "normalization": float(rational(case["normalization"])),
                         "strict_slack": float(rational(case["strict_slack"])),
                         "required_contractivity_margin": float(rational(case["required_contractivity_margin"])),
                         "physical_domain": [float(rational(x)) for x in case["physical_domain"]],
                         "fitting_set": [[float(rational(x)) for x in p["interval"]] for p in case["fitting_pieces"]],
-                        "parity": case["parity"], "target": case.get("target", case["family"]),
-                        "degree": component["actual_degree"]}
+                        "parity": component.get("parity", case["parity"]),
+                        "target": component.get("target", case.get("target", case["family"])),
+                        "degree": component["degree"] if "degree" in component else component["actual_degree"]}
+                    for group in ("target_parameters", "constructor_parameters"):
+                        parameters = case.get(group, {}) | candidate.get(group, {}) | component.get(group, {})
+                        if parameters:
+                            request[group] = typed_parameters(parameters, group)
                     request.update({k: v for k, v in manifest["numerical_profile"].items() if k != "analysis"})
                     request["request_sha256"] = digest(request)
                     components.append(request)
@@ -262,6 +350,7 @@ def run_campaign(args):
                         try: costs = profile_stage_costs(profiled["profile_events"])
                         except ValueError as failure: error = str(failure); status = "incomplete_events"
                     row["stage_profile"] = {"status": status, "artifact_matches_timing": match,
+                        "construction_interpolation": profiled.get("construction_interpolation") if match else None,
                         "numerical_status": profiled["status"], "process_receipt": profile_receipt,
                         "instrumented_whole_call_ns": profiled.get("duration_samples_ns"),
                         "instrumented_admitted_solve_ns": profiled.get("synthesis_duration_samples_ns"),
