@@ -1654,7 +1654,10 @@ struct BlockSubmission final {
 struct BlockContinuations final {
 	template <typename Function, typename Task>
 	[[nodiscard]] auto collect(Function&& function, Task&& task) const {
-		return hpx::dataflow(hpx::launch::sync, std::forward<Function>(function),
+		// launch::sync may defer to an HPX worker on a non-HPX thread. This
+		// bookkeeping must also work at a sequenced boundary without a runtime.
+		return hpx::dataflow(hpx::execution::sequenced_executor{},
+		                     std::forward<Function>(function),
 		                     std::forward<Task>(task));
 	}
 
@@ -1662,7 +1665,8 @@ struct BlockContinuations final {
 	[[nodiscard]] auto publish(Function&& function,
 	                           Task&& task,
 	                           Idle&& idle) const {
-		return hpx::dataflow(hpx::launch::sync, std::forward<Function>(function),
+		return hpx::dataflow(hpx::execution::sequenced_executor{},
+		                     std::forward<Function>(function),
 		                     std::forward<Task>(task), std::forward<Idle>(idle));
 	}
 };

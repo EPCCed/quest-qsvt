@@ -145,8 +145,8 @@ struct RejectContinuation final {
 			queue->rejected.count_down();
 			throw std::bad_alloc{};
 		}
-		return hpx::dataflow(hpx::launch::sync, std::move(function),
-		                     std::move(task));
+		return graph::implementation::BlockContinuations{}.collect(
+				std::move(function), std::move(task));
 	}
 	template <typename Function, typename Task, typename Idle>
 	auto publish(Function function, Task task, Idle idle) const {
@@ -154,8 +154,8 @@ struct RejectContinuation final {
 			queue->rejected.count_down();
 			throw std::bad_alloc{};
 		}
-		return hpx::dataflow(hpx::launch::sync, std::move(function),
-		                     std::move(task), std::move(idle));
+		return graph::implementation::BlockContinuations{}.publish(
+				std::move(function), std::move(task), std::move(idle));
 	}
 };
 
