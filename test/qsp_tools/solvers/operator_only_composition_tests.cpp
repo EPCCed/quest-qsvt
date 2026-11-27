@@ -25,6 +25,24 @@ struct OperatorOnlyRemez final {
 		return app::CertifiedRemez<double>{}(executor, function, request);
 	}
 };
+
+struct NumericalWithCandidate final {
+	static constexpr std::string_view name = "numerical_with_candidate";
+	template <typename Executor, typename Function>
+	auto operator()(Executor const&, Function const&,
+	                app::FixedDegreeRequest<double> const&) const
+			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
+		return app::NumericalConstruction<double>{
+				.coefficients = Eigen::VectorXd::Constant(1, 0.25),
+				.completion_failure = app::Failure{.code = app::FailureCode::nonconvergence}};
+	}
+	template <typename Executor, typename Function>
+	auto construct_candidate(Executor const&, Function const&,
+	                         app::FixedDegreeRequest<double> const&) const
+			-> std::expected<app::NumericalConstruction<double>, app::Failure> {
+		return app::NumericalConstruction<double>{.coefficients = Eigen::VectorXd::Zero(1)};
+	}
+};
 }  // namespace
 
 TEST_CASE("Function composition preserves operator-only constructor compatibility",
@@ -44,4 +62,24 @@ TEST_CASE("Function composition preserves operator-only constructor compatibilit
 	auto const* failure = std::get_if<solvers::PipelineFailure<double>>(&result.synthesis.error());
 	REQUIRE(failure);
 	CHECK(failure->location().stage == solvers::PipelineStage::inverse_nlft);
+}
+
+TEST_CASE("Function composition honors the numerical constructor operator contract",
+          "[unit][approximation_review][numerical_operator_contract]") {
+	auto request = app::FixedDegreeRequest<double>::create({.degree = 0});
+	REQUIRE(request);
+	auto options = solvers::ApproximationSynthesisOptions<double>{};
+	options.retain_approximation_on_failure = true;
+	auto result = solvers::run_function_qsp(qsp_tools::execution::SequencedExecutor{},
+			NumericalWithCandidate{}, QuarterLinear{}, *request, options);
+	// An optional construct_candidate member is outside FixedDegreeConstructor's
+	// numerical producer contract and cannot bypass its recorded stopping failure.
+	REQUIRE_FALSE(result.synthesis);
+	REQUIRE(result.approximation);
+	CHECK(result.approximation->evaluate(0) == 0.25);
+	REQUIRE(result.approximation->completion_failure());
+	CHECK(result.approximation->completion_failure()->code == app::FailureCode::nonconvergence);
+	auto const* failure = std::get_if<app::Failure>(&result.synthesis.error());
+	REQUIRE(failure);
+	CHECK(failure->code == app::FailureCode::nonconvergence);
 }
