@@ -110,6 +110,7 @@ def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
             "support_files": [
                 {"absolute_path": "/nix/store/333-clang-wrapper/nix-support/cc-cflags", "sha256": "5" * 64}
             ],
+            "support_symlinks": [],
         },
         "cxx": {
             "invoked_path": "/nix/store/333-clang-wrapper/bin/clang++",
@@ -120,6 +121,7 @@ def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
             "support_files": [
                 {"absolute_path": "/nix/store/333-clang-wrapper/nix-support/cc-cflags", "sha256": "5" * 64}
             ],
+            "support_symlinks": [],
         },
     }
     toolchain_environment = {
