@@ -44,6 +44,7 @@ target_sources(
 				 include/golden_search.hpp
 				 include/remez.hpp
 				 include/qsp_approximation.hpp
+				 include/qsp_approximation_filters.hpp
 				 include/qsp_approximation_search.hpp
 				 include/qsp_approximation_interpolation.hpp
 				 include/critical_points.hpp
