@@ -725,3 +725,51 @@ TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
 	}
 	CHECK(hpx::get_runtime_ptr() == nullptr);
 }
+
+TEST_CASE("Weiss block policies reject invalid configuration and preserve caps",
+          "[unit][weiss][block-policy][resources][runtime]") {
+	using Dispatch = qsp_tools::execution::BlockDispatch;
+	Polynomial const b{{Scalar{0.125, 0.0}, Scalar{0.25, 0.0}}, 0};
+	auto check = [&](auto executor) {
+		for (auto dispatch :
+		     {Dispatch::individual, Dispatch::bulk, Dispatch::chunked}) {
+			auto options = qsp_tools::weiss::Options{};
+			options.block_execution = {dispatch, 0};
+			auto invalid =
+					qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
+							.get();
+			REQUIRE_FALSE(invalid);
+			CHECK(invalid.error() == qsp_tools::weiss::Error::InvalidConfiguration);
+			options.block_execution.blocks_per_chunk = 2;
+			options.max_workspace_bytes = 1;
+			auto workspace =
+					qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
+							.get();
+			REQUIRE_FALSE(workspace);
+			CHECK(workspace.error() == qsp_tools::weiss::Error::WorkspaceLimit);
+			options.max_workspace_bytes =
+					qsp_tools::weiss::Options{}.max_workspace_bytes;
+			options.max_work = 1;
+			auto work =
+					qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
+							.get();
+			REQUIRE_FALSE(work);
+			CHECK(work.error() == qsp_tools::weiss::Error::WorkLimit);
+		}
+		auto options = qsp_tools::weiss::Options{};
+		options.block_execution.dispatch = static_cast<Dispatch>(255);
+		auto invalid =
+				qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
+						.get();
+		REQUIRE_FALSE(invalid);
+		CHECK(invalid.error() == qsp_tools::weiss::Error::InvalidConfiguration);
+	};
+	check(hpx::execution::sequenced_executor{});
+	auto runtime = RuntimeOwner{};
+	REQUIRE(runtime.started());
+	auto executor = hpx::run_as_hpx_thread([] {
+		return graph::make_scheduled_executor(
+				hpx::resource::get_thread_pool("default"));
+	});
+	check(executor);
+}
