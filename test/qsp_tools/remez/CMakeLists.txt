@@ -28,6 +28,17 @@ qsp_limit_template_test_compilation(constrained_actual_output)
 set_target_properties(constrained_actual_output PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 
+add_executable(unit_tests_remez_domain_map domain_map_tests.cpp)
+target_link_libraries(unit_tests_remez_domain_map PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_remez_domain_map)
+set_target_properties(unit_tests_remez_domain_map PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+catch_discover_tests(unit_tests_remez_domain_map
+	TEST_PREFIX "unittests.remez_domain_map."
+	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez

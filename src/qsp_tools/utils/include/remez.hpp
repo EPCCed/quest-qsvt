@@ -392,7 +392,30 @@ class RemezDomainMap final {
 	[[nodiscard]] auto center() const noexcept -> Real { return center_; }
 	[[nodiscard]] auto scale() const noexcept -> Real { return scale_; }
 
+	/**
+	 * @brief Map an integral point after conversion to the owning Real type.
+	 *
+	 * The integral type's range must fit in finite Real values. Conversion can
+	 * round large integers; subsequent arithmetic follows Real semantics.
+	 */
+	template <typename Integer>
+		requires(std::integral<std::remove_cvref_t<Integer>> &&
+		         std::numeric_limits<std::remove_cvref_t<Integer>>::radix == 2 &&
+		         std::numeric_limits<Real>::radix == 2 &&
+		         std::numeric_limits<std::remove_cvref_t<Integer>>::digits <
+		             std::numeric_limits<Real>::max_exponent)
+	[[nodiscard]] auto standard_argument(Integer const& value) const -> Real {
+		return standard_argument(static_cast<Real>(value));
+	}
+
+	/** @brief Map a scalar while materializing its owning result type. */
 	template <typename Scalar>
+		requires(!std::integral<std::remove_cvref_t<Scalar>> &&
+		         !std::is_reference_v<Scalar> &&
+		         requires(Scalar const& value, Real constant) {
+			         Scalar{constant};
+			         Scalar{(value - Scalar{constant}) / Scalar{constant}};
+		         })
 	[[nodiscard]] auto standard_argument(Scalar const& value) const -> Scalar {
 		return Scalar{(value - Scalar{center_}) / Scalar{scale_}};
 	}
@@ -476,9 +499,13 @@ class RemezPolynomial {
 		return domain_map_;
 	}
 
+	/** @brief Evaluate at a physical point, promoting integral inputs to Real. */
 	template <typename Scalar>
+		requires requires(RemezDomainMap<Real> const& map, Scalar const& value) {
+		map.standard_argument(value);
+	}
 	[[nodiscard]] auto evaluate(Scalar const& value) const {
-		Scalar const standard{domain_map_.standard_argument(value)};
+		auto const standard = domain_map_.standard_argument(value);
 		return chebyshev::evaluate_chebyshev(coefficients_, standard);
 	}
 

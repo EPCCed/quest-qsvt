@@ -464,7 +464,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->statuses.size());
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = root_node.index + 258};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, root_node.index + 1,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -525,7 +525,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(count);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = root_node.index + 518};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, root_node.index + 261,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -764,6 +764,8 @@ struct Options {
 	std::size_t max_workspace_bytes = std::size_t{1} << 30U;
 	/** Maximum per-stage deterministic logical arithmetic work. */
 	std::size_t max_work = std::size_t{1} << 33U;
+	/** Explicit dispatch of independent Weiss blocks; arithmetic is unchanged. */
+	execution::BlockExecution block_execution{};
 };
 
 namespace details {
@@ -1342,8 +1344,8 @@ template <complex_number Scalar>
 	if (!std::isfinite(tol) || tol <= real_type{} || tol >= real_type{1} ||
 	    config.max_iterations == 0 || config.max_grid_size == 0 ||
 	    config.max_workspace_bytes == 0 || config.max_work == 0 ||
-	    norm_policy.max_grid_size == 0 || norm_policy.max_workspace_bytes == 0 ||
-	    norm_policy.max_work == 0 ||
+	    !config.block_execution.valid() || norm_policy.max_grid_size == 0 ||
+	    norm_policy.max_workspace_bytes == 0 || norm_policy.max_work == 0 ||
 	    (required_margin &&
 	     (!std::isfinite(*required_margin) || *required_margin <= real_type{} ||
 	      *required_margin >= real_type{1}))) {
@@ -1696,7 +1698,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->grid);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 258};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, attempt_base + 2,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -1804,7 +1806,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->grid);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 1081};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, attempt_base + 825,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -1988,7 +1990,7 @@ template <graph::GraphExecutor Executor,
 			                state->residual_pair_operations);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 1881};
-	auto joined = graph::submit_block_specs_with_metrics(
+	auto joined = graph::submit_weiss_block_specs_with_metrics(
 			context, graph::StageId::completion, attempt_base + 1625,
 			graph::SemanticNode::weiss_residual, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -2424,8 +2426,10 @@ template <details::graph::GraphExecutor Executor, complex_number Scalar>
 						.instance = static_cast<std::uint64_t>(std::max(poly_b.size(), 0)),
 						.attempt = 0,
 						.route = 0};
-				auto context =
-						details::graph::make_graph_context(std::move(executor), root, 1, 1);
+				auto context = details::graph::make_graph_context(
+						std::move(executor), root, 1, 1,
+						details::graph::GraphOptions{.weiss_blocks =
+						                                 config.block_execution});
 				if (!context) {
 					return hpx::make_ready_future(Result{std::unexpected(
 							details::map_infrastructure_failure(context.error().kind))});
