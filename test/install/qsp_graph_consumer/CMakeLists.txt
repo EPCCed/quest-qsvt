@@ -53,3 +53,10 @@ target_link_libraries(
 	documentation_example_qsp_tolerance_search
 	PRIVATE quest_qsvt::qsp_utils
 )
+
+add_executable(
+	documentation_example_qsp_analytic_filters
+	"${CMAKE_CURRENT_LIST_DIR}/../../../docs/examples/qsp_analytic_filters.cpp"
+)
+target_compile_features(documentation_example_qsp_analytic_filters PRIVATE cxx_std_23)
+target_link_libraries(documentation_example_qsp_analytic_filters PRIVATE quest_qsvt::qsp_solver)

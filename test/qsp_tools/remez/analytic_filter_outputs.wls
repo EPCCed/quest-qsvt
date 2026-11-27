@@ -56,8 +56,8 @@ audit[row_] := Module[{actual, reference, discrepancy, polynomial, points, c, r,
     True, If[t < center, -1, 1]];
   maximum = Max[Abs[N[(polynomial /. y -> (# - c)/r) - scale target[#], 80]] & /@ points];
   structural = If[c != center, True,
-    If[StringContainsQ[row["method"], "sign"], And @@ Thread[actual[[1 ;; ;; 2]] == 0],
-      And @@ Thread[actual[[2 ;; ;; 2]] == 0]]];
+    If[StringContainsQ[row["method"], "sign"], AllTrue[actual[[1 ;; ;; 2]], # == 0 &],
+      AllTrue[actual[[2 ;; ;; 2]], # == 0 &]]];
   <|"case" -> row["case"], "executor" -> row["executor"], "method" -> row["method"],
     "coefficient_l1_difference" -> ToString[InputForm[discrepancy]],
     "coefficient_diagnostic_pass" -> TrueQ[discrepancy < 10^-12],
@@ -76,7 +76,7 @@ result = Catch[Check[Module[{args, rows, names, expected, identities, checks, ag
   identities = Sort[(#["case"] <> "/" <> #["executor"]) & /@ rows];
   If[identities =!= expected, Throw["missing, duplicate, or unexpected actual output"]];
   checks = audit /@ rows;
-  agreement = And @@ (SameQ @@ (#["coefficients"] & /@ #) & /@ GatherBy[rows, #["case"] &]);
+  agreement = AllTrue[GatherBy[rows, #["case"] &], SameQ @@ Lookup[#, "coefficients"] &];
   passed = agreement && And @@ (TrueQ[#["coefficient_diagnostic_pass"]] &&
     TrueQ[#["structural_parity_pass"]] & /@ checks);
   report = <|"version" -> $Version, "precision" -> 100, "row_count" -> Length[rows],
