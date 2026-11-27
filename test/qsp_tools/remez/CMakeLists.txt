@@ -1,3 +1,13 @@
+add_executable(unit_tests_approximation_reciprocal)
+target_sources(unit_tests_approximation_reciprocal
+	PRIVATE reciprocal_construction_tests.cpp)
+target_link_libraries(unit_tests_approximation_reciprocal
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		Catch2::Catch2WithMain qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_approximation_reciprocal)
+catch_discover_tests(unit_tests_approximation_reciprocal
+	TEST_PREFIX "unittests.approximation_reciprocal.")
+
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez
