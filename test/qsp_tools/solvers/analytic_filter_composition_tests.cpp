@@ -150,11 +150,13 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	search_options.criterion.evidence = app::AcceptanceEvidence::uniform_bound;
 	search = app::ToleranceRequest<double>::create(search_options);
 	REQUIRE(search);
-	auto unproved =
-			app::approximate_tolerance(executor, strategy, target, *search);
+	auto unproved = app::approximate_tolerance(executor, std::tuple{strategy},
+	                                           target, *search);
 	CHECK_FALSE(unproved.result);
 	REQUIRE(unproved.last);
-	CHECK_FALSE(unproved.last->error().uniform_upper_bound);
+	CHECK_FALSE(std::get<app::ChebyshevApproximation<double>>(*unproved.last)
+	                .error()
+	                .uniform_upper_bound);
 	return {accepted.charged_work, accepted.planned_peak_bytes};
 }
 }  // namespace
