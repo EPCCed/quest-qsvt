@@ -55,6 +55,26 @@ template <critical_point::interval_real Real>
 	return ReciprocalMapping<Real>{gap, radius};
 }
 
+// Combine physical and output scaling before restoring the binary exponent.
+// Finite coefficients must not overflow or underflow merely because the raw
+// inverse or a separately formed scale/radius lies outside the native range.
+template <typename Real>
+[[nodiscard]] auto reciprocal_scaled_coefficient(Real coefficient,
+                                                 Real scale,
+                                                 Real radius,
+                                                 Real gap = Real{1}) -> Real {
+	auto coefficient_exponent = 0, scale_exponent = 0;
+	auto radius_exponent = 0, gap_exponent = 0;
+	auto const coefficient_fraction =
+			std::frexp(coefficient, &coefficient_exponent);
+	auto const scale_fraction = std::frexp(scale, &scale_exponent);
+	auto const radius_fraction = std::frexp(radius, &radius_exponent);
+	auto const gap_fraction = std::frexp(gap, &gap_exponent);
+	return std::ldexp(
+			coefficient_fraction * scale_fraction / (radius_fraction * gap_fraction),
+			coefficient_exponent + scale_exponent - radius_exponent - gap_exponent);
+}
+
 // Sunderhauf et al., Theorem 1: F_j=(-r)^j T_j(t), where
 // t=(T_2-gap^2)/(1-gap^2). The bounded multiplier -2rt avoids forming the
 // exponentially large T_j(t(0)). This computes rounded coefficients, not a
@@ -89,15 +109,16 @@ template <typename Real>
 	}
 	auto coefficients = Eigen::VectorX<Real>::Zero(degree + 1).eval();
 	auto following = Real{};
-	auto const prefactor = denominator / (Real{2} * gap);
 	// The nonconstant even coefficients uniquely determine the odd quotient
 	// [1-C(F_n-r^2 F_(n-1))]/y. Never divide cancelling point values near y=0.
+	// Recur gap times that quotient, keeping the large inverse-gap factor out
+	// until it can be combined with the physical radius and output scale.
 	for (int k = degree + 1; k >= 2; k -= 2) {
 		auto const index = static_cast<std::size_t>(k);
 		following =
-				-Real{2} * prefactor * (current[index] - r * r * previous[index]) -
-				following;
-		coefficients[k - 1] = scale * (following / radius);
+				-denominator * (current[index] - r * r * previous[index]) - following;
+		coefficients[k - 1] =
+				reciprocal_scaled_coefficient(following, scale, radius, gap);
 	}
 	return coefficients;
 }
@@ -165,7 +186,8 @@ template <typename Real>
 			coefficients[static_cast<Eigen::Index>(j > k ? j - k : k - j)] += value;
 		}
 	for (Eigen::Index j = 1; j < coefficients.size(); j += 2)
-		coefficients[j] = scale * (coefficients[j] / radius);
+		coefficients[j] =
+				reciprocal_scaled_coefficient(coefficients[j], scale, radius);
 	return ReciprocalWindowCoefficients<Real>{std::move(coefficients), l1};
 }
 
