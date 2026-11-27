@@ -2,9 +2,13 @@
 
 #if __has_include(<qsp_approximation_reciprocal.hpp>)
 #include <qsp_approximation_reciprocal.hpp>
+#include <qsp_executor.hpp>
 
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <hpx/manage_runtime.hpp>
 #include <hpx/modules/executors.hpp>
+#include <hpx/modules/resource_partitioner.hpp>
+#include <hpx/runtime_local/run_as_hpx_thread.hpp>
 
 #include <array>
 #include <cfenv>
@@ -281,44 +285,69 @@ TEST_CASE("Physical reciprocal errors distinguish inverse action and residual",
 
 TEST_CASE("Reciprocal non-dyadic physical mapping restores caller rounding",
           "[unit][reciprocal][reciprocal_boundaries]") {
-	struct Restore final {
-		int mode{std::fegetround()};
-		~Restore() { static_cast<void>(std::fesetround(mode)); }
-	} restore;
-	REQUIRE(restore.mode != -1);
-	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
-	auto request = app::FixedDegreeRequest<double>::create(
-			{.degree = 7,
-			 .physical_domain = {-1.3, 1.3},
-			 .fitting_set = {{-1.3, -0.3}, {0.3, 1.3}},
-			 .normalization = 8,
-			 .strict_slack = 0.0625,
-			 .parity = app::ParityRequirement::odd});
-	REQUIRE(request);
-	auto check = [&](auto strategy) {
+	auto exercise = [](auto executor) {
+		struct Restore final {
+			int mode{std::fegetround()};
+			~Restore() { static_cast<void>(std::fesetround(mode)); }
+		} restore;
+		REQUIRE(restore.mode != -1);
 		REQUIRE(std::fesetround(FE_TONEAREST) == 0);
-		auto nearest =
-				app::approximate(hpx::execution::sequenced_executor{}, strategy,
-				                 app::ReciprocalTarget<double>{.gap = 0.3}, *request);
-		REQUIRE(nearest);
-		for (auto mode : {FE_DOWNWARD, FE_UPWARD}) {
-			REQUIRE(std::fesetround(mode) == 0);
-			auto source =
-					app::approximate(hpx::execution::sequenced_executor{}, strategy,
+		auto request = app::FixedDegreeRequest<double>::create(
+				{.degree = 7,
+				 .physical_domain = {-1.3, 1.3},
+				 .fitting_set = {{-1.3, -0.3}, {0.3, 1.3}},
+				 .normalization = 8,
+				 .strict_slack = 0.0625,
+				 .parity = app::ParityRequirement::odd});
+		REQUIRE(request);
+		auto check = [&](auto strategy) {
+			REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+			auto nearest =
+					app::approximate(executor, strategy,
 					                 app::ReciprocalTarget<double>{.gap = 0.3}, *request);
-			REQUIRE(source);
-			CHECK(std::fegetround() == mode);
-			CHECK((source->coefficients().array() == nearest->coefficients().array())
-			          .all());
-			auto invalid =
-					app::approximate(hpx::execution::sequenced_executor{}, strategy,
-					                 app::ReciprocalTarget<double>{.gap = 0}, *request);
-			REQUIRE_FALSE(invalid);
-			CHECK(std::fegetround() == mode);
-		}
+			REQUIRE(nearest);
+			for (auto mode : {FE_DOWNWARD, FE_UPWARD}) {
+				REQUIRE(std::fesetround(mode) == 0);
+				auto source = app::approximate(
+						executor, strategy, app::ReciprocalTarget<double>{.gap = 0.3},
+						*request);
+				REQUIRE(source);
+				CHECK(std::fegetround() == mode);
+				CHECK(
+						(source->coefficients().array() == nearest->coefficients().array())
+								.all());
+				auto invalid =
+						app::approximate(executor, strategy,
+						                 app::ReciprocalTarget<double>{.gap = 0}, *request);
+				REQUIRE_FALSE(invalid);
+				CHECK(std::fegetround() == mode);
+			}
+		};
+		check(app::SunderhaufReciprocal<double>{});
+		check(app::WindowedInverse<double>{.window_degree = 4, .smoothing = 2.3});
 	};
-	check(app::SunderhaufReciprocal<double>{});
-	check(app::WindowedInverse<double>{.window_degree = 4, .smoothing = 2.3});
+	SECTION("sequenced executor") {
+		exercise(qsp_tools::execution::SequencedExecutor{});
+	}
+	SECTION("HPX executor") {
+		auto runtime = hpx::manage_runtime{};
+		auto parameters = hpx::init_params{};
+		parameters.mode = hpx::runtime_mode::local;
+		parameters.cfg = {"hpx.os_threads=1", "hpx.scheduler=local-priority-fifo"};
+#if !defined(__APPLE__)
+		parameters.cfg.emplace_back("hpx.use_process_mask!=1");
+#endif
+		REQUIRE(runtime.start(0, nullptr, parameters));
+		struct Stop final {
+			hpx::manage_runtime& runtime;
+			~Stop() { static_cast<void>(runtime.stop()); }
+		} stop{runtime};
+		auto executor = hpx::run_as_hpx_thread([] {
+			return qsp_tools::execution::make_scheduled_executor(
+					hpx::resource::get_thread_pool("default"));
+		});
+		exercise(executor);
+	}
 }
 #else
 TEST_CASE("Installed reciprocal methods preserve independent physical inverses",
