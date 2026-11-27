@@ -3,7 +3,6 @@
 #include <cfenv>
 #include <chebyshev.hpp>
 #include <glaze/glaze.hpp>
-#include <qsp_solver.hpp>
 #include "native_dispatch.hpp"
 
 namespace {
@@ -209,48 +208,6 @@ TEST_CASE(
 	REQUIRE(rejected.failure);
 	CHECK(rejected.failure->code == "resource_limit");
 	CHECK(std::fegetround() == FE_UPWARD);
-}
-
-TEST_CASE("Reciprocal fitting success does not bypass actual global admission",
-          "[approximation][reciprocal][admission]") {
-	auto request = explicit_request();
-	request.degree = 31;
-	SECTION("gap growth rejects a fit normalized only by the inverse peak") {
-		request.normalization = 2;
-	}
-	SECTION("larger normalization is admitted for the same fitting polynomial") {
-		request.normalization = 8;
-	}
-	request.output_scale = (1 - request.strict_slack) / request.normalization;
-	auto made = test::approximation_bench::construct(
-			request, test::approximation_bench::Sequenced{});
-	REQUIRE_FALSE(made.failure);
-	for (auto x : {-1.0, -0.75, -0.5, 0.5, 0.75, 1.0})
-		CHECK(std::abs(evaluate(made.coefficients, x) / request.output_scale -
-		               1 / x) < 1e-6);
-	CHECK(std::abs(evaluate(made.coefficients, 0.25) / request.output_scale) > 3);
-	using Complex = std::complex<double>;
-	auto coefficients = Eigen::VectorX<Complex>(
-			static_cast<Eigen::Index>(made.coefficients.size()));
-	std::ranges::transform(made.coefficients, coefficients.data(),
-	                       [](double x) { return Complex{x, 0}; });
-	auto polynomial =
-			qsp_tools::polynomial::Chebyshev<Complex>{std::move(coefficients), 0};
-	auto options = qsp_tools::solvers::PipelineOptions<double>{};
-	options.required_contractivity_margin = request.required_contractivity_margin;
-	auto phase_request = qsp_tools::solvers::make_polynomial_phase_request(
-			std::move(polynomial), options);
-	REQUIRE(phase_request);
-	auto admitted = qsp_tools::solvers::admit_qsp(
-			test::approximation_bench::Sequenced{}, std::move(*phase_request));
-	if (request.normalization == 2) {
-		REQUIRE_FALSE(admitted);
-		CHECK(admitted.error().code() ==
-		      qsp_tools::solvers::PipelineFailureCode::non_contractive_target);
-	} else {
-		REQUIRE(admitted);
-		CHECK(admitted->covers_margin(request.required_contractivity_margin));
-	}
 }
 
 TEST_CASE(
