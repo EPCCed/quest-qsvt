@@ -20,11 +20,11 @@ into `[-1,1]`; it can include isolated points. The construction bound applies
 on the full standard interval. For the selected Chebyshev indices `J`, both
 methods solve the numerical approximation of
 
-\[
+\f[
  \min_{c\in\mathbb{R}^{|J|},\ t\geq0} t,\qquad
  |\sum_{j\in J}c_jT_j(y)-s f(x)|\leq t\quad(y\in F),\qquad
  |\sum_{j\in J}c_jT_j(y)|\leq\beta\quad(-1\leq y\leq1).
-\]
+\f]
 
 Here `t` alone is constrained nonnegative; coefficients are free real
 variables. The output scale is `s=(1-strict_slack)/normalization`, evaluated
@@ -65,8 +65,11 @@ Both methods form Chebyshev rows by recurrence and evaluate candidates with
 Clenshaw recurrence. Fitting rows are `phi*c-t <= g` and `-phi*c-t <= -g`;
 global rows are `phi*c <= beta` and `-phi*c <= beta`. The final row enforces
 nonnegative `t`. Endpoint-inclusive Lobatto samples are generated separately
-on every fitting piece and on the global interval. A singleton is evaluated
-once. Every separation pass adds at most the worst violated row pair from
+on every physical fitting piece and on the standard global interval. Target
+values are evaluated before mapping physical nodes to the basis coordinate;
+an affine round trip must not erase an isolated target. A singleton is evaluated
+once. The prototypes accept requested degrees up to 128; larger requests report
+a degree resource limit. Every separation pass adds at most the worst violated row pair from
 each piece, in fixed piece order. Finding no sampled violation is a numerical
 termination condition, not a root-isolation or continuum theorem.
 
