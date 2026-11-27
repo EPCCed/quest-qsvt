@@ -19,13 +19,13 @@ namespace {
 template <exec::QSPExecutor Executor>
 auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	auto target = app::SignTarget<double>{.transition_width = 0.5};
-	auto options = app::FixedDegreeOptions<double>{
-			.degree = 1,
-			.fitting_set = {{-1, -0.25}, {0.25, 1}},
-			.normalization = 4,
-			.strict_slack = 0.0625,
-			.required_contractivity_margin = 0.0625,
-			.parity = app::ParityRequirement::odd};
+	auto options =
+			app::FixedDegreeOptions<double>{.degree = 1,
+			                                .fitting_set = {{-1, -0.25}, {0.25, 1}},
+			                                .normalization = 4,
+			                                .strict_slack = 0.0625,
+			                                .required_contractivity_margin = 0.0625,
+			                                .parity = app::ParityRequirement::odd};
 	auto request = app::FixedDegreeRequest<double>::create(options);
 	REQUIRE(request);
 	auto strategy = app::GaussianSign<double>{.smoothing = 2};
@@ -47,11 +47,14 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 			 .strict_slack = 0.0625,
 			 .parity = app::ParityRequirement::even});
 	REQUIRE(window_request);
-	auto window = app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25};
-	auto erf_window = app::approximate(executor, app::ErfWindow<double>{.smoothing = 2},
-	                                   window, *window_request);
-	auto gaussian_window = app::approximate(executor, app::GaussianWindow<double>{.smoothing = 2},
-	                                        window, *window_request);
+	auto window =
+			app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25};
+	auto erf_window =
+			app::approximate(executor, app::ErfWindow<double>{.smoothing = 2}, window,
+			                 *window_request);
+	auto gaussian_window =
+			app::approximate(executor, app::GaussianWindow<double>{.smoothing = 2},
+			                 window, *window_request);
 	REQUIRE(erf_window);
 	REQUIRE(gaussian_window);
 	CHECK(erf_window->coefficients()[1] == 0);
@@ -63,10 +66,12 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 			 .parity = app::ParityRequirement::even});
 	REQUIRE(isolated_request);
 	auto isolated = app::approximate(executor, app::LinTongIsolated<double>{},
-	                                 app::IsolatedTarget<double>{.gap = 0.125}, *isolated_request);
+	                                 app::IsolatedTarget<double>{.gap = 0.125},
+	                                 *isolated_request);
 	REQUIRE(isolated);
 	CHECK(isolated->coefficients()[1] == 0);
-	auto success = solvers::run_function_qsp(executor, strategy, target, *request);
+	auto success =
+			solvers::run_function_qsp(executor, strategy, target, *request);
 	REQUIRE(success.synthesis);
 	REQUIRE(success.synthesis->numerical);
 	REQUIRE(success.approximation);
@@ -85,10 +90,11 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	                                        synthesis_options);
 	REQUIRE_FALSE(denied.synthesis);
 	REQUIRE(denied.approximation);
-	auto const* failure = std::get_if<solvers::PipelineFailure<double>>(
-			&denied.synthesis.error());
+	auto const* failure =
+			std::get_if<solvers::PipelineFailure<double>>(&denied.synthesis.error());
 	REQUIRE(failure != nullptr);
-	CHECK(failure->code() == solvers::PipelineFailureCode::non_contractive_target);
+	CHECK(failure->code() ==
+	      solvers::PipelineFailureCode::non_contractive_target);
 	CHECK(denied.approximation->coefficients()[1] > 2);
 	synthesis_options.retain_approximation_on_failure = false;
 	auto omitted = solvers::run_function_qsp(executor, strategy, target, *request,
@@ -108,14 +114,16 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 			.retain_history = true};
 	auto search = app::ToleranceRequest<double>::create(search_options);
 	REQUIRE(search);
-	auto retry = std::tuple{app::GaussianSign<double>{.smoothing = 0.125}, strategy};
+	auto retry =
+			std::tuple{app::GaussianSign<double>{.smoothing = 0.125}, strategy};
 	auto accepted = app::approximate_tolerance(executor, retry, target, *search);
 	REQUIRE(accepted.result);
 	CHECK_FALSE(accepted.failure);
 	CHECK(accepted.stage_count == 2);
 	CHECK(accepted.attempts == 2);
 	REQUIRE(accepted.accepted_error);
-	CHECK(std::holds_alternative<app::SampledMaximum<double>>(*accepted.accepted_error));
+	CHECK(std::holds_alternative<app::SampledMaximum<double>>(
+			*accepted.accepted_error));
 	REQUIRE(accepted.history.size() == 2);
 	CHECK(std::get<app::AttemptRecord<double>>(accepted.history[0]).status ==
 	      app::AttemptStatus::criterion_not_met);
@@ -135,14 +143,15 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	REQUIRE(exhausted.last);
 	REQUIRE(exhausted.best);
 	CHECK(std::get<app::ChebyshevApproximation<double>>(*exhausted.last)
-	              .coefficients()[1] < 1e-6);
+	          .coefficients()[1] < 1e-6);
 
 	// Requiring a proof never silently accepts a sampled analytic candidate.
 	search_options.limits.max_work = std::size_t{1} << 40U;
 	search_options.criterion.evidence = app::AcceptanceEvidence::uniform_bound;
 	search = app::ToleranceRequest<double>::create(search_options);
 	REQUIRE(search);
-	auto unproved = app::approximate_tolerance(executor, strategy, target, *search);
+	auto unproved =
+			app::approximate_tolerance(executor, strategy, target, *search);
 	CHECK_FALSE(unproved.result);
 	REQUIRE(unproved.last);
 	CHECK_FALSE(unproved.last->error().uniform_upper_bound);
@@ -150,8 +159,10 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 }
 }  // namespace
 
-TEST_CASE("Installed filters compose with synthesis and bounded retries on both executors",
-          "[unit][qsp_solver][production_filters]") {
+TEST_CASE(
+		"Installed filters compose with synthesis and bounded retries on both "
+		"executors",
+		"[unit][qsp_solver][production_filters]") {
 	auto const sequenced = exercise(exec::SequencedExecutor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
@@ -166,7 +177,8 @@ TEST_CASE("Installed filters compose with synthesis and bounded retries on both 
 		~Stop() { static_cast<void>(runtime.stop()); }
 	} stop{runtime};
 	auto executor = hpx::run_as_hpx_thread([] {
-		return exec::make_scheduled_executor(hpx::resource::get_thread_pool("default"));
+		return exec::make_scheduled_executor(
+				hpx::resource::get_thread_pool("default"));
 	});
 	CHECK(exercise(executor) == sequenced);
 }

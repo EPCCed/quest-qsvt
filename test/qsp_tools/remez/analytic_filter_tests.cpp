@@ -27,7 +27,8 @@ auto window_options() -> app::FixedDegreeOptions<double> {
 	        .parity = app::ParityRequirement::even};
 }
 template <typename Strategy, typename Target, std::size_t Count>
-void check_reference(Strategy strategy, Target target,
+void check_reference(Strategy strategy,
+                     Target target,
                      app::FixedDegreeOptions<double> options,
                      std::array<double, Count> const& reference) {
 	auto request = app::FixedDegreeRequest<double>::create(options);
@@ -50,6 +51,7 @@ void check_reference(Strategy strategy, Target target,
 	CHECK_FALSE(result->error().minimax_gap);
 	CHECK_FALSE(result->error().sampled_maximum);
 }
+}  // namespace
 
 TEST_CASE("Installed analytic filters keep native scalar precision",
           "[unit][remez][production_filters]") {
@@ -60,15 +62,15 @@ TEST_CASE("Installed analytic filters keep native scalar precision",
 				 .strict_slack = Real{0.0625},
 				 .parity = app::ParityRequirement::odd});
 		REQUIRE(request);
-		auto result = app::approximate(hpx::execution::sequenced_executor{},
-		                               app::ErfSign<Real>{.smoothing = Real{2}},
-		                               app::SignTarget<Real>{.transition_width = Real{0.5}},
-		                               *request);
+		auto result = app::approximate(
+				hpx::execution::sequenced_executor{},
+				app::ErfSign<Real>{.smoothing = Real{2}},
+				app::SignTarget<Real>{.transition_width = Real{0.5}}, *request);
 		REQUIRE(result);
 		CHECK(result->producing_precision() == app::ScalarPrecision::of<Real>());
 		CHECK(result->stored_precision() == app::ScalarPrecision::of<Real>());
-		constexpr auto reference = Real{0.9375} *
-		                           static_cast<Real>(1.182039490698208639418717032746348L);
+		constexpr auto reference =
+				Real{0.9375} * static_cast<Real>(1.182039490698208639418717032746348L);
 		CHECK(std::abs(result->coefficients()[1] - reference) <=
 		      Real{24} * std::numeric_limits<Real>::epsilon());
 	};
@@ -76,34 +78,34 @@ TEST_CASE("Installed analytic filters keep native scalar precision",
 	check.operator()<double>();
 	check.operator()<long double>();
 }
-}  // namespace
 
-TEST_CASE("Installed analytic filters reproduce independent source coefficients",
-          "[unit][remez][production_filters]") {
+TEST_CASE(
+		"Installed analytic filters reproduce independent source coefficients",
+		"[unit][remez][production_filters]") {
 	// Independent exact rational / 80-digit Mathematica source references from
 	// .26; these test the public producer, not the build-tree prototype.
-	check_reference(app::ErfSign<double>{.smoothing = 2},
-	                app::SignTarget<double>{.transition_width = 0.5}, sign_options(),
-	                std::array{0.0, 1.1820394906982086394, 0.0,
-	                           -0.2320762426967633762, 0.0, 0.0550785594251093786,
-	                           0.0, -0.0092821188061678964});
-	check_reference(app::GaussianSign<double>{.smoothing = 2},
-	                app::SignTarget<double>{.transition_width = 0.5}, sign_options(),
-	                std::array{0.0, 1.1960978604148946976, 0.0,
-	                           -0.2418233414527718025, 0.0, 0.0533771014295139442,
-	                           0.0, -0.0085071722787331637});
-	check_reference(app::ErfWindow<double>{.smoothing = 2},
-	                app::WindowTarget<double>{.half_width = 0.5,
-	                                          .transition_width = 0.25},
-	                window_options(),
-	                std::array{0.3871052338054041480, 0.0,
-	                           -0.3295678872773500906, 0.0, 0.0526985184223244318});
-	check_reference(app::GaussianWindow<double>{.smoothing = 2},
-	                app::WindowTarget<double>{.half_width = 0.5,
-	                                          .transition_width = 0.25},
-	                window_options(),
-	                std::array{1.0 / 3.0, 0.0, -0.4293753754843843306, 0.0,
-	                           0.1014112829747187121});
+	check_reference(
+			app::ErfSign<double>{.smoothing = 2},
+			app::SignTarget<double>{.transition_width = 0.5}, sign_options(),
+			std::array{0.0, 1.1820394906982086394, 0.0, -0.2320762426967633762, 0.0,
+			           0.0550785594251093786, 0.0, -0.0092821188061678964});
+	check_reference(
+			app::GaussianSign<double>{.smoothing = 2},
+			app::SignTarget<double>{.transition_width = 0.5}, sign_options(),
+			std::array{0.0, 1.1960978604148946976, 0.0, -0.2418233414527718025, 0.0,
+			           0.0533771014295139442, 0.0, -0.0085071722787331637});
+	check_reference(
+			app::ErfWindow<double>{.smoothing = 2},
+			app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25},
+			window_options(),
+			std::array{0.3871052338054041480, 0.0, -0.3295678872773500906, 0.0,
+			           0.0526985184223244318});
+	check_reference(
+			app::GaussianWindow<double>{.smoothing = 2},
+			app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25},
+			window_options(),
+			std::array{1.0 / 3.0, 0.0, -0.4293753754843843306, 0.0,
+			           0.1014112829747187121});
 	check_reference(app::LinTongIsolated<double>{},
 	                app::IsolatedTarget<double>{.gap = 0.125},
 	                {.degree = 2,
@@ -125,17 +127,19 @@ TEST_CASE("Installed filters preserve shifted physical interpretation",
 	                options, std::array{29.0 / 101, 64.0 / 101, -64.0 / 101});
 	auto request = app::FixedDegreeRequest<double>::create(options);
 	REQUIRE(request);
-	auto result = app::approximate(hpx::execution::sequenced_executor{},
-	                               app::LinTongIsolated<double>{},
-	                               app::IsolatedTarget<double>{4.5, 0.25}, *request);
+	auto result = app::approximate(
+			hpx::execution::sequenced_executor{}, app::LinTongIsolated<double>{},
+			app::IsolatedTarget<double>{4.5, 0.25}, *request);
 	REQUIRE(result);
 	CHECK(result->domain_map().center() == 4);
 	CHECK(result->domain_map().scale() == 2);
 	CHECK_THAT(result->evaluate(4.5), Catch::Matchers::WithinAbs(0.9375, 2e-15));
 }
 
-TEST_CASE("Installed filters reject incompatible fitting promises and resource limits",
-          "[unit][remez][production_filters]") {
+TEST_CASE(
+		"Installed filters reject incompatible fitting promises and resource "
+		"limits",
+		"[unit][remez][production_filters]") {
 	auto options = sign_options();
 	auto strategy = app::ErfSign<double>{.smoothing = 2};
 	auto target = app::SignTarget<double>{.transition_width = 0.5};
@@ -150,7 +154,8 @@ TEST_CASE("Installed filters reject incompatible fitting promises and resource l
 	SECTION("nonfinite center is rejected") {
 		target.center = std::numeric_limits<double>::infinity();
 	}
-	SECTION("a rounded transition endpoint cannot admit a point inside its band") {
+	SECTION(
+			"a rounded transition endpoint cannot admit a point inside its band") {
 		options.parity = app::ParityRequirement::unrestricted;
 		options.fitting_set = {{-1, -0.25}, {1, 1}};
 		target.center = 0.5;
@@ -191,26 +196,34 @@ TEST_CASE("Installed filters reject incompatible fitting promises and resource l
 	if (resource) {
 		REQUIRE(result.error().exhausted);
 		CHECK(result.error().exhausted->resource == *resource);
-		CHECK(result.error().exhausted->requested > result.error().exhausted->available);
+		CHECK(result.error().exhausted->requested >
+		      result.error().exhausted->available);
 	}
 }
 
-TEST_CASE("Installed filters restore directed rounding after construction and rejection",
-          "[unit][remez][production_filters]") {
+TEST_CASE(
+		"Installed filters restore directed rounding after construction and "
+		"rejection",
+		"[unit][remez][production_filters]") {
 	auto request = app::FixedDegreeRequest<double>::create(sign_options());
 	REQUIRE(request);
 	auto const initial = std::fegetround();
-	struct Restore final { int mode; ~Restore() { std::fesetround(mode); } } restore{initial};
+	struct Restore final {
+		int mode;
+		~Restore() { std::fesetround(mode); }
+	} restore{initial};
 	for (auto mode : {FE_DOWNWARD, FE_UPWARD}) {
 		REQUIRE(std::fesetround(mode) == 0);
-		auto result = app::approximate(hpx::execution::sequenced_executor{},
-		                               app::ErfSign<double>{.smoothing = 2},
-		                               app::SignTarget<double>{.transition_width = 0.5}, *request);
+		auto result = app::approximate(
+				hpx::execution::sequenced_executor{},
+				app::ErfSign<double>{.smoothing = 2},
+				app::SignTarget<double>{.transition_width = 0.5}, *request);
 		REQUIRE(result);
 		CHECK(std::fegetround() == mode);
-		auto rejected = app::approximate(hpx::execution::sequenced_executor{},
-		                                 app::ErfSign<double>{.smoothing = 33},
-		                                 app::SignTarget<double>{.transition_width = 0.5}, *request);
+		auto rejected = app::approximate(
+				hpx::execution::sequenced_executor{},
+				app::ErfSign<double>{.smoothing = 33},
+				app::SignTarget<double>{.transition_width = 0.5}, *request);
 		REQUIRE_FALSE(rejected);
 		CHECK(std::fegetround() == mode);
 	}

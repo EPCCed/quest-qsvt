@@ -32,27 +32,32 @@ auto check(Executor executor) -> bool {
 	if (!sign_request || !window_request || !isolated_request)
 		return false;
 	auto sign = app::SignTarget<double>{.center = 4, .transition_width = 1};
-	auto window = app::WindowTarget<double>{.half_width = 0.5,
-	                                       .transition_width = 0.25};
+	auto window =
+			app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25};
 	auto erf = app::approximate(executor, app::ErfSign<double>{.smoothing = 2},
 	                            sign, *sign_request);
-	auto gaussian = app::approximate(executor, app::GaussianSign<double>{.smoothing = 2},
-	                                 sign, *sign_request);
-	auto erf_window = app::approximate(executor, app::ErfWindow<double>{.smoothing = 2},
-	                                   window, *window_request);
-	auto gaussian_window = app::approximate(executor, app::GaussianWindow<double>{.smoothing = 2},
-	                                        window, *window_request);
+	auto gaussian = app::approximate(
+			executor, app::GaussianSign<double>{.smoothing = 2}, sign, *sign_request);
+	auto erf_window =
+			app::approximate(executor, app::ErfWindow<double>{.smoothing = 2}, window,
+			                 *window_request);
+	auto gaussian_window =
+			app::approximate(executor, app::GaussianWindow<double>{.smoothing = 2},
+			                 window, *window_request);
 	auto isolated = app::approximate(executor, app::LinTongIsolated<double>{},
 	                                 app::IsolatedTarget<double>{.gap = 0.125},
 	                                 *isolated_request);
 	if (!erf || !gaussian || !erf_window || !gaussian_window || !isolated ||
 	    erf->coefficients()[0] != 0 || gaussian->coefficients()[0] != 0 ||
-	    erf_window->coefficients()[1] != 0 || gaussian_window->coefficients()[1] != 0 ||
+	    erf_window->coefficients()[1] != 0 ||
+	    gaussian_window->coefficients()[1] != 0 ||
 	    std::abs(isolated->evaluate(0) - 0.9375) > 1e-14 ||
-	    gaussian->domain_map().center() != 4 || gaussian->error().uniform_upper_bound)
+	    gaussian->domain_map().center() != 4 ||
+	    gaussian->error().uniform_upper_bound)
 		return false;
 	auto result = qsp_tools::solvers::run_approximation_qsp(executor, *gaussian);
-	return result.synthesis && result.synthesis->numerical && result.approximation &&
+	return result.synthesis && result.synthesis->numerical &&
+	       result.approximation &&
 	       !result.synthesis->numerical->phases.values().empty();
 }
 }  // namespace
