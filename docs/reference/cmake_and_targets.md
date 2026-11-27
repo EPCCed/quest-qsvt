@@ -215,6 +215,8 @@ target below has that baseline unless the availability column says otherwise.
 | `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
 | `unit_tests_approximation_interpolation` | Check installed FFT strategies, bounded search, resources, rounding, and synthesis admission under both executors. | No additional option; backend neutral. |
 | `interpolation_actual_output` | Export eight actual installed-API coefficient arrays for independent numerical checks. | Explicit target (`EXCLUDE_FROM_ALL`); backend neutral, no timing or RSS collection. |
+| `unit_tests_approximation_constrained` | Check installed constrained strategies, bounded search, retention, resources, rounding and synthesis admission under both executors. | No additional option; backend neutral. |
+| `constrained_actual_output` | Export twelve representative installed-strategy coefficient arrays for the independent Wolfram worksheet. | Explicit target (`EXCLUDE_FROM_ALL`); backend neutral, no timing or RSS collection. |
 | IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
