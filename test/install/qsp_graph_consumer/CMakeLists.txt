@@ -36,6 +36,7 @@ endif()
 
 add_executable(qsp_graph_consumer
 	main.cpp
+	approximation_methods.cpp
 	analytic_filters.cpp analytic_filters.hpp
 	reciprocals.cpp reciprocals.hpp
 	phase_admission.cpp phase_admission_runtime.cpp phase_admission_check.hpp

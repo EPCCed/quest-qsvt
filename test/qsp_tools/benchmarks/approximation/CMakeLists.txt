@@ -41,10 +41,12 @@ set_property(SOURCE native_main.cpp APPEND PROPERTY COMPILE_DEFINITIONS
 qsp_limit_template_test_compilation(approximation_bench_harness)
 set_target_properties(approximation_bench_harness PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
-add_test(NAME tooling.approximation_campaign_contract
-	COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py test_provenance_contract.py test_build_receipt.py test_constructor_protocol.py test_interpolation_reference.py test_interpolation_manifest.py test_constrained_manifest.py test_filter_manifest.py test_barycentric_manifest.py test_reciprocal_manifest.py)
-set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
-	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	add_test(NAME tooling.approximation_campaign_contract
+		COMMAND "${Python3_EXECUTABLE}" -m unittest test_campaign.py test_numerical_protocol.py test_accuracy.py test_runner_contract.py test_profile_contract.py test_provenance_contract.py test_build_receipt.py test_constructor_protocol.py test_interpolation_reference.py test_interpolation_manifest.py test_constrained_manifest.py test_filter_manifest.py test_barycentric_manifest.py test_reciprocal_manifest.py)
+	set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
+		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 # Explicit focused check: no solve or measurement is registered with CTest.
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL

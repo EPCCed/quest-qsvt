@@ -572,7 +572,10 @@ add_custom_target(
 
 add_subdirectory(nlft)
 
-add_executable(nlft_bench_harness)
+add_executable(nlft_bench_harness EXCLUDE_FROM_ALL)
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	set_target_properties(nlft_bench_harness PROPERTIES EXCLUDE_FROM_ALL FALSE)
+endif()
 if(NOT DEFINED QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256)
 	set(QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
 		"0000000000000000000000000000000000000000000000000000000000000000")
@@ -668,7 +671,10 @@ target_link_libraries(
 )
 qsp_limit_template_test_compilation(nlft_bench_harness)
 
-add_executable(nlft_bench_input_generator)
+add_executable(nlft_bench_input_generator EXCLUDE_FROM_ALL)
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	set_target_properties(nlft_bench_input_generator PROPERTIES EXCLUDE_FROM_ALL FALSE)
+endif()
 set(nlft_bench_generator_source_guard
 	"${CMAKE_CURRENT_SOURCE_DIR}/VerifyNlftBenchGeneratorSource.cmake")
 option(
@@ -834,24 +840,26 @@ if(QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD)
 		)
 	endforeach()
 endif()
-add_test(
-	NAME unittests.nlft_bench_campaign.describe_generator
-	COMMAND nlft_bench_input_generator --describe-generator
-)
-set_tests_properties(
-	unittests.nlft_bench_campaign.describe_generator
-	PROPERTIES PASS_REGULAR_EXPRESSION
-		   "\"attested_build\":${nlft_bench_generator_attested_json}.*\"schema_version\":\"nlft-input-generator-description-1\""
-)
-add_test(
-	NAME unittests.nlft_bench_campaign.describe_build
-	COMMAND nlft_bench_harness --describe-build
-)
-set_tests_properties(
-	unittests.nlft_bench_campaign.describe_build
-	PROPERTIES PASS_REGULAR_EXPRESSION
-		   "\"build_identity_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\""
-)
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	add_test(
+		NAME unittests.nlft_bench_campaign.describe_generator
+		COMMAND nlft_bench_input_generator --describe-generator
+	)
+	set_tests_properties(
+		unittests.nlft_bench_campaign.describe_generator
+		PROPERTIES PASS_REGULAR_EXPRESSION
+			   "\"attested_build\":${nlft_bench_generator_attested_json}.*\"schema_version\":\"nlft-input-generator-description-1\""
+	)
+	add_test(
+		NAME unittests.nlft_bench_campaign.describe_build
+		COMMAND nlft_bench_harness --describe-build
+	)
+	set_tests_properties(
+		unittests.nlft_bench_campaign.describe_build
+		PROPERTIES PASS_REGULAR_EXPRESSION
+			   "\"build_identity_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\""
+	)
+endif()
 
 add_subdirectory(benchmarks/campaign)
 
