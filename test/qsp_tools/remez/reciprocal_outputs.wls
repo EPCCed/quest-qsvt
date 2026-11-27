@@ -87,7 +87,11 @@ audit[row_] := Module[{required, d, w, a, radius, scale, actual, formula, low, h
     "uniform_bound" -> Null|>
 ];
 
-result = Catch[Check[Module[{args, rows, names, expected, identities, checks, agreement, passed, report},
+result = CheckAbort[Module[{normal = Unique["normalReturn"], caught},
+  (* A tagged Catch does not intercept Throw[value]. The private marker
+     distinguishes a normal exit status from every thrown value, including 0. *)
+  caught = Catch[{normal, Catch[Check[Module[
+    {args, rows, names, expected, identities, checks, agreement, passed, report},
   args = Rest[$ScriptCommandLine];
   If[Length[args] != 2, Throw["expected input JSONL and output JSON paths"]];
   rows = ImportString[#, "RawJSON"] & /@ ReadList[args[[1]], Record];
@@ -102,7 +106,8 @@ result = Catch[Check[Module[{args, rows, names, expected, identities, checks, ag
   agreement = AllTrue[GatherBy[rows, #["case"] &], SameQ @@ Lookup[#, "coefficients"] &];
   passed = agreement && And @@ (TrueQ[#["coefficient_diagnostic_pass"]] &&
     TrueQ[#["reference_precision_pass"]] && TrueQ[#["structural_parity_pass"]] & /@ checks);
-  report = <|"version" -> $Version, "reference_precisions" -> {80, 120},
+  report = <|"runner_completed" -> True, "version" -> $Version,
+    "reference_precisions" -> {80, 120},
     "row_count" -> Length[rows], "input_sha256" -> FileHash[args[[1]], "SHA256", "HexString"],
     "primary_sources" -> {"https://arxiv.org/abs/2507.15537",
       "https://doi.org/10.1103/PRXQuantum.2.040203", "https://arxiv.org/abs/1707.05391"},
@@ -111,5 +116,12 @@ result = Catch[Check[Module[{args, rows, names, expected, identities, checks, ag
   Export[args[[2]], report, "RawJSON"];
   Print["production reciprocal formula checks: ", Length[checks], "; passed: ", passed];
   If[TrueQ[passed], 0, 1]
-], Throw["evaluation failure"]], _, Function[{value, tag}, value]];
+  ], <|"error" -> "Wolfram evaluation message"|>], _,
+    Function[{value, tag}, <|"error" -> "Uncaught tagged Throw",
+      "throw_value" -> ToString[InputForm[value]],
+      "throw_tag" -> ToString[InputForm[tag]]|>]]}];
+  If[MatchQ[caught, {normal, _}], Last[caught],
+    <|"error" -> "Uncaught untagged Throw",
+      "throw_value" -> ToString[InputForm[caught]]|>]],
+  <|"error" -> "Aborted evaluation"|>];
 If[IntegerQ[result], Exit[result], Print[result]; Exit[2]];
