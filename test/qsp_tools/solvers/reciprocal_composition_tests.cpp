@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <qsp_approximation_reciprocal.hpp>
 #include <qsp_approximation_synthesis.hpp>
 
@@ -226,4 +227,87 @@ TEST_CASE(
 				hpx::resource::get_thread_pool("default"));
 	});
 	CHECK(exercise(executor) == sequenced);
+}
+
+TEST_CASE("Reciprocal physical scaling preserves finite stored coefficients",
+          "[unit][reciprocal][reciprocal_scaling]") {
+	auto check = [](auto executor) {
+		auto construct = [&](auto strategy, int degree, double radius, double gap,
+		                     double normalization, auto const& expected) {
+			auto request = app::FixedDegreeRequest<double>::create(
+					{.degree = degree,
+					 .physical_domain = {-radius, radius},
+					 .fitting_set = {{-radius, -gap}, {gap, radius}},
+					 .normalization = normalization,
+					 .strict_slack = 0.5,
+					 .parity = app::ParityRequirement::odd});
+			REQUIRE(request);
+			auto target = app::ReciprocalTarget<double>{.gap = gap};
+			// The unscaled physical inverse is finite on both fitting intervals.
+			CHECK(std::isfinite(target(gap)));
+			CHECK(std::isfinite(target(radius)));
+			auto source = app::approximate(executor, strategy, target, *request);
+			CHECK(source.has_value());
+			if (!source)
+				return;
+			CHECK(source->coefficients().allFinite());
+			REQUIRE(source->coefficients().size() ==
+			        static_cast<Eigen::Index>(expected.size()));
+			for (std::size_t j = 0; j < expected.size(); ++j)
+				CHECK_THAT(source->coefficients()[static_cast<Eigen::Index>(j)],
+				           Catch::Matchers::WithinAbs(expected[j], 4e-15));
+			CHECK(std::isfinite(source->evaluate(gap)));
+			CHECK(std::isfinite(source->evaluate(radius)));
+			CHECK(source->output_scale() == request->output_scale());
+			CHECK_FALSE(source->error().sampled_maximum);
+			CHECK_FALSE(source->error().uniform_upper_bound);
+			CHECK_FALSE(source->error().minimax_gap);
+		};
+		// P_1(y)=y/a: scale/(radius*a)=1 at physical gap 1/2.
+		construct(app::SunderhaufReciprocal<double>{}, 1, 0x1p1023, 0.5, 1,
+		          std::array{0.0, 1.0});
+		// At a=7/8, P_3 has exact T_1 and T_3 coefficients 2072/1575
+		// and -512/1575; the requested physical amplitude is scale/radius=4/5.
+		construct(app::SunderhaufReciprocal<double>{}, 3, 0x1.4p-1024,
+		          7 * 0x1.4p-1024 / 8, 0x1p1023,
+		          std::array{0.0, 8288.0 / 7875, 0.0, -2048.0 / 7875});
+		// Independent high-precision window formula already used by the public
+		// constructor test, now at extreme finite physical radii and amplitudes.
+		constexpr auto window = std::array{
+				0.0, 1.055004725095737714492850162102875868, 0.0,
+				-0.027937474128998320620175789540753309, 0.0,
+				-0.071915755935477545606444136833175308, 0.0,
+				0.006924494483302382906478750022266122};
+		for (auto radius : {0x1p1023, 0x1p-1022}) {
+			auto expected = window;
+			auto const amplitude = radius > 1 ? 0.5 : 0.25;
+			for (auto& coefficient : expected)
+				coefficient *= amplitude;
+			construct(app::WindowedInverse<double>{.window_degree = 4, .smoothing = 2},
+			          7, radius, radius / 2,
+			          radius > 1 ? 0x1p-1023 : 0x1p1023, expected);
+		}
+	};
+	SECTION("sequenced executor") {
+		check(execution::SequencedExecutor{});
+	}
+	SECTION("HPX executor") {
+		auto runtime = hpx::manage_runtime{};
+		auto parameters = hpx::init_params{};
+		parameters.mode = hpx::runtime_mode::local;
+		parameters.cfg = {"hpx.os_threads=1", "hpx.scheduler=local-priority-fifo"};
+#if !defined(__APPLE__)
+		parameters.cfg.emplace_back("hpx.use_process_mask!=1");
+#endif
+		REQUIRE(runtime.start(0, nullptr, parameters));
+		struct Stop final {
+			hpx::manage_runtime& runtime;
+			~Stop() { static_cast<void>(runtime.stop()); }
+		} stop{runtime};
+		auto executor = hpx::run_as_hpx_thread([] {
+			return execution::make_scheduled_executor(
+					hpx::resource::get_thread_pool("default"));
+		});
+		check(executor);
+	}
 }
