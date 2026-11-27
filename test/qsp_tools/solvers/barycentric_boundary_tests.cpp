@@ -85,24 +85,63 @@ void check_boundaries(Executor const& executor) {
 		REQUIRE_FALSE(denied);
 		CHECK(denied.error().code == app::FailureCode::construction_failure);
 	}
-	auto nonfinite = app::approximate(executor, method,
-	    [](double) { return std::numeric_limits<double>::infinity(); }, *request);
-	REQUIRE_FALSE(nonfinite);
-	CHECK(nonfinite.error().code == app::FailureCode::construction_failure);
-	auto throwing = app::approximate(executor, method,
-	    [](double) -> double { throw std::runtime_error("test target"); }, *request);
-	REQUIRE_FALSE(throwing);
-	CHECK(throwing.error().code == app::FailureCode::construction_failure);
-
 	auto baseline = app::approximate(executor, method, target, *request);
 	REQUIRE(baseline);
 	struct RestoreRounding { int mode{std::fegetround()}; ~RestoreRounding() { std::fesetround(mode); } } restore;
+	// Capture after runtime startup. This executor uses the sole HPX worker,
+	// or the calling thread for sequenced execution.
+	struct RestoreWorkerRounding final {
+		Executor executor;
+		int original;
+		~RestoreWorkerRounding() {
+			hpx::dataflow(executor, [mode = original] {
+				static_cast<void>(std::fesetround(mode));
+			}).get();
+		}
+	} restore_worker{executor,
+	    hpx::dataflow(executor, [] { return std::fegetround(); }).get()};
 	for (int mode : {FE_UPWARD, FE_DOWNWARD}) {
 		REQUIRE(std::fesetround(mode) == 0);
-		auto changed = app::approximate(executor, method, target, *request);
+		REQUIRE(hpx::dataflow(executor, [mode] { return std::fesetround(mode); }).get() == 0);
+		// Establish that the scheduler preserves the requested worker mode
+		// before attributing later restoration failures to construction.
+		REQUIRE(hpx::dataflow(executor, [] { return std::fegetround(); }).get() == mode);
+		auto observed_calls = std::size_t{};
+		auto all_nearest = true;
+		auto observe_rounding = [&] {
+			++observed_calls;
+			all_nearest = all_nearest && std::fegetround() == FE_TONEAREST;
+		};
+		auto check_restored = [&] {
+			CHECK(std::fegetround() == mode);
+			CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() == mode);
+			CHECK(observed_calls > 0);
+			CHECK(all_nearest);
+			observed_calls = 0;
+			all_nearest = true;
+		};
+		auto changed = app::approximate(executor, method, [&](double x) {
+			observe_rounding();
+			return target(x);
+		}, *request);
+		check_restored();
 		REQUIRE(changed);
-		CHECK(std::fegetround() == mode);
 		CHECK((changed->coefficients().array() == baseline->coefficients().array()).all());
+
+		auto nonfinite = app::approximate(executor, method, [&](double) {
+			observe_rounding();
+			return std::numeric_limits<double>::infinity();
+		}, *request);
+		check_restored();
+		REQUIRE_FALSE(nonfinite);
+		CHECK(nonfinite.error().code == app::FailureCode::construction_failure);
+		auto throwing = app::approximate(executor, method, [&](double) -> double {
+			observe_rounding();
+			throw std::runtime_error("test target");
+		}, *request);
+		check_restored();
+		REQUIRE_FALSE(throwing);
+		CHECK(throwing.error().code == app::FailureCode::construction_failure);
 	}
 }
 
