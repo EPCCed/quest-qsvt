@@ -6,6 +6,7 @@ add_executable(approximation_bench_harness EXCLUDE_FROM_ALL
 	native_construction_sequenced.cpp native_construction_scheduled.cpp
 	native_filter_sequenced.cpp native_filter_scheduled.cpp
 	native_hamiltonian.cpp
+	native_interpolation_sequenced.cpp native_interpolation_scheduled.cpp
 	native_profile_phase_sequenced.cpp native_profile_phase_scheduled.cpp
 	native_profile_control_sequenced.cpp native_profile_control_scheduled.cpp
 )
@@ -45,7 +46,8 @@ set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 # Explicit focused check: no solve or measurement is registered with CTest.
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL
 	test_native_policy.cpp test_native_failure.cpp test_native_hamiltonian.cpp test_native_filter.cpp test_native_normalization.cpp native_common.cpp
-	native_construction_sequenced.cpp native_filter_sequenced.cpp native_hamiltonian.cpp)
+	native_construction_sequenced.cpp native_filter_sequenced.cpp native_hamiltonian.cpp
+	native_interpolation_sequenced.cpp)
 target_link_libraries(approximation_native_contract PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 	Catch2::Catch2WithMain glaze::glaze qsp_solver qsp_utils)

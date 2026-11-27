@@ -1,6 +1,7 @@
 #include "native_construction.hpp"
 #include "native_filter_dispatch.hpp"
 #include "native_hamiltonian_dispatch.hpp"
+#include "native_interpolation_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
@@ -11,6 +12,9 @@ auto construct(Request const& request, Scheduled const& executor)
 		return construct_filter(request, executor);
 	if (request.method.starts_with("jacobi_anger_"))
 		return construct_hamiltonian(request, executor);
+	if (request.method == "interpolation_extrema_fft" ||
+	    request.method == "interpolation_roots_fft")
+		return construct_interpolation(request, executor);
 	return construction(request, executor);
 }
 }  // namespace test::approximation_bench
