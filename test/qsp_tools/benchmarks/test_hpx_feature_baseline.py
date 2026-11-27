@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ import campaign_validation as contract
 from campaign_test_fixtures import make_fixture
 import input_generator_contract as generator
 import materialize_input_generator_stamp as materialize_generator
+import materialize_native_build_stamp as materialize_native
 import run_nlft_openmp_campaign as runner
 
 
@@ -25,8 +27,12 @@ class NativeConfigureReached(Exception):
     """Stop after real manifest validation, before any compiler can be launched."""
 
 
+class RssBuildAttestationReached(Exception):
+    """Stop after the real RSS runner admits the producer's fresh directory."""
+
+
 class BaselineManifestTests(unittest.TestCase):
-    def produce_manifest(self, root, cpu_cores):
+    def produce_manifest(self, root, cpu_cores, *, through_rss=False):
         fixture, _ = make_fixture(root, case_count=1)
         provenance = fixture["builds"][1]["provenance"]
         build_inputs = provenance["build"]
@@ -46,7 +52,7 @@ class BaselineManifestTests(unittest.TestCase):
             "implementation_id": "native-input-generator",
             "source": {"commit": COMMIT, "tree": "b" * 40,
                        "inventory_sha256": "c" * 64},
-            "executable": {"sha256": "d" * 64},
+            "executable": {"sha256": "d" * 64, "absolute_path": str(root / "generator")},
             "build": {"identity_sha256": "e" * 64},
             "build_inputs": {
                 "dependency_identity_sha256": "f" * 64,
@@ -60,6 +66,10 @@ class BaselineManifestTests(unittest.TestCase):
         def materialize(**kwargs):
             kwargs["stamp_path"].write_text(json.dumps(stamp))
             return stamp, {}
+
+        def native_stamp(**kwargs):
+            kwargs["output"].write_text("{}\n")
+            return {"binary_sha256": "1" * 64, "build_stamp_sha256": "2" * 64}
 
         original_read = Path.read_text
         original_resolve = Path.resolve
@@ -87,10 +97,44 @@ class BaselineManifestTests(unittest.TestCase):
                 return "g++ (GCC) 16.2.0\n"
             raise AssertionError(f"Unexpected tool query: {argv}")
 
-        def stop_before_build(argv, **kwargs):
-            self.assertIn("--preset", argv)
-            self.assertEqual(argv[argv.index("--preset") + 1], "system-release")
-            raise NativeConfigureReached
+        operations = []
+
+        def stop_before_rss_build(*args):
+            raise RssBuildAttestationReached
+
+        def execute(argv, **kwargs):
+            if "--preset" in argv:
+                self.assertEqual(argv[argv.index("--preset") + 1], "system-release")
+                if not through_rss:
+                    raise NativeConfigureReached
+                build = Path(argv[argv.index("-B") + 1])
+                build.mkdir(parents=True)
+                (build / "compile_commands.json").write_text("[]\n")
+            elif "--build" in argv:
+                self.assertEqual(argv[-1], "nlft_bench_harness")
+            elif argv[:1] == [sys.executable] and argv[1].endswith("run_nlft_hpx_campaign.py"):
+                arguments = runner._parser().parse_args(argv[2:])
+                operations.append(arguments.operation)
+                if arguments.operation == "validate":
+                    contract.load_manifest(arguments.manifest)
+                elif arguments.operation == "dry-run":
+                    runner.dry_run_plan(arguments.manifest, runner._harness_mappings(arguments.harness))
+                elif arguments.operation == "rss-dry-run":
+                    runner.rss_dry_run_plan(arguments.manifest, runner._harness_mappings(arguments.harness))
+                elif arguments.operation == "rss-run":
+                    runner.run_rss_campaign(
+                        arguments.manifest, runner._harness_mappings(arguments.harness),
+                        runner._harness_mappings(arguments.build_stamp), arguments.output,
+                        input_generator=arguments.input_generator,
+                        input_generator_stamp=arguments.input_generator_stamp,
+                        inherited_environment={}, affinity_reader=lambda: set(cpu_cores),
+                        attestor=stop_before_rss_build,
+                    )
+                else:
+                    self.assertEqual(arguments.operation, "run")
+            else:
+                self.fail(f"Unexpected child command: {argv}")
+            return subprocess.CompletedProcess(argv, 0)
 
         # Stub the host and build adapters only. The script's CPU selection,
         # corpus, complete manifest and strict validation all execute unchanged.
@@ -102,18 +146,26 @@ class BaselineManifestTests(unittest.TestCase):
             patch.object(sys, "path", sys.path.copy()),
             patch("shutil.which", side_effect=lambda name: str(prefix / "bin" / name)),
             patch("subprocess.check_output", side_effect=check_output),
-            patch("subprocess.run", side_effect=stop_before_build),
+            patch("subprocess.run", side_effect=execute),
             patch.object(os, "sched_getaffinity", return_value=set(cpu_cores)),
             patch.object(Path, "read_text", read),
             patch.object(Path, "resolve", resolve),
             patch.object(materialize_generator, "materialize", side_effect=materialize),
+            patch.object(materialize_native, "materialize", side_effect=native_stamp),
             patch.object(generator, "generator_environment", return_value={"PATH": str(prefix / "bin")}),
             patch.object(runner, "inspect_live_host", return_value=provenance["host"]),
-            self.assertRaises(NativeConfigureReached),
+            self.assertRaises(RssBuildAttestationReached if through_rss else NativeConfigureReached),
         ):
             runpy.run_path(str(SCRIPT), run_name="__main__")
+        if through_rss:
+            self.assertEqual(operations, ["validate", "dry-run", "rss-dry-run", "run", "rss-run"])
         manifest_path = root / "out/ewh17-campaign" / COMMIT[:12] / "manifest.json"
         return manifest_path, json.loads(manifest_path.read_text())
+
+    def test_fresh_baseline_prepares_rss_directory_before_runner_admission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.produce_manifest(Path(temporary), {0: (0, 0), 1: (0, 1), 2: (0, 2), 3: (0, 3)},
+                                  through_rss=True)
 
     def test_selected_physical_cpu_sets_are_canonical_and_keep_exact_members(self):
         selections = (
