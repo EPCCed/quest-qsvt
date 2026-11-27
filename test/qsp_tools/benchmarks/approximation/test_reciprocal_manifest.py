@@ -13,6 +13,8 @@ HERE = Path(__file__).resolve().parent
 
 class ReciprocalManifestContract(unittest.TestCase):
     def test_frozen_requests_preserve_physical_inverse_and_degree_accounting(self):
+        self.assertEqual(hashlib.sha256((HERE / "baseline-v1.json").read_bytes()).hexdigest(),
+                         "f1e08938578ade0321181f4159d9210459506016ec840f9b9153213fa5a87736")
         manifest = make_manifest()
         self.assertEqual((HERE / "reciprocals-v1.json").read_text(),
                          json.dumps(manifest, indent=2) + "\n")
