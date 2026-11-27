@@ -148,7 +148,7 @@ with the executor, scaled target, and fixed-degree request. It supplies exactly
 `degree + 1` increasing-order Chebyshev coefficients, plus optional sampled error
 and optimizer stopping information. A point callable is sufficient for this
 path; interval and interval-autodiff capabilities belong specifically to
-`CertifiedRemez`. No new numerical constructor is selected by default here.
+`CertifiedRemez`. Numerical constructors remain explicit choices.
 
 The stored `output_scale()` is the actual floating-point multiplier computed
 from `(1 - strict_slack) / normalization`. Construction approximates that
@@ -329,6 +329,58 @@ retained candidate is useful. Explicitly submit a selected native candidate
 through `make_approximation_phase_request()` to establish its ordinary synthesis
 admission; its fitting observation does not establish contractivity or change
 the strategy outcome.
+
+## Explicit constrained construction
+
+Include `qsp_approximation_constrained.hpp` through `quest_qsvt::qsp_utils`.
+`ConstrainedMinimax<ConstrainedMethod::simplex>` and
+`ConstrainedMinimax<ConstrainedMethod::active_set>` are explicit binary64
+strategies for degrees through 128. Their names are `constrained_lp` and
+`constrained_exchange`. Both implement fixed construction and the resource
+plan required by an explicit tuple passed to `approximate_tolerance`.
+They accept a point callable on the declared physical fitting intervals,
+including singletons, and enforce the requested coefficient parity. An odd
+degree-zero request is unsupported.
+
+Both methods minimize the finite maximum fitting error subject to a separate
+bound `options.global_bound` on global Chebyshev sample rows. The bound must
+be strictly between zero and one and applies to the stored normalized
+polynomial. It is independent of `normalization`, `strict_slack`, and the
+later required contractivity margin. No post-construction retraction or
+rescaling occurs. Fitting rows use the callable at its original physical
+nodes before mapping basis arguments, preserving isolated-point targets.
+
+The simplex method uses free coefficients split into positive and negative
+parts; the independent active-set method uses rank-revealing QR. Both add
+sampled constraint witnesses and restart the finite solve. The separation
+grid and optimizer residual are numerical termination criteria. Success
+supplies a sampled fitting-error observation and optimizer stopping tolerance,
+with no uniform fitting bound, certified minimax gap, or contractivity
+evidence. A fitting grid can miss a between-node violation. Ordinary synthesis
+admission still checks the actual prepared target.
+
+`ConstrainedOptions` controls initial and separation node counts, cumulative
+optimizer iterations, separation passes, and producer work/payload budgets.
+`resource_plan()` prepays the declared worst-case tariff for every permitted
+restart and optimizer iteration before evaluating the callable. This may
+reject a request whose early-converging execution would use less work.
+The modeled payload includes sample storage, coefficient overlap, finite
+matrix, simplex or QR workspace, and object descriptors. Allocator overhead,
+unused capacity, runtime and callable memory remain outside that model.
+Neither budget is a wall-time or RSS measurement. Search and retention
+accounting adds the common immutable owners and observations separately.
+
+The formulation and primary references are recorded in
+[Constrained minimax formulation](../development/constrained_minimax_comparison.md).
+The independent degree-one inverse example has polynomial `(3/4)T1` and
+fitting error `5/8`. Public regression coverage is in
+`test/qsp_tools/remez/constrained_tests.cpp`; installed consumption is exercised
+by `test/install/qsp_graph_consumer/constrained_approximation.cpp`.
+The focused `constrained_actual_output` exporter and
+`test/qsp_tools/remez/mathematics/constrained_actual_outputs.wl` compare actual
+coefficients with independent inverse, soft-peak, physical-singleton and
+constant-cosine references. These checks make no performance claim and do not
+select a default method.
 
 ## Compose approximation with synthesis
 

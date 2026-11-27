@@ -43,6 +43,10 @@ add_executable(qsp_graph_consumer
 target_compile_features(qsp_graph_consumer PRIVATE cxx_std_23)
 target_link_libraries(qsp_graph_consumer PRIVATE quest_qsvt::qsp_solver)
 
+add_executable(constrained_approximation_consumer constrained_approximation.cpp)
+target_compile_features(constrained_approximation_consumer PRIVATE cxx_std_23)
+target_link_libraries(constrained_approximation_consumer PRIVATE quest_qsvt::qsp_solver)
+
 add_executable(
 	documentation_example_qsp_tolerance_search
 	"${CMAKE_CURRENT_LIST_DIR}/../../../docs/examples/qsp_tolerance_search.cpp"

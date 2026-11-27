@@ -21,6 +21,13 @@ catch_discover_tests(
 	OUTPUT_SUFFIX .xml
 )
 
+add_executable(constrained_actual_output EXCLUDE_FROM_ALL constrained_actual_output.cpp)
+target_link_libraries(constrained_actual_output PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options qsp_utils)
+qsp_limit_template_test_compilation(constrained_actual_output)
+set_target_properties(constrained_actual_output PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez

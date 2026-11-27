@@ -4,9 +4,14 @@ This preliminary, source-only note records the formulation, prototype design
 and exact reference checks. It makes no measured comparison, optimizer
 recommendation or default-selection claim.
 
-The `constrained_lp` and `constrained_exchange` methods are build-tree
-approximation experiments in the [common campaign harness](approximation_comparison.md).
-They do not change an installed API or select a production default. Both
+The original `constrained_lp` and `constrained_exchange` campaign adapters are
+preserved in the [common campaign harness](approximation_comparison.md).
+Their numerical algorithms are also available as explicitly selected installed
+`ConstrainedMinimax` strategies; see the
+[public construction guide](../guides/qsp_synthesis.md#explicit-constrained-construction).
+The detailed campaign fields and measurement protocol below describe those
+original adapters. Large comparison campaigns and performance-based selection
+are deferred and are not production acceptance requirements. Both algorithms
 construct a polynomial in the same parity-restricted Chebyshev space and use
 the same finite constraints and separation samples. Their numerical outputs
 still pass the ordinary preparation and contractivity admission of the actual
