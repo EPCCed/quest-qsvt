@@ -20,13 +20,14 @@ auto emit(Executor executor,
           int degree,
           double gap,
           double radius,
-          double normalization) -> bool {
+          double normalization,
+          double strict_slack = 0.0625) -> bool {
 	auto request = app::FixedDegreeRequest<double>::create(
 			{.degree = degree,
 			 .physical_domain = {-radius, radius},
 			 .fitting_set = {{-radius, -gap}, {gap, radius}},
 			 .normalization = normalization,
-			 .strict_slack = 0.0625,
+			 .strict_slack = strict_slack,
 			 .parity = app::ParityRequirement::odd});
 	if (!request)
 		return false;
@@ -79,7 +80,12 @@ auto capture(Executor executor, std::string_view name) -> bool {
 	       emit(
 						 executor, name, "window_physical",
 						 app::WindowedInverse<double>{.window_degree = 4, .smoothing = 2.3},
-						 7, 0.3, 1.3, 8);
+						 7, 0.3, 1.3, 8) &&
+	       emit(executor, name, "explicit_large_radius",
+	            app::SunderhaufReciprocal<double>{}, 1, 0.5, 0x1p1023, 1, 0.5) &&
+	       emit(executor, name, "explicit_small_radius",
+	            app::SunderhaufReciprocal<double>{}, 3, 7 * 0x1.4p-1024 / 8,
+	            0x1.4p-1024, 0x1p1023, 0.5);
 }
 }  // namespace
 

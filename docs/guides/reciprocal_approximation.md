@@ -156,8 +156,9 @@ near-origin evaluation, narrow gaps, physical scaling, resource rejection,
 admission, retained ownership, and explicit retries. The installed consumer
 exercises both strategies and executors.
 
-`qsp_reciprocal_outputs` exports actual immutable coefficients for six
-representative cases under both executors. The adjacent
+`qsp_reciprocal_outputs` exports actual immutable coefficients for eight
+representative cases under both executors, including two extreme physical
+scalings with finite inverse targets and stored coefficients. The adjacent
 `test/qsp_tools/remez/reciprocal_outputs.wls` decodes exact binary64 inputs,
 compares independent primary formulas at 80 and 120 digits, and keeps scaled,
 absolute, residual, and central-gap observations separate. It rejects missing,

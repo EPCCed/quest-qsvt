@@ -96,7 +96,8 @@ result = CheckAbort[Module[{normal = Unique["normalReturn"], caught},
   If[Length[args] != 2, Throw["expected input JSONL and output JSON paths"]];
   rows = ImportString[#, "RawJSON"] & /@ ReadList[args[[1]], Record];
   names = {"explicit_half", "window_half", "explicit_narrow", "window_narrow",
-    "explicit_physical", "window_physical"};
+    "explicit_physical", "window_physical", "explicit_large_radius",
+    "explicit_small_radius"};
   If[!AllTrue[rows, AssociationQ[#] && KeyExistsQ[#, "case"] && KeyExistsQ[#, "executor"] &],
     Throw["malformed actual output"]];
   expected = Sort[Flatten[Table[n <> "/" <> e, {n, names}, {e, {"sequenced", "hpx"}}]]];
