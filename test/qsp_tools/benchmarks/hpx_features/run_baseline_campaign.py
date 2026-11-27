@@ -218,6 +218,8 @@ shared=args+['--build-stamp',f'{build["id"]}={stamp_path}',
     '--input-generator',generator_stamp['executable']['absolute_path'],
     '--input-generator-stamp',str(generator_stamp_path)]
 for operation,output in (('run','timings.jsonl'),('rss-run','rss')):
+    if operation == 'rss-run':
+        (root/output).mkdir(exist_ok=True)
     execute([sys.executable,str(source/'test/qsp_tools/benchmarks/run_nlft_hpx_campaign.py'),operation,
              *shared,'--output',str(root/output)],clean_env)
 execute([sys.executable,str(source/'test/qsp_tools/benchmarks/analyze_nlft_hpx_campaign.py'),
