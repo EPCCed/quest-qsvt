@@ -260,9 +260,15 @@ inline auto exchange(Model const& finite, Budget& budget)
 				return {};
 			}
 			multipliers = qr.solve(-objective);
-			direction -= transposed * multipliers;
+			// A*P=Q*R: the first k columns of Q span the k independent
+			// active normals. Project through Q rather than subtracting A times
+			// ill-conditioned least-squares coefficients from the objective.
+			// At full active rank the nullspace coordinates are exactly zero.
+			auto coordinates = (qr.householderQ().adjoint() * direction).eval();
+			coordinates.head(static_cast<Eigen::Index>(active.size())).setZero();
+			direction = qr.householderQ() * coordinates;
 		}
-		if (!direction.allFinite() || !point.allFinite()) {
+		if (!multipliers.allFinite() || !direction.allFinite() || !point.allFinite()) {
 			budget.stop(FailureCode::nonconvergence);
 			return {};
 		}
@@ -324,7 +330,8 @@ auto resources(FixedDegreeRequest<double> const& request,
 	                                ? (rows + 1U) * columns
 	                                : Size{16} * n * n;
 	// Reserve every possible sample before production. The solver allowance
-	// includes QR factors/permutations and RHS temporaries, or the full primal
+	// includes QR factors/permutations, projected coordinates and RHS
+	// temporaries (within 16*n*n + 12*n scalars), or the full primal
 	// simplex tableau. Old/new coefficient vectors coexist until publication.
 	auto const payload = samples * sizeof(Sample) +
 	                     (model_scalars + solver_scalars + Size{12} * n +

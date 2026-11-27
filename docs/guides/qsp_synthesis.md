@@ -377,6 +377,16 @@ with no uniform fitting bound, certified minimax gap, or contractivity
 evidence. A fitting grid can miss a between-node violation. Ordinary synthesis
 admission still checks the actual prepared target.
 
+For active normals collected as columns of `A`, column-pivoted QR gives
+`A P = Q R`. The descent direction is projected using the trailing coordinates
+of `Q^T direction`, followed by multiplication by `Q`. Thus a full active rank
+has exactly zero nullspace coordinates, without subtracting nearly equal
+vectors through an ill-conditioned triangular solve. The separate multiplier
+solve still controls active-row release; rank, finite-value, feasibility and
+stopping checks remain required. The dense-grid explicit retry regression in
+`constrained_retention_tests.cpp` exercises the formerly failing adjacent-row
+case under both executors.
+
 When a permitted separation pass finds a violated required global row and
 the pass budget is exhausted, the completed polynomial can be retained with
 `completion_failure()`. For example, the degree-three coarse sign candidate
