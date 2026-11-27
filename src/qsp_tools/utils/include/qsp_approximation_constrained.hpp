@@ -403,7 +403,10 @@ auto solve(FixedDegreeRequest<double> const& request,
 			if (!budget.charge(samples.size()))
 				return false;
 			if (std::ranges::none_of(samples, [&](auto const& old) {
-						return old.y == sample.y && old.fitting == sample.fitting;
+						// Distinct physical points can round to the same basis
+						// argument while supplying different fitting inequalities.
+						return old.y == sample.y && old.fitting == sample.fitting &&
+						       old.target == sample.target;
 					}))
 				samples.push_back(sample);
 			return true;
