@@ -536,13 +536,11 @@ template <bool RequireConvergence,
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};
 		auto report = [&] {
-			// Composition can preserve a complete report that the strict public
-			// operator rejects. Caller-defined constructors need only operator().
-			constexpr auto retain_candidate = RetainCompletedFailure && requires {
-				{ algorithm.construct_candidate(executor, target, request) } ->
-				    std::same_as<decltype(algorithm(executor, target, request))>;
-			};
-			if constexpr (RequireConvergence && !retain_candidate) {
+			// Only the built-in adapter specifies retention of uncertified reports.
+			// Caller-defined constructors keep their operator() producer contract.
+			constexpr auto retain_certified_report = RetainCompletedFailure &&
+			    std::same_as<std::remove_cvref_t<Algorithm>, CertifiedRemez<Real>>;
+			if constexpr (RequireConvergence && !retain_certified_report) {
 				return algorithm(executor, target, request);
 			} else {
 				return algorithm.construct_candidate(executor, target, request);
