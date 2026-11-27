@@ -98,7 +98,7 @@ else()
 	set(quest_qsvt_expected_fft_definition QUEST_QSVT_CONSUMER_EXPECT_FFTW)
 endif()
 
-add_executable(qsp_fft_consumer main.cpp interpolation.cpp)
+add_executable(qsp_fft_consumer main.cpp interpolation.cpp barycentric.cpp)
 target_compile_features(qsp_fft_consumer PRIVATE cxx_std_23)
 target_compile_definitions(
 	qsp_fft_consumer
