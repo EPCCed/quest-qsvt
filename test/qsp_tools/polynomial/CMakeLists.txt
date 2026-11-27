@@ -19,6 +19,7 @@ target_sources(
 		foundation_tail_tests.cpp
 		foundation_resource_tests.cpp
 		foundation_robustness_tests.cpp
+		hamiltonian_approximation_tests.cpp
 		foundation_test_support.hpp
 )
 target_sources(
