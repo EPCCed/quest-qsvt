@@ -12,7 +12,7 @@ result=CheckAbort[Catch[Check[MemoryConstrained[
   Function[{value,tag},<|"error"->"Uncaught Throw","throw_value"->ToString[InputForm[value]],
     "throw_tag"->ToString[InputForm[tag]]|>]],<|"error"->"Aborted evaluation"|>];
 If[!AssociationQ[result],result=<|"error"->"Non-association result"|>];
-report=Join[<|"wolfram_version"->$Version,"system_id"->$SystemID,
+report=Join[<|"runner_completed"->True,"wolfram_version"->$Version,"system_id"->$SystemID,
   "reference_sha256"->FileHash[FileNameJoin[{dir,"reciprocal-reference.wl"}],"SHA256","HexString"],
   "runner_sha256"->FileHash[$InputFileName,"SHA256","HexString"]|>,result];
 Export[output,serialNumbers[report],"RawJSON"];
