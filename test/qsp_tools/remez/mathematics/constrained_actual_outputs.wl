@@ -101,7 +101,11 @@ audit[row_] := Module[{id, method, degree, stored, ref, r80, r120,
     ToString[responseDistance, InputForm], "passed" -> True|>];
 
 If[Length[$ScriptCommandLine] != 4, Exit[2]];
-result = CheckAbort[Check[Catch[MemoryConstrained[TimeConstrained[
+result = CheckAbort[Module[{normal = Unique["normalReturn"], caught},
+  (* The outer plain Catch handles Throw[value]; the inner handler handles
+     tagged throws. A private marker distinguishes normal return from any
+     thrown value, including a forged association or the integer zero. *)
+  caught = Catch[{normal, Check[Catch[MemoryConstrained[TimeConstrained[
   Module[{input, rows, identities, expected, algebra},
     input = Import[$ScriptCommandLine[[2]], "RawJSON"];
     need[AssociationQ[input] && input["source_commit"] === $ScriptCommandLine[[4]],
@@ -120,8 +124,12 @@ result = CheckAbort[Check[Catch[MemoryConstrained[TimeConstrained[
       "classification" -> "numerical comparisons with independent constrained references",
       "uniform_proof" -> False, "algebra" -> algebra, "records" -> (audit /@ rows), "normal_completion" -> True|>],
   60, Failure["WolframTimeout", <||>]], 1024^3, Failure["WolframMemoryLimit", <||>]],
-  _, Function[{value, tag}, Failure["WolframThrow", <|"value" -> ToString[value, InputForm]|>]]],
-  Failure["WolframMessage", <||>]], Failure["WolframAbort", <||>]];
+  _, Function[{value, tag}, Failure["WolframTaggedThrow", <|
+    "value" -> ToString[value, InputForm], "tag" -> ToString[tag, InputForm]|>]]],
+  Failure["WolframMessage", <||>]]}];
+  If[MatchQ[caught, {normal, _}], Last[caught],
+    Failure["WolframUntaggedThrow", <|"value" -> ToString[caught, InputForm]|>]]],
+  Failure["WolframAbort", <||>]];
 If[FailureQ[result], Print[result]; Exit[1]];
 If[!AssociationQ[result] || !TrueQ[result["normal_completion"]] ||
   Length[result["records"]] != 12, Exit[1]];
