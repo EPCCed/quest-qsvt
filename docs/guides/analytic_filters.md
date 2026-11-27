@@ -4,7 +4,7 @@ Include `qsp_approximation_filters.hpp` through the installed
 `quest_qsvt::qsp_utils` target. The five explicit strategies construct native
 `float`, `double`, or `long double` Chebyshev coefficients and work with
 sequenced and HPX executors. They use the existing
-[approximation and synthesis APIs](qsp_synthesis.md#standalone-fixed-degree-approximation);
+[approximation and synthesis APIs](qsp_synthesis.md);
 they do not change the default constructor or retry automatically.
 
 | Strategy | Typed physical target | Degree | Construction |
