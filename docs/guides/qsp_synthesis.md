@@ -531,6 +531,56 @@ restores its rounding environment. Consequently serial and tasked execution
 retain the same coefficients, typed error precedence, caller floating-point
 environment, and logical resource evidence.
 
+### Explicit Weiss block dispatch
+
+`weiss::Options::block_execution` selects the installed
+`qsp_tools::execution::BlockExecution` policy. Synthesis callers set the same
+field through `PipelineOptions<Real>::completion`. The default
+`BlockDispatch::individual` keeps the existing leaf scheduling. Explicit
+`BlockDispatch::bulk` runs the original blocks in one scheduled inline bulk
+batch. `BlockDispatch::chunked` schedules groups of at most
+`blocks_per_chunk` original blocks, running an inline bulk sender inside each
+group. The chunk size must be positive; invalid policy values are rejected.
+The sequenced executor accepts every policy without starting an HPX runtime.
+The scheduled executor uses the caller's pool, with parallelism across chunks.
+
+The policy applies only to the independent Weiss interpolation validation,
+demodulation, logarithm, exponential, and residual-coefficient batches. It
+changes neither the original numerical block boundaries nor the operations
+within a block. Every original block installs and restores its own captured
+floating environment; no sender submission or wait occurs inside that scope.
+FFT execution, norm refinement, NLFT, and ordered residual reductions retain
+their existing dispatch. Work attribution and transient admission remain per
+original block. These Weiss batches request zero transient scratch because
+their numerical buffers are already owned and budgeted by the completion
+plan. Scheduler descriptors, futures, and chunk ownership are outside that
+explicit-buffer model, as they are for individual leaves.
+
+The selective sender chain is `just`/`bulk`/`then`, inside the recoverably
+scheduled chunk. HPX's [default bulk receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/bulk.hpp)
+runs that scheduler-free input synchronously. Error and stopped channels become the existing typed
+infrastructure failure before conversion to an HPX future; this does not add
+a public cancellation token. Successful joins wait for every sibling and
+select the lowest original block index on failure. Registration or join
+construction failure retains the existing join-node infrastructure precedence.
+Both successful and failed batch futures wait until accepted callbacks and
+all captured numerical owners are released, including partial registration.
+The caller's runtime-lifetime obligation remains unchanged.
+
+This boundary deliberately avoids detached scheduler bulk execution. The
+pinned HPX 2.0
+[thread-pool bulk implementation](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/executors/include/hpx/executors/thread_pool_scheduler_bulk.hpp)
+registers workers referencing one operation state; its registration exception
+path can send an error before previously accepted workers finish. The
+[future receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/make_future.hpp)
+also terminates on an unnormalized stopped channel. The narrower inline
+sender boundary avoids relying on those paths for production recovery.
+`test/qsp_tools/weiss_block_policy_tests.cpp`,
+`test/qsp_tools/graph/bulk_policy_tests.cpp`, and the installed
+`test/install/qsp_graph_consumer/` exercise the supported policies and their
+numerical, failure, lifetime, and resource contracts. No speedup or preferred
+policy is claimed; performance comparisons are deferred.
+
 ### Static observation and optional Caliper output
 
 Observation is also a concrete template parameter of the graph context.

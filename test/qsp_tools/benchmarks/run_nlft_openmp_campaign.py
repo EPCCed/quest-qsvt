@@ -1986,6 +1986,7 @@ def run_campaign(
         run_build_description
     ),
     subprocess_runner: Callable[..., Any] = subprocess.run,
+    affinity_reader: Callable[[], set[int]] | None = None,
     input_preparer: Callable[
         [Path, dict[str, Any], Path, Path, dict[str, str]],
         tuple[Path, dict[str, str]],
@@ -2028,6 +2029,20 @@ def run_campaign(
         scope=scope,
     )
     observed, existing_campaign = _existing_result_keys(path, destination)
+    pending = [
+        command
+        for command in commands
+        if (
+            _command_option(command, "run-id"),
+            _command_option(command, "case-id"),
+            _command_option(command, "scope"),
+        )
+        not in observed
+    ]
+    affinities = {
+        run_id: attest_cpu_affinity(runs[run_id]["affinity"], affinity_reader=affinity_reader)
+        for run_id in dict.fromkeys(_command_option(command, "run-id") for command in pending)
+    }
 
     inherited = (
         dict(os.environ) if inherited_environment is None else inherited_environment
@@ -2043,16 +2058,6 @@ def run_campaign(
     attest_comparison_contracts(manifest, effective_contracts)
     # Input construction is setup evidence. Pin it to one worker independently
     # of every measured executor and keep it outside all timed subprocesses.
-    pending = [
-        command
-        for command in commands
-        if (
-            _command_option(command, "run-id"),
-            _command_option(command, "case-id"),
-            _command_option(command, "scope"),
-        )
-        not in observed
-    ]
     inputs = _prepare_campaign_inputs(
         path, manifest, input_generator, input_generator_stamp, generator_environment,
         pending=bool(pending), input_preparer=input_preparer,
@@ -2142,7 +2147,13 @@ def run_campaign(
                 ]
             )
             command.append(f"--output={delta}")
-            completed = subprocess_runner(command, env=environment)
+            affinity = affinities[run["id"]]
+
+            # Bind before exec in the child; the coordinator keeps its allocation.
+            def apply_affinity() -> None:
+                os.sched_setaffinity(0, affinity)
+
+            completed = subprocess_runner(command, env=environment, preexec_fn=apply_affinity)
             if completed.returncode != 0:
                 return int(completed.returncode)
             _validate_delta(path, delta, key)
