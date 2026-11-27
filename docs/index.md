@@ -56,6 +56,7 @@ premises matter:
 - [Testing, oracles, and benchmarks](reference/testing_oracles_and_benchmarks.md)
 - [Approximation comparison campaigns](development/approximation_comparison.md)
 - [Analytic filter comparison prototypes](development/analytic_filter_comparison.md)
+- [Reciprocal comparison prototypes](development/reciprocal_comparison.md)
 - [Profiling QSP and QSVT](development/profiling.md)
 - [Correctness and evidence](development/correctness_and_evidence.md)
 - [Documentation maintenance](development/documentation.md)
