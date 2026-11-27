@@ -202,6 +202,49 @@ void check_explicit_reuse(Executor executor) {
 	retry.options.sampling_nodes = retry.options.separation_nodes;
 	auto accepted = app::approximate_tolerance(
 			executor, std::tuple{method, retry}, target, *request);
+	INFO("retry method: " << method.name);
+	INFO("entered stages: " << accepted.stage_count
+	                        << "; attempts: " << accepted.attempts);
+	INFO("final failure code: "
+	     << (accepted.failure ? static_cast<int>(accepted.failure->code) : -1));
+	INFO("first stage failure code: "
+	     << (accepted.outcomes[0].failure
+							 ? static_cast<int>(accepted.outcomes[0].failure->code)
+							 : -1));
+	INFO("second stage failure code: "
+	     << (accepted.outcomes[1].failure
+							 ? static_cast<int>(accepted.outcomes[1].failure->code)
+							 : -1));
+	INFO("exhausted resource: "
+	     << (accepted.failure && accepted.failure->exhausted
+							 ? static_cast<int>(accepted.failure->exhausted->resource)
+							 : -1));
+	INFO(
+			"requested resource: " << (accepted.failure && accepted.failure->exhausted
+																		 ? accepted.failure->exhausted->requested
+																		 : 0));
+	INFO(
+			"available resource: " << (accepted.failure && accepted.failure->exhausted
+																		 ? accepted.failure->exhausted->available
+																		 : 0));
+	INFO("charged work: " << accepted.charged_work
+	                      << "; planned bytes: " << accepted.planned_peak_bytes);
+	auto const* diagnostic_last =
+			accepted.last
+	        ? &std::get<app::ChebyshevApproximation<double>>(*accepted.last)
+	        : nullptr;
+	INFO("retained c1: " << (diagnostic_last &&
+	                                 diagnostic_last->coefficients().size() == 4
+															 ? diagnostic_last->coefficients()[1]
+															 : 0));
+	INFO("retained c3: " << (diagnostic_last &&
+	                                 diagnostic_last->coefficients().size() == 4
+															 ? diagnostic_last->coefficients()[3]
+															 : 0));
+	INFO("retained sampled error: "
+	     << (diagnostic_last && diagnostic_last->error().sampled_maximum
+							 ? diagnostic_last->error().sampled_maximum->value
+							 : -1));
 	REQUIRE(accepted.result);
 	CHECK_FALSE(accepted.failure);
 	CHECK(accepted.stage_count == 2);
