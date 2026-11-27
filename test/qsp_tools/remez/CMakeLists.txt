@@ -1,8 +1,7 @@
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez
-	PRIVATE analytic_filter_tests.cpp
-			best_retention_tests.cpp
+	PRIVATE best_retention_tests.cpp
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
 			retry_precision_tests.cpp
@@ -51,4 +50,27 @@ catch_discover_tests(
 	"unittests.remez"
 	OUTPUT_SUFFIX
 	.xml
+)
+
+add_executable(unit_tests_approximation_filters
+	analytic_filter_tests.cpp
+	../solvers/analytic_filter_composition_tests.cpp
+)
+target_link_libraries(unit_tests_approximation_filters
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
+		Catch2::Catch2WithMain
+		quest_qsvt::qsp_solver
+)
+qsp_limit_template_test_compilation(unit_tests_approximation_filters)
+set_target_properties(unit_tests_approximation_filters
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+)
+catch_discover_tests(unit_tests_approximation_filters
+	TEST_PREFIX "unittests.approximation_filters."
+	REPORTER XML
+	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+	OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/.."
+	OUTPUT_PREFIX "unittests.approximation_filters."
+	OUTPUT_SUFFIX .xml
 )
