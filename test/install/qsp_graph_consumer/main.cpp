@@ -1,4 +1,5 @@
 #include "admission.hpp"
+#include "analytic_filters.hpp"
 
 #include <polynomial.hpp>
 #include <qsp_approximation_synthesis.hpp>
@@ -184,6 +185,8 @@ int main() {
 	             "sequenced phase admission") ||
 	    !checked(qsp_admission_consumer::controls(qsp_execution::SequencedExecutor{}),
 	             "sequenced control admission") ||
+	    !checked(qsp_filter_consumer::verify(qsp_execution::SequencedExecutor{}),
+	             "sequenced analytic filters") ||
 	    !checked(run_small_approximation(qsp_execution::SequencedExecutor{}),
 	             "sequenced approximation") ||
 	    !checked(hpx::get_runtime_ptr() == nullptr, "sequenced runtime absence")) {
@@ -211,6 +214,8 @@ int main() {
 		                       "scheduled phase admission") &&
 		               checked(qsp_admission_consumer::controls(executor),
 		                       "scheduled control admission") &&
+		               checked(qsp_filter_consumer::verify(executor),
+		                       "scheduled analytic filters") &&
 		               checked(run_small_approximation(std::move(executor)),
 		                       "scheduled approximation")
 							 ? 0
