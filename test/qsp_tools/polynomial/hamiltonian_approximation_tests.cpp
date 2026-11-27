@@ -142,3 +142,46 @@ TEST_CASE(
 		CHECK(precision.error().code == FailureCode::nonconvergence);
 	}
 }
+
+TEST_CASE(
+		"Jacobi-Anger scales the completed Bessel coefficient without spurious "
+		"overflow",
+		"[unit][approximation][jacobi_anger][jacobi_anger_scaling]") {
+	auto executor = hpx::execution::sequenced_executor{};
+	SECTION("a finite coefficient survives an overflowing scale times two") {
+		auto request = FixedDegreeRequest<double>::create(
+				{.degree = 1,
+				 .normalization = std::ldexp(1.0, -1023),
+				 .parity = ParityRequirement::odd});
+		REQUIRE(request);
+		CHECK(request->output_scale() == std::ldexp(1.0, 1023));
+		for (auto time : {-1.0, 1.0}) {
+			auto actual = approximate(executor, JacobiAnger<double>{},
+			                          HamiltonianSine<double>{time}, *request);
+			REQUIRE(actual);
+			REQUIRE(actual->coefficients().size() == 2);
+			CHECK(std::isfinite(actual->coefficients()[1]));
+			CHECK(actual->coefficients()[0] == 0.0);
+			// Independent high-precision Jacobi-Anger reference: 2 J_1(1).
+			CHECK_THAT(actual->coefficients()[1] / request->output_scale(),
+			           Catch::Matchers::WithinRel(
+										 time * 0.8801011714898670319184054972, 2e-15));
+		}
+	}
+	SECTION(
+			"a representable subnormal coefficient remains explicitly unresolved") {
+		auto request = FixedDegreeRequest<double>::create(
+				{.degree = 1,
+				 .normalization = std::ldexp(1.0, 1023),
+				 .strict_slack = 1.0 - std::ldexp(1.0, -51),
+				 .parity = ParityRequirement::odd});
+		REQUIRE(request);
+		CHECK(request->output_scale() == std::numeric_limits<double>::denorm_min());
+		// 2 J_1(1) * denorm_min rounds to denorm_min; scale*J_1 first
+		// would round to zero. The declared policy publishes neither result.
+		auto unresolved = approximate(executor, JacobiAnger<double>{},
+		                              HamiltonianSine<double>{1.0}, *request);
+		REQUIRE_FALSE(unresolved);
+		CHECK(unresolved.error().code == FailureCode::nonconvergence);
+	}
+}
