@@ -122,10 +122,12 @@ template <std::floating_point Real>
 }  // namespace
 
 auto verify_installed_interpolation() -> bool;
+auto verify_installed_domain_map() -> bool;
 auto verify_barycentric() -> bool;
 
 auto main() -> int {
-	return verify_installed_interpolation() && verify_barycentric() &&
+	return verify_installed_domain_map() && verify_installed_interpolation() &&
+	               verify_barycentric() &&
 	               verify_fft<float>() && verify_fft<double>() &&
 	               verify_fft<long double>() &&
 	               verify_project_dct_roundtrip<float>() &&

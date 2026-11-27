@@ -693,6 +693,7 @@ class CampaignRunnerTests(unittest.TestCase):
             "GLIBC_TUNABLES",
             "CC",
             "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
             "NIX_CFLAGS_COMPILE",
             "NIX_CFLAGS_COMPILE_FOR_TARGET",
             "CMAKE_CXX_COMPILER_LAUNCHER",
@@ -1513,7 +1514,7 @@ class CampaignRunnerTests(unittest.TestCase):
             attested: list[str] = []
             observed_environments: list[dict[str, str]] = []
 
-            def execute(command: list[str], *, env: dict[str, str]) -> object:
+            def execute(command: list[str], *, env: dict[str, str], **kwargs) -> object:
                 options = dict(
                     argument[2:].split("=", maxsplit=1)
                     for argument in command[1:]
@@ -1540,6 +1541,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 attestor=lambda build, binary, stamp: attested.append(build["id"]),
                 description_runner=description_runner,
                 subprocess_runner=execute,
+                affinity_reader=lambda: {0, 1, 2, 3},
                 **_input_contract(root, manifest),
             )
             campaign = load_campaign(
@@ -1671,6 +1673,7 @@ class CampaignRunnerTests(unittest.TestCase):
                             case_id="case_000", scope="forward_only" if pending else "inverse_only",
                             inherited_environment={}, attestor=lambda *_: None,
                             description_runner=describe,
+                            affinity_reader=lambda: {0, 1, 2, 3},
                             subprocess_runner=lambda *args, **kwargs: self.fail("drift must stop before measurement"),
                             **inputs,
                         )
@@ -1711,12 +1714,13 @@ class CampaignRunnerTests(unittest.TestCase):
                 inherited_environment={"PATH": "/bin"},
                 attestor=lambda *_: None,
                 description_runner=description_runner,
+                affinity_reader=lambda: {0, 1, 2, 3},
                 **_input_contract(root, manifest),
             )
             self.assertEqual(
                 runner.run_campaign(
                     **common,
-                    subprocess_runner=lambda command, *, env: SimpleNamespace(
+                    subprocess_runner=lambda command, *, env, **kwargs: SimpleNamespace(
                         returncode=9
                     ),
                 ),
@@ -1724,7 +1728,7 @@ class CampaignRunnerTests(unittest.TestCase):
             )
             self.assertEqual(output.read_bytes(), original)
 
-            def mismatched(command: list[str], *, env: dict[str, str]) -> object:
+            def mismatched(command: list[str], *, env: dict[str, str], **kwargs) -> object:
                 del env
                 output_arg = next(
                     argument for argument in command if argument.startswith("--output=")

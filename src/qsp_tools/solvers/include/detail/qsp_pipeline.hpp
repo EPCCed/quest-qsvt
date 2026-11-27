@@ -884,8 +884,9 @@ template <PipelineReal Real>
 	       options.completion.max_iterations != 0 &&
 	       options.completion.max_grid_size != 0 &&
 	       options.completion.max_workspace_bytes != 0 &&
-	       options.completion.max_work != 0 && options.nlft.max_work != 0 &&
-	       options.nlft.max_resident_bytes != 0 &&
+	       options.completion.max_work != 0 &&
+	       options.completion.block_execution.valid() &&
+	       options.nlft.max_work != 0 && options.nlft.max_resident_bytes != 0 &&
 	       options.lowering.max_workspace_bytes != 0 &&
 	       options.lowering.max_output_bytes != 0 &&
 	       options.lowering.max_work != 0 &&

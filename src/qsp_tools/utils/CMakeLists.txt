@@ -40,6 +40,7 @@ target_sources(
 				 FILES
 				 "${qsp_utils_export_header}"
 				 include/qsp_utils.hpp
+				 include/qsp_execution_policy.hpp
 				 include/chebyshev.hpp
 				 include/golden_search.hpp
 				 include/remez.hpp
