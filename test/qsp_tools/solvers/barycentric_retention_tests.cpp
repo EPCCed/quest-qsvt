@@ -21,7 +21,8 @@ void check_iteration_retention(Executor const& executor) {
 	method.options.max_iterations = 1;
 	auto options = app::ToleranceOptions<double>{};
 	options.construction = {.degree = 1, .normalization = 2, .strict_slack = 0.0625};
-	// A loose fitting threshold must not disguise an unmet producer contract.
+	// One exchange leaves a nonzero residual spread above optimizer_tolerance.
+	// A loose fitting threshold cannot satisfy that numerical stopping condition.
 	options.criterion = {.tolerance = 1,
 	                     .evidence = app::AcceptanceEvidence::equispaced_samples,
 	                     .samples_per_interval = 17};

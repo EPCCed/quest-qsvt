@@ -250,7 +250,8 @@ struct BarycentricRemez final {
 		auto const bytes = Size{32} * n * sizeof(Real) +
 		    (Size{4} * g + Size{4} * n + 16U) * sizeof(detail::barycentric::Sample<Real>) +
 		    Size{32} * sizeof(std::vector<Real>) + Size{4} * sizeof(Eigen::VectorX<Real>) +
-		    sizeof(NumericalConstruction<Real>);
+		    Size{2} * sizeof(NumericalConstruction<Real>) +
+		    sizeof(std::optional<NumericalConstruction<Real>>);
 		if (!work.value || !bytes.value)
 			return std::unexpected(Failure{.code = FailureCode::resource_overflow});
 		if (*work.value > options.max_work)
@@ -300,6 +301,14 @@ struct BarycentricRemez final {
 	[[nodiscard]] auto construct_nearest(Function const& function, FixedDegreeRequest<Real> const& request) const
 			-> std::expected<NumericalConstruction<Real>, Failure> {
 		namespace bary = detail::barycentric;
+		auto completed = std::optional<NumericalConstruction<Real>>{};
+		auto fail = [&](Failure failure) -> std::expected<NumericalConstruction<Real>, Failure> {
+			if (!completed)
+				return std::unexpected(std::move(failure));
+			completed->completion_failure = std::move(failure);
+			return std::move(*completed);
+		};
+		try {
 		auto const references = static_cast<std::size_t>(request.degree()) + 2U;
 		auto nodes = options.initial_references;
 		if (nodes.empty()) {
@@ -310,7 +319,7 @@ struct BarycentricRemez final {
 				              static_cast<Real>(references - 1U));
 		}
 		if (!bary::valid_references<Real>(nodes))
-			return std::unexpected(Failure{.code = FailureCode::invalid_request});
+			return fail(Failure{.code = FailureCode::invalid_request});
 		auto target = [&](Real point) {
 			auto const physical = std::lerp(request.domain_map().domain().lower_unchecked(),
 			    request.domain_map().domain().upper_unchecked(), (point + Real{1}) / Real{2});
@@ -322,12 +331,12 @@ struct BarycentricRemez final {
 			std::ranges::transform(nodes, values.begin(), target);
 			auto trial = bary::level<Real>(std::move(nodes), values);
 			if (!trial)
-				return std::unexpected(trial.error());
+				return fail(trial.error());
 			if (std::abs(trial->level) + options.optimizer_tolerance < previous_level)
-				return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+				return fail(Failure{.code = FailureCode::nonconvergence});
 			auto converted = bary::convert(*trial, options.max_evaluation_condition);
 			if (!converted)
-				return std::unexpected(converted.error());
+				return fail(converted.error());
 			auto fitting_error = Real{}, conversion_error = Real{};
 			auto observations = std::size_t{};
 			auto strongest = bary::Sample<Real>{};
@@ -353,7 +362,7 @@ struct BarycentricRemez final {
 				auto value = sample(Real{-1} + Real{2} * static_cast<Real>(i) /
 				    static_cast<Real>(options.sampling_nodes - 1U));
 				if (!value)
-					return std::unexpected(value.error());
+					return fail(value.error());
 				grid.push_back(*value);
 			}
 			auto candidates = std::vector<bary::Sample<Real>>{};
@@ -371,7 +380,7 @@ struct BarycentricRemez final {
 				auto left = sample(upper - ratio * (upper - lower));
 				auto right = sample(lower + ratio * (upper - lower));
 				if (!left || !right)
-					return std::unexpected(!left ? left.error() : right.error());
+					return fail(!left ? left.error() : right.error());
 				for (std::size_t step = 0; step < options.refinement_steps; ++step) {
 					if (std::abs(left->error) > std::abs(best.error)) best = *left;
 					if (std::abs(right->error) > std::abs(best.error)) best = *right;
@@ -380,12 +389,12 @@ struct BarycentricRemez final {
 						lower = left->point;
 						left = right;
 						right = sample(lower + ratio * (upper - lower));
-						if (!right) return std::unexpected(right.error());
+						if (!right) return fail(right.error());
 					} else {
 						upper = right->point;
 						right = left;
 						left = sample(upper - ratio * (upper - lower));
-						if (!left) return std::unexpected(left.error());
+						if (!left) return fail(left.error());
 					}
 				}
 				candidates.push_back(best);
@@ -395,7 +404,7 @@ struct BarycentricRemez final {
 			for (std::size_t i = 0; i < references; ++i) {
 				auto value = sample(trial->nodes[i]);
 				if (!value)
-					return std::unexpected(value.error());
+					return fail(value.error());
 				candidates.push_back(*value);
 				auto const sign = std::signbit(value->error);
 				alternating = alternating && value->error != Real{} && (i == 0 || sign != previous_sign);
@@ -404,14 +413,17 @@ struct BarycentricRemez final {
 			}
 			candidates.push_back(strongest);
 			if (conversion_error > options.conversion_tolerance)
-				return std::unexpected(Failure{.code = FailureCode::construction_failure});
+				return fail(Failure{.code = FailureCode::construction_failure});
+			// Commit only after both the actual-polynomial observations and
+			// sampled conversion check finish. A later failure keeps this owner.
+			completed = NumericalConstruction<Real>{.coefficients = std::move(*converted),
+			    .sampled_maximum = SampledMaximum<Real>{fitting_error, observations},
+			    .optimizer_stopping = OptimizerStopping<Real>{options.optimizer_tolerance, Real{}}};
 			if (fitting_error <= options.optimizer_tolerance ||
 			    (alternating && fitting_error - minimum <= options.optimizer_tolerance))
-				return NumericalConstruction<Real>{.coefficients = std::move(*converted),
-				    .sampled_maximum = SampledMaximum<Real>{fitting_error, observations},
-				    .optimizer_stopping = OptimizerStopping<Real>{options.optimizer_tolerance, Real{}}};
+				return std::move(*completed);
 			if (iteration + 1U == options.max_iterations)
-				return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+				return fail(Failure{.code = FailureCode::nonconvergence});
 			nodes = bary::exchange(std::move(candidates), references,
 			    std::max(Real{}, std::abs(trial->level) - options.optimizer_tolerance));
 			if (nodes.empty() && std::abs(trial->level) <= options.optimizer_tolerance &&
@@ -423,10 +435,17 @@ struct BarycentricRemez final {
 				else nodes.pop_back();
 			}
 			if (nodes.empty() || nodes == trial->nodes)
-				return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+				return fail(Failure{.code = FailureCode::nonconvergence});
 			previous_level = std::abs(trial->level);
 		}
-		return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+		return fail(Failure{.code = FailureCode::nonconvergence});
+		} catch (std::bad_alloc const&) {
+			return fail(Failure{.code = FailureCode::allocation_failure});
+		} catch (std::length_error const&) {
+			return fail(Failure{.code = FailureCode::allocation_failure});
+		} catch (...) {
+			return fail(Failure{.code = FailureCode::construction_failure});
+		}
 	}
 };
 
