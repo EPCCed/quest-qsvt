@@ -133,9 +133,134 @@ auto check_partial_submission(auto executor) -> void {
 	}
 }
 
+enum class RegistrationPoint { collect, publish };
+
+struct RejectContinuation final {
+	std::shared_ptr<Queue> queue;
+	RegistrationPoint point;
+
+	template <typename Function, typename Task>
+	auto collect(Function function, Task task) const {
+		if (point == RegistrationPoint::collect) {
+			queue->rejected.count_down();
+			throw std::bad_alloc{};
+		}
+		return hpx::dataflow(hpx::launch::sync, std::move(function),
+		                     std::move(task));
+	}
+	template <typename Function, typename Task, typename Idle>
+	auto publish(Function function, Task task, Idle idle) const {
+		if (point == RegistrationPoint::publish) {
+			queue->rejected.count_down();
+			throw std::bad_alloc{};
+		}
+		return hpx::dataflow(hpx::launch::sync, std::move(function),
+		                     std::move(task), std::move(idle));
+	}
+};
+
+auto check_join_registration(auto executor) -> void {
+	for (auto point : {RegistrationPoint::collect, RegistrationPoint::publish}) {
+		auto context = graph::make_graph_context(
+				executor, graph::GraphDescriptor{},
+				graph::GraphOptions{.weiss_blocks = {Dispatch::chunked, 2}});
+		REQUIRE(context);
+		auto queue = std::make_shared<Queue>();
+		auto marker = std::make_shared<int>(42);
+		auto weak = std::weak_ptr<int>{marker};
+		auto calls = std::atomic_size_t{};
+		auto function =
+				[marker = std::move(marker), &calls](
+						graph::BlockSpec block) -> std::expected<std::size_t, TestFailure> {
+			++calls;
+			if (block.begin == 0)
+				return std::unexpected(TestFailure::low);
+			return static_cast<std::size_t>(*marker);
+		};
+		auto owned =
+				std::make_shared<decltype(function) const>(std::move(function));
+		auto submitted = std::async(
+				std::launch::async,
+				[context = *context, queue, point, owned = std::move(owned)]() mutable {
+					return graph::implementation::submit_inline_bulk_blocks(
+										 context, stage, 10, graph::SemanticNode::weiss_pointwise,
+										 join_node, graph::SemanticNode::weiss_pointwise_join,
+										 *graph::make_blocks(6, 1),
+										 std::vector<graph::GraphEventMetrics>(6), std::move(owned),
+										 ControlledSubmission{queue},
+										 RejectContinuation{queue, point})
+					    .get();
+				});
+		queue->rejected.wait();
+		CHECK(submitted.wait_for(std::chrono::seconds{0}) ==
+		      std::future_status::timeout);
+		CHECK_FALSE(weak.expired());
+		CHECK_FALSE(context->when_idle().is_ready());
+		drain_queue(queue);
+		auto result = submitted.get();
+		REQUIRE_FALSE(result);
+		REQUIRE(result.error().infrastructure_error());
+		CHECK(result.error().infrastructure_error()->kind ==
+		      graph::InfrastructureFailureKind::allocation_failure);
+		// Existing assembly failure precedence is the join infrastructure error,
+		// even when an accepted earlier sibling produces a domain failure.
+		CHECK(result.error().node == join_node);
+		CHECK(calls == 6);
+		CHECK(weak.expired());
+		CHECK(context->when_idle().is_ready());
+	}
+}
+
+auto check_sibling_failures(auto executor) -> void {
+	auto const original_rounding = std::fegetround();
+	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+	for (auto dispatch : {Dispatch::bulk, Dispatch::chunked}) {
+		auto context = graph::make_graph_context(
+				executor, graph::GraphDescriptor{},
+				graph::GraphOptions{.weiss_blocks = {dispatch, 2}});
+		REQUIRE(context);
+		auto queue = std::make_shared<Queue>();
+		auto calls = std::size_t{};
+		auto modes = std::vector<int>(6);
+		auto function =
+				[&calls, &modes](
+						graph::BlockSpec block) -> std::expected<std::size_t, TestFailure> {
+			++calls;
+			modes[block.begin] = std::fegetround();
+			static_cast<void>(std::fesetround(FE_TOWARDZERO));
+			if (block.begin == 1)
+				return std::unexpected(TestFailure::low);
+			if (block.begin == 4)
+				return std::unexpected(TestFailure::high);
+			return block.begin;
+		};
+		auto submitted = graph::implementation::submit_inline_bulk_blocks(
+				*context, stage, 10, graph::SemanticNode::weiss_pointwise, join_node,
+				graph::SemanticNode::weiss_pointwise_join, *graph::make_blocks(6, 1),
+				std::vector<graph::GraphEventMetrics>(6),
+				std::make_shared<decltype(function) const>(std::move(function)),
+				ControlledSubmission{queue});
+		CHECK_FALSE(submitted.is_ready());
+		drain_queue(queue);
+		auto result = submitted.get();
+		REQUIRE_FALSE(result);
+		REQUIRE(result.error().body_error());
+		CHECK(*result.error().body_error() == TestFailure::low);
+		CHECK(result.error().node == graph::NodeId{stage, 11});
+		CHECK(calls == 6);
+		CHECK(std::ranges::all_of(modes,
+		                          [](int value) { return value == FE_DOWNWARD; }));
+		CHECK(std::fegetround() == FE_DOWNWARD);
+		CHECK(context->when_idle().is_ready());
+	}
+	REQUIRE(std::fesetround(original_rounding) == 0);
+}
+
 TEST_CASE("Weiss bulk policy drains zero and partially registered chunks",
           "[unit][qsp][graph][block-policy][failure][lifetime]") {
 	check_partial_submission(hpx::execution::sequenced_executor{});
+	check_join_registration(hpx::execution::sequenced_executor{});
+	check_sibling_failures(hpx::execution::sequenced_executor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
 	parameters.mode = hpx::runtime_mode::local;
@@ -150,6 +275,8 @@ TEST_CASE("Weiss bulk policy drains zero and partially registered chunks",
 					hpx::resource::get_thread_pool("default"));
 		});
 		check_partial_submission(executor);
+		check_join_registration(executor);
+		check_sibling_failures(executor);
 	}
 	CHECK(runtime.stop() == 0);
 }
