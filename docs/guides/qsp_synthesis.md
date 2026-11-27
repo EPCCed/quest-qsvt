@@ -157,7 +157,16 @@ with the executor, scaled target, and fixed-degree request. It supplies exactly
 `degree + 1` increasing-order Chebyshev coefficients, plus optional sampled error
 and optimizer stopping information. A point callable is sufficient for this
 path; interval and interval-autodiff capabilities belong specifically to
-`CertifiedRemez`. No new numerical constructor is selected by default here.
+`CertifiedRemez`. Numerical constructors remain explicit choices.
+
+A numerical constructor can attach `completion_failure` to a complete
+coefficient vector when a required producer contract remains unmet. This is
+separate from an optimizer diagnostic or the absence of a minimax proof.
+Fixed `approximate()` propagates that failure. Tolerance search can retain the
+validated complete vector as `last`, then stops before evaluating its fitting
+criterion or replacing an observed `best`. The immutable result exposes the
+same `completion_failure()`. Existing Remez optimizer stopping continues to be
+independent of its fitting-criterion acceptance.
 
 The stored `output_scale()` is the actual floating-point multiplier computed
 from `(1 - strict_slack) / normalization`. Construction approximates that
@@ -344,6 +353,81 @@ through `make_approximation_phase_request()` to establish its ordinary synthesis
 admission; its fitting observation does not establish contractivity or change
 the strategy outcome.
 
+## Explicit constrained construction
+
+Include `qsp_approximation_constrained.hpp` through `quest_qsvt::qsp_utils`.
+`ConstrainedMinimax<ConstrainedMethod::simplex>` and
+`ConstrainedMinimax<ConstrainedMethod::active_set>` are explicit binary64
+strategies for degrees through 128. Their names are `constrained_lp` and
+`constrained_exchange`. Both implement fixed construction and the resource
+plan required by an explicit tuple passed to `approximate_tolerance`.
+They accept a point callable on the declared physical fitting intervals,
+including singletons, and enforce the requested coefficient parity. An odd
+degree-zero request is unsupported.
+
+Both methods minimize the finite maximum fitting error subject to a separate
+bound `options.global_bound` on global Chebyshev sample rows. The bound must
+be strictly between zero and one and applies to the stored normalized
+polynomial. It is independent of `normalization`, `strict_slack`, and the
+later required contractivity margin. No post-construction retraction or
+rescaling occurs. Fitting rows use the callable at its original physical
+nodes before mapping basis arguments, preserving isolated-point targets.
+
+The simplex method uses free coefficients split into positive and negative
+parts; the independent active-set method uses rank-revealing QR. Both add
+sampled constraint witnesses and restart the finite solve. The separation
+grid and optimizer residual are numerical termination criteria. Success
+supplies a sampled fitting-error observation and optimizer stopping tolerance,
+with no uniform fitting bound, certified minimax gap, or contractivity
+evidence. A fitting grid can miss a between-node violation. Ordinary synthesis
+admission still checks the actual prepared target.
+
+For active normals collected as columns of `A`, column-pivoted QR gives
+`A P = Q R`. The descent direction is projected using the trailing coordinates
+of `Q^T direction`, followed by multiplication by `Q`. Thus a full active rank
+has exactly zero nullspace coordinates, without subtracting nearly equal
+vectors through an ill-conditioned triangular solve. The separate multiplier
+solve still controls active-row release; rank, finite-value, feasibility and
+stopping checks remain required. The dense-grid explicit retry regression in
+`constrained_retention_tests.cpp` exercises the formerly failing adjacent-row
+case under both executors.
+
+When a permitted separation pass finds a violated required global row and
+the pass budget is exhausted, the completed polynomial can be retained with
+`completion_failure()`. For example, the degree-three coarse sign candidate
+`(2/3)T1 - (1/6)T3` exceeds a requested construction bound of `1/2` at `3/4`,
+while its coefficient absolute sum is `5/6`. Construction therefore fails
+that bound even though an explicit later submission may satisfy ordinary
+synthesis admission. The pipeline neither silently relaxes the construction
+bound nor automatically submits its unsuccessful candidate.
+
+`ConstrainedOptions` controls initial and separation node counts, cumulative
+optimizer iterations, separation passes, and producer work/payload budgets.
+`resource_plan()` prepays the declared worst-case tariff for every permitted
+restart and optimizer iteration before evaluating the callable. This may
+reject a request whose early-converging execution would use less work.
+The modeled payload includes sample storage, coefficient overlap, finite
+matrix, simplex or QR workspace, and object descriptors. Allocator overhead,
+unused capacity, runtime and callable memory remain outside that model.
+Neither budget is a wall-time or RSS measurement. Search and retention
+accounting adds the common immutable owners and observations separately.
+
+The formulation and primary references are recorded in
+[Constrained minimax formulation](../development/constrained_minimax_comparison.md).
+The independent degree-one inverse example has polynomial `(3/4)T1` and
+fitting error `5/8`. Public regression coverage is in
+`test/qsp_tools/remez/constrained_tests.cpp`; installed consumption is exercised
+by `test/install/qsp_graph_consumer/constrained_approximation.cpp`.
+The focused `constrained_actual_output` exporter and
+`test/qsp_tools/remez/mathematics/constrained_actual_outputs.wl` compare actual
+coefficients with independent inverse, soft-peak, physical-singleton and
+constant-cosine references, plus rounded-node collisions and the dense bounded
+sign problem. The checker also verifies exact orthogonal-projection identities
+and a positive dual witness for the finite sign problem. The dedicated
+`constrained_boundary_tests.cpp` checks resource admission before callbacks,
+worker rounding restoration and insufficient requested contractivity margins.
+These checks make no performance claim and do not select a default method.
+
 ## Compose approximation with synthesis
 
 Include `qsp_approximation_synthesis.hpp` through the installed
@@ -361,6 +445,13 @@ function, fixed_request, options)` composes the same operations as two joined
 stages. The constructor remains explicit and executes once. Configure its
 optimizer through the selected algorithm; `options.pipeline` governs polynomial
 synthesis. Its legacy `remez` field is unused by this polynomial route.
+
+An unmet numerical producer contract stops `run_function_qsp()` before
+synthesis. A complete validated approximation is returned on that failure
+only when its retention was requested and its byte budget admitted before
+production. The metadata is part of the common modeled owner payload.
+Explicit `run_approximation_qsp()` still permits submission of such a retained
+polynomial and establishes its ordinary target admission independently.
 
 The polynomial acts on the standard variable
 `t = (x - domain_map().center()) / domain_map().scale()`. The physical block

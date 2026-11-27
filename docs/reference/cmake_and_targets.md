@@ -215,6 +215,8 @@ target below has that baseline unless the availability column says otherwise.
 | `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
 | `unit_tests_approximation_interpolation` | Check installed FFT strategies, bounded search, resources, rounding, and synthesis admission under both executors. | No additional option; backend neutral. |
 | `interpolation_actual_output` | Export eight actual installed-API coefficient arrays for independent numerical checks. | Explicit target (`EXCLUDE_FROM_ALL`); backend neutral, no timing or RSS collection. |
+| `unit_tests_approximation_constrained` | Check installed constrained strategies, bounded search, retention, resources, rounding and synthesis admission under both executors. | No additional option; backend neutral. |
+| `constrained_actual_output` | Export twelve representative installed-strategy coefficient arrays for the independent Wolfram worksheet. | Explicit target (`EXCLUDE_FROM_ALL`); backend neutral, no timing or RSS collection. |
 | IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
@@ -234,6 +236,7 @@ target below has that baseline unless the availability column says otherwise.
 | `nlft_qsp_profile_harness` | Record one complete numerical function-to-phase graph with the concrete Caliper observer and response analysis disabled. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
 | `approximation_bench_harness` | Run frozen approximation inputs with separate numerical, RSS and instrumented stage modes. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no timing CTest. |
 | `approximation_native_contract` | Check the approximation harness's native resource policies and failure publication. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; focused non-measurement checks. |
+| `approximation_constrained_pipeline_contract` | Check retained constrained candidates and explicit actual-target admission through the concrete phase adapters. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; separate from constructor checks and timing campaigns. |
 | `qsp_analytic_filter_outputs` | Export representative installed-strategy coefficients for the independent Wolfram worksheet. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no performance measurement. |
 | `approximation_interpolation_transform_contract` | Check the production FFT interpolation kernel against known modes and the existing dense DCT-I reference. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no synthesis or timing benchmark. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |

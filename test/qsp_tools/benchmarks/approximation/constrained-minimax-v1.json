@@ -1,0 +1,4541 @@
+{
+  "schema_version": "1.0.0",
+  "manifest_id": "constrained-minimax-v1",
+  "cases": [
+    {
+      "case_id": "constrained-inverse-gap-1_2",
+      "family": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "gap": "1/2"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-3",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "4bba779a1f3a2f701d977aaa377c6c89f57f4641d637460dd001d81c76d21e2d"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-3",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "36f338afc5b563b4640bd61072a8785b4873e6ffd39adbc631bc6825c79f35b5"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-7",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "c251cd299f1985b8b8b2147466e12dee5053e9e1b46932433a033a273561c7e5"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-7",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "f1b1b862623800b7b117bbe4c6bae5e7b33cb2534139a69cb4e91289fd3ab1b8"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-15",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "5480edec20d89785e9bc597ae04ac7e63424e7d7ee694f9d8ac94fcc9338dec9"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-15",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "ecf3e6422b31ab8c61175d7eb18497c80f30f529cfe73eb79d3d116e547e4c92"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-31",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "8eb8b09270b9f625405164e0fd1561a164c7cde61aced924267f993641495627"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-31",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "283e0590f5713d6a789c433ccf06a72430780609079ec8aee73811f6210a59dd"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target": "inverse",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-sign-gap-1_2",
+      "family": "sign",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "minus_one"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "one"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "gap": "1/2"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-3",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "ea55b9452f422848bd4b5b4b5cd02b50d21bb2ccb3cd14d7015a7cb8b0f7b435"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-3",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "9fde5631a7f7a18d8cb79c50218e5813bdecdfd5ab752e54d431c06fb477a981"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-7",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "7c56a577fefd791a54eda9d4fa41590ea55bda3294b17ee6955f723a8210a8a5"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-7",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "8c64e405e6225cfcddd906312a3fec35babbf404988632f55f4c1997711326b9"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-15",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "d46d24b4bc44e73f06af8274d4b4a64e2796538938ad00fa92f3a76e8b651201"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-15",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0fd304bb636d9a5e931b6ed0c1dcf7e134fc5237b0ebe75abe4fee9e22e6aa32"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-31",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a40427819809f616028809da6c3b5959fc010446cbfc16eca048326c172c9cbe"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-31",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "641f82b839006c631f721893929c5b3ac5440207f7750fc65aa685687c66ab49"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "0",
+        "gap": "1/2",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "sign",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-inverse-gap-1_8",
+      "family": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/8"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/8",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "16",
+      "strict_slack": "1/16",
+      "output_scale": "15/256",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "gap": "1/8"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-3",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "4bba779a1f3a2f701d977aaa377c6c89f57f4641d637460dd001d81c76d21e2d"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-3",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "36f338afc5b563b4640bd61072a8785b4873e6ffd39adbc631bc6825c79f35b5"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-7",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "c251cd299f1985b8b8b2147466e12dee5053e9e1b46932433a033a273561c7e5"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-7",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "f1b1b862623800b7b117bbe4c6bae5e7b33cb2534139a69cb4e91289fd3ab1b8"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-15",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "5480edec20d89785e9bc597ae04ac7e63424e7d7ee694f9d8ac94fcc9338dec9"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-15",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "ecf3e6422b31ab8c61175d7eb18497c80f30f529cfe73eb79d3d116e547e4c92"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-31",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "8eb8b09270b9f625405164e0fd1561a164c7cde61aced924267f993641495627"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-31",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "inverse",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "283e0590f5713d6a789c433ccf06a72430780609079ec8aee73811f6210a59dd"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target": "inverse",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-sign-gap-1_8",
+      "family": "sign",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/8"
+          ],
+          "target": "minus_one"
+        },
+        {
+          "interval": [
+            "1/8",
+            "1"
+          ],
+          "target": "one"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "gap": "1/8"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-3",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "ea55b9452f422848bd4b5b4b5cd02b50d21bb2ccb3cd14d7015a7cb8b0f7b435"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-3",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 3,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "9fde5631a7f7a18d8cb79c50218e5813bdecdfd5ab752e54d431c06fb477a981"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-7",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "7c56a577fefd791a54eda9d4fa41590ea55bda3294b17ee6955f723a8210a8a5"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-7",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 7,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "8c64e405e6225cfcddd906312a3fec35babbf404988632f55f4c1997711326b9"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-15",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "d46d24b4bc44e73f06af8274d4b4a64e2796538938ad00fa92f3a76e8b651201"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-15",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0fd304bb636d9a5e931b6ed0c1dcf7e134fc5237b0ebe75abe4fee9e22e6aa32"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-31",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a40427819809f616028809da6c3b5959fc010446cbfc16eca048326c172c9cbe"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-31",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "641f82b839006c631f721893929c5b3ac5440207f7750fc65aa685687c66ab49"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "0",
+        "gap": "1/8",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "sign",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-soft-peak-standard",
+      "family": "spectral_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "0",
+            "0"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "parity": "even",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "objective_kind": "soft_isolated_peak_suppression",
+        "hard_peak_constraint": false
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-2",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "93658f6b53c733747ea6e8cfae1343796ce030955eb26604b08a5d8d7bd10082"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-2",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "62678fbc700ec0a9f313268eeee54fe044ebce0873b7d8101a36dc335a8c9ae0"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e16c585e0ad5a7c8c7a16d2a5b7e8fefc9163ff29d9bf233bb0a054bb6d84747"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "70e51bfb896ebf414b1d5fffe94d5e7182e544aa1aff77a09b57a6178c0b7535"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1937844800631d0a15826925402c40edd1a9641ca92bdaa269a6a4c655738918"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a172ec2dd079730d5406fe18d79c385b7f18b9e3fdd164bf65def21cb88dcbc1"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "3e5b0ba84eaf5186ad8c0e2bf6d6c4332d350c9c11f2760a8cd84528d3d28f21"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0e61316ec68f7dc7d1487fd523f3c934a3b95746f2104c16caddcffd187bdb9e"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "0",
+        "gap": "1/2",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "isolated_filter",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-soft-peak-affine",
+      "family": "spectral_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1/4",
+        "1"
+      ],
+      "standard_map": {
+        "center": "3/8",
+        "radius": "5/8"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1/4",
+            "1/16"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "3/8",
+            "3/8"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "11/16",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "parity": "even",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "objective_kind": "soft_isolated_peak_suppression",
+        "hard_peak_constraint": false
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-2",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "93658f6b53c733747ea6e8cfae1343796ce030955eb26604b08a5d8d7bd10082"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-2",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "62678fbc700ec0a9f313268eeee54fe044ebce0873b7d8101a36dc335a8c9ae0"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e16c585e0ad5a7c8c7a16d2a5b7e8fefc9163ff29d9bf233bb0a054bb6d84747"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "70e51bfb896ebf414b1d5fffe94d5e7182e544aa1aff77a09b57a6178c0b7535"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1937844800631d0a15826925402c40edd1a9641ca92bdaa269a6a4c655738918"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a172ec2dd079730d5406fe18d79c385b7f18b9e3fdd164bf65def21cb88dcbc1"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "3e5b0ba84eaf5186ad8c0e2bf6d6c4332d350c9c11f2760a8cd84528d3d28f21"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "isolated_filter",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0e61316ec68f7dc7d1487fd523f3c934a3b95746f2104c16caddcffd187bdb9e"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "3/8",
+        "gap": "5/16",
+        "map_center": "3/8",
+        "map_radius": "5/8"
+      },
+      "target": "isolated_filter",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-window-central",
+      "family": "spectral_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-5/16"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "-3/16",
+            "3/16"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "5/16",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "parity": "even",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "objective_kind": "soft_passband_stopband"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-2",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "cea04258ccc8d12fef3fe8d33b2578c1ac7ccb6c664053864666b9a967e7005c"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-2",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 2,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "b14404a9d7f802ebee9d1299e3736fc4de4c88c1cec9573ad367e16624a59b97"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "eb288429067f5266cc8ea899f84a71f9138ef0882f83e18f444d8a3abf4412ef"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 4,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "4523b3c43197a0c75523f46f1b410a456774771a719eb352daee195d6e3f2e41"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "231c1d92c8c07a2798ae6cf9b07129a5a5507d82084a5e760c95a8c4f92d20cb"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 8,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1c1dc60509e5c6b48d16405574ffbdc48250f50ecf9b4d78521aa71da9972b9d"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "54bc37d5d728e6d0de18dbcb7dcdff0f70a6c2f8e637a9aa40d395f9a5398624"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 16,
+              "parity": "even",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "9d7f6300c374aab3ee84037f47379605643ce09b63b19f196d4e04ccfd908169"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "0",
+        "half_width": "1/4",
+        "transition_width": "1/8",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "window",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-window-shifted",
+      "family": "spectral_filter",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1/16"
+          ],
+          "target": "zero"
+        },
+        {
+          "interval": [
+            "3/16",
+            "9/16"
+          ],
+          "target": "one"
+        },
+        {
+          "interval": [
+            "11/16",
+            "1"
+          ],
+          "target": "zero"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "objective_kind": "soft_passband_stopband"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-2",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 2,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "772abc32d298cec162e08e6560f1420e273d2a0c60dc713066f477ea7ab9a272"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-2",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 2,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "d6aac2c52391702434a457b3961df77df4f8a2adc3fb2af0edbdcebeed12ef35"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "4928fc4838d7281f145a371b8f4a6f7e81f9476a384c07bc1c89e62aabdad5e1"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "394cb676dc5d8337987dfb28bf8588ecdfc272e46d5fd4b382c3e3c47bd9457a"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "3744ca75d896eb29e0d72f48b0e4aab71acd3f39ffff4e10bddbd94494e61631"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "2da29df194f6eff364203e5bbaa34332bc88498ad9f2672df8e1bc2ed4deb0af"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "3a4375d8b48f91cd4183ea6137f1da09d069cc06ead0b5b31a8d8e26b56cdb0c"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "window",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "591c0536a47fbdcabf2edae68f6699bc74214d0798c771bd809588c436fc02df"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "3/8",
+        "half_width": "1/4",
+        "transition_width": "1/8",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "window",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-hamiltonian-tau--1",
+      "family": "hamiltonian",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "hamiltonian"
+        }
+      ],
+      "parity": "component_even_odd",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "effective_time": "-1",
+        "encoding_alpha": "2",
+        "physical_time": "-1/2"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "19cd9fbbe98966ad598b5e235716cc4205eab6b8c19d3f03dfe5c3c258545372"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1310e296fc24ecdeaa48d43508f5cd3d5138f176ac5574dd1ee1c4807dc05a57"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1a66fa45b99afd2d3bdcd4d375b93bce2eb12f51052479d6bffc3a113f2898fb"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "2017f1a2387b4a4fde28129e5e25ce4cf482f9897144cee7d64df7b42ae0a083"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e622d9882e46c10e0bdde148e3f5bde1a8e2a9a6a92642575307595581ec6716"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "aa49281ea7759dc7911f1b8a0288bb99e4f778a3a3f2654537d46c4d7c5e6095"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-32",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a3bc40b7956cc6a3b0c3b18a8332553f6f7f03f77962e6a4066d4b2e10191124"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-32",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "363e4f1bc6523ea3942934f1461640036f480a008d40a02b2abdb75f4716e9bc"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target": "hamiltonian",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "-1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-hamiltonian-tau-1",
+      "family": "hamiltonian",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "hamiltonian"
+        }
+      ],
+      "parity": "component_even_odd",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "effective_time": "1",
+        "encoding_alpha": "2",
+        "physical_time": "1/2"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "19cd9fbbe98966ad598b5e235716cc4205eab6b8c19d3f03dfe5c3c258545372"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1310e296fc24ecdeaa48d43508f5cd3d5138f176ac5574dd1ee1c4807dc05a57"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1a66fa45b99afd2d3bdcd4d375b93bce2eb12f51052479d6bffc3a113f2898fb"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "2017f1a2387b4a4fde28129e5e25ce4cf482f9897144cee7d64df7b42ae0a083"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e622d9882e46c10e0bdde148e3f5bde1a8e2a9a6a92642575307595581ec6716"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "aa49281ea7759dc7911f1b8a0288bb99e4f778a3a3f2654537d46c4d7c5e6095"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-32",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a3bc40b7956cc6a3b0c3b18a8332553f6f7f03f77962e6a4066d4b2e10191124"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-32",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "363e4f1bc6523ea3942934f1461640036f480a008d40a02b2abdb75f4716e9bc"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target": "hamiltonian",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-hamiltonian-tau-4",
+      "family": "hamiltonian",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "hamiltonian"
+        }
+      ],
+      "parity": "component_even_odd",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "effective_time": "4",
+        "encoding_alpha": "2",
+        "physical_time": "2"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "19cd9fbbe98966ad598b5e235716cc4205eab6b8c19d3f03dfe5c3c258545372"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 4,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 3,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1310e296fc24ecdeaa48d43508f5cd3d5138f176ac5574dd1ee1c4807dc05a57"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1a66fa45b99afd2d3bdcd4d375b93bce2eb12f51052479d6bffc3a113f2898fb"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 8,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 7,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "2017f1a2387b4a4fde28129e5e25ce4cf482f9897144cee7d64df7b42ae0a083"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e622d9882e46c10e0bdde148e3f5bde1a8e2a9a6a92642575307595581ec6716"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 16,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 15,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "aa49281ea7759dc7911f1b8a0288bb99e4f778a3a3f2654537d46c4d7c5e6095"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-32",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a3bc40b7956cc6a3b0c3b18a8332553f6f7f03f77962e6a4066d4b2e10191124"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-32",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 32,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 31,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "363e4f1bc6523ea3942934f1461640036f480a008d40a02b2abdb75f4716e9bc"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target": "hamiltonian",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "4"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-hamiltonian-insufficient-margin",
+      "family": "hamiltonian",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "hamiltonian"
+        }
+      ],
+      "parity": "component_even_odd",
+      "normalization": "1",
+      "strict_slack": "1/64",
+      "output_scale": "63/64",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "effective_time": "0",
+        "encoding_alpha": "2",
+        "physical_time": "0"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-0",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 0,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 1,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "b24c122e4f21c4d79f956e15f7d0cafb119cbfc92b407385d5a5066f39366e7a"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-0",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "cosine",
+              "target": "hamiltonian_cosine",
+              "parity": "even",
+              "degree": 0,
+              "route": "phases"
+            },
+            {
+              "name": "sine",
+              "target": "hamiltonian_sine",
+              "parity": "odd",
+              "degree": 1,
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "b5bf18e21045dbd8919afcdafb25ca661680668557594b5e7d7f335e49f31916"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "comparison_class": "insufficient_requested_admission_margin",
+      "target": "hamiltonian",
+      "constructor_parameters": {
+        "global_bound": "63/64",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "effective_time": "0"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-sign-workspace-growth",
+      "family": "sign",
+      "profiles": [
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/8"
+          ],
+          "target": "minus_one"
+        },
+        {
+          "interval": [
+            "1/8",
+            "1"
+          ],
+          "target": "one"
+        }
+      ],
+      "parity": "odd",
+      "normalization": "1",
+      "strict_slack": "1/16",
+      "output_scale": "15/16",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {
+        "gap": "1/8"
+      },
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-15",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "d46d24b4bc44e73f06af8274d4b4a64e2796538938ad00fa92f3a76e8b651201"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-15",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 15,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0fd304bb636d9a5e931b6ed0c1dcf7e134fc5237b0ebe75abe4fee9e22e6aa32"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-31",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a40427819809f616028809da6c3b5959fc010446cbfc16eca048326c172c9cbe"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-31",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 31,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "641f82b839006c631f721893929c5b3ac5440207f7750fc65aa685687c66ab49"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-63",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 63,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "e7d10ec857268b5cb78e5a503db78e2f74ca058cbab1a0413fc6e2f156611b99"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-63",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 63,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "353e0d06c40e3b807834291eddd13987e9895854e5b32feccef05d346d028ea5"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-127",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 127,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "060c724327692ca654bd728a4ff0ff880f25a94eaa92b717621e04977eaf7a7a"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-127",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sign",
+              "degree": 127,
+              "parity": "odd",
+              "route": "phases"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "fd6535eabcd44ecf89ba6bcfbfa9d4da199ac8d15e13c983d20863ae8e41c177"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "target_parameters": {
+        "center": "0",
+        "gap": "1/8",
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "target": "sign",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    }
+  ],
+  "diagnostic_controls": [
+    {
+      "case_id": "constrained-diagnostic-cosine",
+      "family": "diagnostic",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "cosine"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {},
+      "remez_capability": {
+        "status": "supported",
+        "reason_codes": [],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "45789be9735da8234488ffea8476e4ad571b0e704f43540e7e0991b954584e0d"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "3d0d4d8328928c732eecdb8cd3824d1f25bd0a1288c55ef2b6406c120c4e2616"
+        },
+        {
+          "candidate_id": "certified_remez-degree-4",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "7a302d81723d1ca6ddb03ecdcc35381d7e6c171892bf4f8630865302755e9ce6"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "1d44ff7afe162cf0b8e6b1ceda60db5bbddd84af899211b9bdc334388f9345bb"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "9749be9a2e4eba1e8005a11ec9b264b994c688bff979580c3840a924a3c2eb81"
+        },
+        {
+          "candidate_id": "certified_remez-degree-8",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "33ac5a8c76f4c49ca08738350ec5121b787f6ec73e1c27e6c92e123bc06af2cc"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "2724b4da5c2f530ddeeb3bb83be3871aadeafeac62a7f160e4b3841cd014fdbd"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a45e0db9e269c5fd3e38c69f58259f933abb27149807e74f628dccaa78e27ea4"
+        },
+        {
+          "candidate_id": "certified_remez-degree-16",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "cosine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "899c508ef1df09e722767836e554b5dff8bc76720e0f0164b1395f00e47063e7"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "comparison_class": "separate_continuous_unrestricted_problem",
+      "target": "cosine",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    },
+    {
+      "case_id": "constrained-diagnostic-sine",
+      "family": "diagnostic",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "1"
+          ],
+          "target": "sine"
+        }
+      ],
+      "parity": "unrestricted",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "parameters": {},
+      "remez_capability": {
+        "status": "supported",
+        "reason_codes": [],
+        "comparison_scope": "unconstrained_optimizer_application_comparator"
+      },
+      "candidates": [
+        {
+          "candidate_id": "constrained_lp-degree-4",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "a6b7aa1da4e9373c869ffbe3c5eb6701793e77024fbe69e9c37db49906f2356f"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-4",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "93b8ef044d1987ed8b0729a0d371b0f1726ec7bb8a1ddb9b544aa7965982a10d"
+        },
+        {
+          "candidate_id": "certified_remez-degree-4",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 4,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "fca054dee90bb0d1a74069f9b2f2d85d4191b01bc756e880b3b094ee7ed99371"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-8",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "10be6bd242dc87fd02a1143e2ba383e9f3883128ef83ceb55f54bde939f12714"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-8",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "6e2c7473f020f3e91f37eb9650d4edc4b03ddfe3ad54c82ec61af217c8aa45d3"
+        },
+        {
+          "candidate_id": "certified_remez-degree-8",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 8,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "1aeb7ad1301578c902a2f8075101ef968b8d4926314c62025abcd77969b51a12"
+        },
+        {
+          "candidate_id": "constrained_lp-degree-16",
+          "method": "constrained_lp",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "54b08214062d4485078d53a615fa5eaa1f856b72a34e568b01a4af3cbcfc79e8"
+        },
+        {
+          "candidate_id": "constrained_exchange-degree-16",
+          "method": "constrained_exchange",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "constrained_minimax.hpp",
+            "claim": "finite_grid_numerical_result_no_uniform_or_optimality_certificate"
+          },
+          "sha256": "0e36d11c0cd1be570a3cd67ea87f6daed63a6ea42a60f9ca59d23f21d4028743"
+        },
+        {
+          "candidate_id": "certified_remez-degree-16",
+          "method": "certified_remez",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "components": [
+            {
+              "name": "real",
+              "target": "sine",
+              "degree": 16,
+              "parity": "unrestricted",
+              "route": "controls"
+            }
+          ],
+          "source": {
+            "kind": "native_constructor",
+            "implementation": "native_construction.hpp",
+            "claim": "unconstrained_optimizer_application_comparator"
+          },
+          "sha256": "dc125bba6d7336f0e535056008191c56ffe6c385ec9947a331d3265442dda362"
+        }
+      ],
+      "normalized_accuracy_threshold": "1/4",
+      "comparison_class": "separate_continuous_unrestricted_problem",
+      "target": "sine",
+      "constructor_parameters": {
+        "global_bound": "7/8",
+        "degree_mode": "fixed",
+        "sampling_nodes": 17,
+        "separation_nodes": 257,
+        "optimizer_tolerance": "1/10000000000",
+        "max_optimizer_iterations": 4096,
+        "retain_candidate_on_failure": true
+      },
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1"
+      },
+      "construction_bound_scope": "stored_normalized_chebyshev_polynomial_on_full_standard_real_interval",
+      "global_bound_evidence": "separation_sample_observation_not_continuum_certificate"
+    }
+  ],
+  "comparison_lanes": [
+    {
+      "kind": "matched_degree",
+      "degree": "actual_stored_nonzero_degree",
+      "padding_allowed": false
+    },
+    {
+      "kind": "matched_normalized_application_accuracy",
+      "acceptance": "sampled_fitting_and_normalized_output_error",
+      "selection": "first_frozen_candidate_meeting_threshold",
+      "is_tolerance_solver": false
+    }
+  ],
+  "numerical_profile": {
+    "analysis": {
+      "phase_certificate": false,
+      "phase_total_certificate": false,
+      "reflection_certificate": false,
+      "fast_diagnostic": false
+    },
+    "completion_tolerance": 2e-12,
+    "max_coefficients": 32768,
+    "max_grid_size": 1048576,
+    "max_workspace_bytes": 268435456,
+    "max_work": 8589934592,
+    "max_iterations": 16
+  },
+  "smoke": {
+    "warmups": 0,
+    "samples": 1,
+    "candidate_limit": 2,
+    "rss_pairs": 1,
+    "claim": "correctness_and_protocol_only"
+  },
+  "baseline": {
+    "warmups": 1,
+    "samples": 7,
+    "candidate_limit": 12,
+    "rss_pairs": 3
+  },
+  "reference": {
+    "decimal_digits": 60,
+    "samples_per_piece": 129,
+    "response_samples": 33,
+    "uniform_proof": false,
+    "response_tolerance": "1/10000000"
+  },
+  "cost_model": {
+    "operator": "diagonal Hermitian block encoding of standard coordinate",
+    "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
+    "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
+    "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
+    "query_unit": "controlled signal-or-adjoint application",
+    "repeat_model": "independent trials, queries/success_mass",
+    "amplitude_amplification": "not modeled",
+    "hardware_circuit_execution": false
+  },
+  "ranking": "No default selection; compare actual normalized accuracy and full costs, preserving optimizer and admission failures",
+  "comparison_scope": {
+    "optimizers": "LP and exchange share case beta, basis, fitting set, target scale and separation nodes; cold finite solves may generate different witnesses",
+    "independent_validation": "common Decimal fitting samples; sampled errors are not continuum bounds",
+    "remez": "unconstrained optimizer comparator only; application accuracy and cost remain comparable",
+    "sos": "derived storage assessment only; no SDP solver measured or selected"
+  },
+  "sha256": "1476f1e178dbd3d5d22510c481243d9bcdea692083d1cd86f65c0f6cd4eebc29"
+}

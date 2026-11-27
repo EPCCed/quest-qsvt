@@ -1,6 +1,7 @@
+#include "native_constrained_dispatch.hpp"
 #include "native_construction.hpp"
-#include "native_interpolation_dispatch.hpp"
 #include "native_filter_dispatch.hpp"
+#include "native_interpolation_dispatch.hpp"
 #include "native_reciprocal_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
@@ -15,6 +16,9 @@ auto construct(Request const& request, Scheduled const& executor)
 	    request.method == "erf_window" ||
 	    request.method == "rule_gaussian_window")
 		return construct_filter(request, executor);
+	if (request.method == "constrained_lp" ||
+	    request.method == "constrained_exchange")
+		return construct_constrained(request, executor);
 	return construction(request, executor);
 }
 }  // namespace test::approximation_bench

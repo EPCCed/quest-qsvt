@@ -18,6 +18,7 @@ PENNYLANE_DATASET = "share/quest_qsvt/pennylane/inverse/inverse.h5"
 CONSUMER_EXECUTABLES = {
     "qsp_graph_consumer": (
         "qsp_graph_consumer",
+        "constrained_approximation_consumer",
         "documentation_example_qsp_tolerance_search",
         "documentation_example_qsp_analytic_filters",
         "documentation_example_qsp_reciprocals",
