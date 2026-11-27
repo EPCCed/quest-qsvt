@@ -219,6 +219,7 @@ target below has that baseline unless the availability column says otherwise.
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
 | `documentation_example_qsp_tolerance_search` | Compile the exact tolerance-search guide example. | No additional option. |
+| `documentation_example_qsp_analytic_filters` | Compile the exact analytic-filter construction and synthesis example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
 | `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | The configured `Python3_EXECUTABLE` and installed oracle dependencies. |
 | `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. Validation prefers canonical `clang-format-22` and falls back to a plain `clang-format` executable for platforms that install version 22 without a major suffix. |
@@ -232,6 +233,7 @@ target below has that baseline unless the availability column says otherwise.
 | `nlft_qsp_profile_harness` | Record one complete numerical function-to-phase graph with the concrete Caliper observer and response analysis disabled. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
 | `approximation_bench_harness` | Run frozen approximation inputs with separate numerical, RSS and instrumented stage modes. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no timing CTest. |
 | `approximation_native_contract` | Check the approximation harness's native resource policies and failure publication. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; focused non-measurement checks. |
+| `qsp_analytic_filter_outputs` | Export representative installed-strategy coefficients for the independent Wolfram worksheet. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no performance measurement. |
 | `approximation_interpolation_transform_contract` | Check the production FFT interpolation kernel against known modes and the existing dense DCT-I reference. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no synthesis or timing benchmark. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
