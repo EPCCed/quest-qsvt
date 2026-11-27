@@ -1,7 +1,8 @@
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez
-	PRIVATE best_retention_tests.cpp
+	PRIVATE analytic_filter_tests.cpp
+			best_retention_tests.cpp
 			exchange_tests.cpp
 			fixed_degree_tests.cpp
 			retry_precision_tests.cpp
