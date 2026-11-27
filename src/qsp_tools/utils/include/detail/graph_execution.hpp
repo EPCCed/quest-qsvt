@@ -1815,7 +1815,8 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 
 }  // namespace implementation
 
-template <GraphExecutor Executor,
+template <bool UseWeissPolicy = false,
+          GraphExecutor Executor,
           GraphObserver Observer,
           typename MetricsFunction,
           typename Function>
@@ -1871,16 +1872,18 @@ template <GraphExecutor Executor,
 
 		auto owned_function = std::make_shared<std::decay_t<Function> const>(
 				std::forward<Function>(function));
-		if (context.weiss_blocks().dispatch !=
-		        execution::BlockDispatch::individual &&
-		    (leaf_semantic == SemanticNode::weiss_pointwise ||
-		     leaf_semantic == SemanticNode::weiss_residual) &&
-		    std::ranges::all_of(metrics, [](GraphEventMetrics const& value) {
-					return !value.has_resource_bytes || value.resource_bytes == 0;
-				})) {
-			return implementation::submit_inline_bulk_blocks(
-					context, stage, first_index, leaf_semantic, join_node, join_semantic,
-					blocks, metrics, std::move(owned_function));
+		if constexpr (UseWeissPolicy) {
+			if (context.weiss_blocks().dispatch !=
+			        execution::BlockDispatch::individual &&
+			    (leaf_semantic == SemanticNode::weiss_pointwise ||
+			     leaf_semantic == SemanticNode::weiss_residual) &&
+			    std::ranges::all_of(metrics, [](GraphEventMetrics const& value) {
+						return !value.has_resource_bytes || value.resource_bytes == 0;
+					})) {
+				return implementation::submit_inline_bulk_blocks(
+						context, stage, first_index, leaf_semantic, join_node,
+						join_semantic, blocks, metrics, std::move(owned_function));
+			}
 		}
 		auto tasks = std::vector<IndexedNodeTask<Value, Error>>{};
 		tasks.reserve(blocks.size());
@@ -1900,7 +1903,8 @@ template <GraphExecutor Executor,
 	}
 }
 
-template <GraphExecutor Executor,
+template <bool UseWeissPolicy = false,
+          GraphExecutor Executor,
           GraphObserver Observer,
           typename TransientBytesFunction,
           typename Function>
@@ -1932,10 +1936,25 @@ template <GraphExecutor Executor,
 		return transient_resource_metrics(
 				std::invoke(transient_bytes_function, block));
 	};
-	return submit_block_specs_with_metrics(
+	return submit_block_specs_with_metrics<UseWeissPolicy>(
 			context, stage, first_index, leaf_semantic, join_node, join_semantic,
 			domain, std::move(blocks), std::move(metrics),
 			std::forward<Function>(function));
+}
+
+// Only these named Weiss entry points instantiate the optional sender path.
+// Generic block submission retains individual leaves even in a context carrying
+// a Weiss policy; numerical stage identity alone never selects another backend.
+template <typename... Arguments>
+[[nodiscard]] auto submit_weiss_block_specs(Arguments&&... arguments) {
+	return submit_block_specs<true>(std::forward<Arguments>(arguments)...);
+}
+
+template <typename... Arguments>
+[[nodiscard]] auto submit_weiss_block_specs_with_metrics(
+		Arguments&&... arguments) {
+	return submit_block_specs_with_metrics<true>(
+			std::forward<Arguments>(arguments)...);
 }
 
 template <GraphExecutor Executor,

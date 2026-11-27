@@ -464,7 +464,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->statuses.size());
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = root_node.index + 258};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, root_node.index + 1,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -525,7 +525,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(count);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = root_node.index + 518};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, root_node.index + 261,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -1698,7 +1698,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->grid);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 258};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, attempt_base + 2,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -1806,7 +1806,7 @@ template <graph::GraphExecutor Executor,
 	auto const blocks = pointwise_blocks(state->grid);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 1081};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_weiss_block_specs(
 			context, graph::StageId::completion, attempt_base + 825,
 			graph::SemanticNode::weiss_pointwise, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
@@ -1990,7 +1990,7 @@ template <graph::GraphExecutor Executor,
 			                state->residual_pair_operations);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 1881};
-	auto joined = graph::submit_block_specs_with_metrics(
+	auto joined = graph::submit_weiss_block_specs_with_metrics(
 			context, graph::StageId::completion, attempt_base + 1625,
 			graph::SemanticNode::weiss_residual, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
