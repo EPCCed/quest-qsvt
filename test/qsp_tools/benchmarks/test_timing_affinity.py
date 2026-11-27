@@ -33,6 +33,8 @@ class TimingAffinityTests(unittest.TestCase):
         prior = ([make_row(manifest, manifest["runs"][0], manifest["cases"][0], "inverse_only")]
                  if existing else [])
         path, output = write_campaign(root, manifest, prior)
+        if not existing:
+            output.unlink()
         common = dict(
             manifest_path=path, harnesses=harnesses, build_stamps=stamps, output=output,
             run_id="candidate-1", case_id="case_000", scope="inverse_only",
@@ -100,10 +102,11 @@ class TimingAffinityTests(unittest.TestCase):
     def test_pending_allocation_mismatch_is_rejected_before_any_timing_child(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest, common, allowed, cpus = self.fixture(root)
+            manifest, common, allowed, cpus = self.fixture(root, existing=True)
             unavailable = next(cpu for cpu in range(contract.CPU_SET_SIZE) if cpu != cpus[0])
             manifest["runs"][2]["affinity"] = f"cpu-set:{unavailable}"
-            path, output = write_campaign(root, manifest, [])
+            path, output = common["manifest_path"], common["output"]
+            path.write_text(json.dumps(manifest) + "\n")
             saved = output.read_bytes()
             calls = []
 
