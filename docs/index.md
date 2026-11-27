@@ -28,6 +28,8 @@ premises matter:
   transforms, and prepared execution.
 - [QSP synthesis guide](guides/qsp_synthesis.md) — polynomial admission,
   classic phases, and generalized controls.
+- [FFT interpolation](guides/fft_interpolation.md) — explicit Chebyshev grids,
+  bounded approximation search, and synthesis composition.
 - [Interval library guide](intervals.md) — strict directed rounding, interval
   values, parsing, formatting, and supported operations.
 

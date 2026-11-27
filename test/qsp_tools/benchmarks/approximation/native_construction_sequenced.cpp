@@ -1,15 +1,20 @@
 #include "native_construction.hpp"
+#include "native_interpolation_dispatch.hpp"
 #include "native_filter_dispatch.hpp"
 #include "native_barycentric_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Sequenced const& executor)
-		-> Construction {
-	if (request.method == "barycentric_remez") return construct_barycentric(request, executor);
-	if (request.method == "lin_tong_isolated" ||
-	    request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||
-	    request.method == "erf_window" ||
-	    request.method == "rule_gaussian_window")
-		return construct_filter(request, executor);
-	return construction(request, executor);
+        -> Construction {
+    if (request.method == "barycentric_remez")
+        return construct_barycentric(request, executor);
+    if (request.method == "interpolation_extrema_fft" ||
+        request.method == "interpolation_roots_fft")
+        return construct_interpolation(request, executor);
+    if (request.method == "lin_tong_isolated" ||
+        request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||
+        request.method == "erf_window" ||
+        request.method == "rule_gaussian_window")
+        return construct_filter(request, executor);
+    return construction(request, executor);
 }
 }  // namespace test::approximation_bench
