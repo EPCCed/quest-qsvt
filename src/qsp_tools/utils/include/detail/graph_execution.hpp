@@ -1643,7 +1643,35 @@ template <typename Error, typename Sender>
 	return ex::make_future(std::move(normalized));
 }
 
-template <GraphExecutor Executor, GraphObserver Observer, typename Function>
+struct BlockSubmission final {
+	template <typename Executor, typename Function>
+	[[nodiscard]] auto operator()(Executor const& executor,
+	                              Function&& function) const {
+		return hpx::async(executor, std::forward<Function>(function));
+	}
+};
+
+struct BlockContinuations final {
+	template <typename Function, typename Task>
+	[[nodiscard]] auto collect(Function&& function, Task&& task) const {
+		return hpx::dataflow(hpx::launch::sync, std::forward<Function>(function),
+		                     std::forward<Task>(task));
+	}
+
+	template <typename Function, typename Task, typename Idle>
+	[[nodiscard]] auto publish(Function&& function,
+	                           Task&& task,
+	                           Idle&& idle) const {
+		return hpx::dataflow(hpx::launch::sync, std::forward<Function>(function),
+		                     std::forward<Task>(task), std::forward<Idle>(idle));
+	}
+};
+
+template <GraphExecutor Executor,
+          GraphObserver Observer,
+          typename Function,
+          typename Submission = BlockSubmission,
+          typename Continuations = BlockContinuations>
 [[nodiscard]] auto submit_inline_bulk_blocks(
 		GraphContext<Executor, Observer> const& context,
 		StageId stage,
@@ -1653,7 +1681,9 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 		SemanticNode join_semantic,
 		std::vector<BlockSpec> const& blocks,
 		std::vector<GraphEventMetrics> const& metrics,
-		std::shared_ptr<Function const> function) {
+		std::shared_ptr<Function const> function,
+		Submission submission = {},
+		Continuations continuations = {}) {
 	using Body = std::invoke_result_t<Function const&, BlockSpec>;
 	using Value = typename ExpectedTraits<Body>::value_type;
 	using Error = typename ExpectedTraits<Body>::error_type;
@@ -1719,8 +1749,8 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 		for (auto begin = std::size_t{}; begin < blocks.size();) {
 			auto const end = begin + std::min(grain, blocks.size() - begin);
 			starts.push_back(begin);
-			chunks.push_back(hpx::async(
-					context.executor(),
+			chunks.push_back(std::invoke(
+					submission, context.executor(),
 					[ownership, begin, end, stage, first_index]() -> ChunkResult {
 						namespace ex = hpx::execution::experimental;
 						auto sender =
@@ -1738,8 +1768,7 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 			begin = end;
 		}
 		auto all = hpx::when_all(std::move(chunks));
-		auto collected = hpx::dataflow(
-				hpx::launch::sync,
+		auto collected = continuations.collect(
 				[context, join_node, join_semantic, stage, first_index, ownership,
 				 starts = std::move(starts)](auto completed) mutable -> Result {
 					context.observe(GraphEventKind::task_start, join_node, join_semantic);
@@ -1789,8 +1818,7 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 				},
 				std::move(all));
 		ownership.reset();
-		return hpx::dataflow(
-				hpx::launch::sync,
+		return continuations.publish(
 				[activity = context.begin_activity()](auto completed,
 				                                      auto idle) mutable -> Result {
 					[[maybe_unused]] auto completion = std::move(activity);
