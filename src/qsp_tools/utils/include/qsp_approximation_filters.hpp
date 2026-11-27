@@ -6,6 +6,7 @@
 #include <boost/math/special_functions/bessel.hpp>
 
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <numbers>
 #include <ranges>
@@ -236,13 +237,25 @@ template <FilterFormula Formula, critical_point::interval_real Real>
 		if (!std::isfinite(target.gap) || !(target.gap > Real{}) ||
 		    !(target.gap < radius))
 			return invalid();
-		auto const gap = Interval::point(target.gap);
-		if (fitting.size() != 3 ||
-		    fitting[0].upper_unchecked() > (center - gap).lower_unchecked() ||
-		    fitting[1].lower_unchecked() != target.center ||
-		    fitting[1].upper_unchecked() != target.center ||
-		    fitting[2].lower_unchecked() < (center + gap).upper_unchecked())
-			return invalid();
+		{
+			// No executor submission or suspension while the thread is upward.
+			auto upward = critical_point::qi::scoped_rounding::create();
+			if (!upward)
+				return std::unexpected(Failure{
+						.code = FailureCode::construction_failure,
+						.remez_cause = remez::RemezFailure::DirectedRoundingFailure});
+			auto const gap = Interval::point(target.gap);
+			if (fitting.size() != 3 ||
+			    fitting[0].upper_unchecked() > (center - gap).lower_unchecked() ||
+			    fitting[1].lower_unchecked() != target.center ||
+			    fitting[1].upper_unchecked() != target.center ||
+			    fitting[2].lower_unchecked() < (center + gap).upper_unchecked())
+				return invalid();
+		}
+		if (std::fegetround() != FE_TONEAREST)
+			return std::unexpected(
+					Failure{.code = FailureCode::construction_failure,
+					        .remez_cause = remez::RemezFailure::RoundingModeFailure});
 		result.gap = target.gap / radius;
 		if (!(result.gap > Real{}) || !(result.gap < Real{1}))
 			return unsupported();
@@ -254,35 +267,49 @@ template <FilterFormula Formula, critical_point::interval_real Real>
 			return invalid();
 		if (smoothing > Real{64})
 			return unsupported();
-		auto const half_transition =
-				Interval::point(target.transition_width) / Interval::point(Real{2});
+		{
+			// Restore nearest before forming normalized widths or coefficients.
+			auto upward = critical_point::qi::scoped_rounding::create();
+			if (!upward)
+				return std::unexpected(Failure{
+						.code = FailureCode::construction_failure,
+						.remez_cause = remez::RemezFailure::DirectedRoundingFailure});
+			auto const half_transition =
+					Interval::point(target.transition_width) / Interval::point(Real{2});
+			if constexpr (filter_window<Formula>) {
+				if (!std::isfinite(target.half_width) ||
+				    !(target.half_width > half_transition.upper_unchecked()) ||
+				    !(target.half_width <
+				      (Interval::point(radius) - half_transition).lower_unchecked()))
+					return invalid();
+				auto const width = Interval::point(target.half_width);
+				if (fitting.size() != 3 ||
+				    fitting[0].upper_unchecked() >
+				        (center - width - half_transition).lower_unchecked() ||
+				    fitting[1].lower_unchecked() <
+				        (center - width + half_transition).upper_unchecked() ||
+				    fitting[1].upper_unchecked() >
+				        (center + width - half_transition).lower_unchecked() ||
+				    fitting[2].lower_unchecked() <
+				        (center + width + half_transition).upper_unchecked())
+					return invalid();
+			} else {
+				if (fitting.size() != 2 ||
+				    fitting[0].upper_unchecked() >
+				        (center - half_transition).lower_unchecked() ||
+				    fitting[1].lower_unchecked() <
+				        (center + half_transition).upper_unchecked())
+					return invalid();
+			}
+		}
+		if (std::fegetround() != FE_TONEAREST)
+			return std::unexpected(
+					Failure{.code = FailureCode::construction_failure,
+					        .remez_cause = remez::RemezFailure::RoundingModeFailure});
 		if constexpr (filter_window<Formula>) {
-			if (!std::isfinite(target.half_width) ||
-			    !(target.half_width > half_transition.upper_unchecked()) ||
-			    !(target.half_width <
-			      (Interval::point(radius) - half_transition).lower_unchecked()))
-				return invalid();
-			auto const width = Interval::point(target.half_width);
-			if (fitting.size() != 3 ||
-			    fitting[0].upper_unchecked() >
-			        (center - width - half_transition).lower_unchecked() ||
-			    fitting[1].lower_unchecked() <
-			        (center - width + half_transition).upper_unchecked() ||
-			    fitting[1].upper_unchecked() >
-			        (center + width - half_transition).lower_unchecked() ||
-			    fitting[2].lower_unchecked() <
-			        (center + width + half_transition).upper_unchecked())
-				return invalid();
 			result.half_width = target.half_width / radius;
 			if (!(result.half_width > Real{}) || !(result.half_width < Real{1}))
 				return unsupported();
-		} else {
-			if (fitting.size() != 2 ||
-			    fitting[0].upper_unchecked() >
-			        (center - half_transition).lower_unchecked() ||
-			    fitting[1].lower_unchecked() <
-			        (center + half_transition).upper_unchecked())
-				return invalid();
 		}
 		if constexpr (filter_erf<Formula>) {
 			auto const effective = smoothing * (Real{1} + result.half_width);
@@ -374,13 +401,16 @@ struct FilterOperations {
 		// The fixed degree ceiling makes each integer expression range-safe even
 		// for 32-bit size_t. Eight live scalar arrays cover both affine recurrences
 		// and the extra odd coefficient for an erf window, excluding the common
-		// result owner. Bessel work includes its bounded per-order iteration cap.
+		// result owner. Include vector descriptors and mapped parameters even when
+		// their small payloads do not dominate. Bessel work includes its bounded
+		// per-order iteration cap.
 		auto const count = static_cast<std::size_t>(degree) + 2;
 		auto const plan = ConstructionResources{
 				.work_units =
 						8 * count * count + (filter_erf<Formula> ? 100000 * count : 0),
-				.peak_bytes =
-						8 * count * sizeof(Real) + sizeof(NumericalConstruction<Real>)};
+				.peak_bytes = 8 * count * sizeof(Real) + 8 * sizeof(std::vector<Real>) +
+				              sizeof(FilterMapping<Real>) +
+				              sizeof(NumericalConstruction<Real>)};
 		if (plan.work_units > limits.max_work)
 			return std::unexpected(search_resource_failure(
 					Resource::logical_work, plan.work_units, limits.max_work));

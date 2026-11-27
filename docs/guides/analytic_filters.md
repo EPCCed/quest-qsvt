@@ -20,7 +20,8 @@ an unrelated function. A sign target is minus one below `center` and plus one
 at or above it. A window is one within `half_width` of `center` and zero outside.
 An isolated target is one exactly at `center` and zero elsewhere. Their widths
 and centers use physical coordinates; coefficient parity refers to the
-request's standard Chebyshev coordinate.
+request's standard Chebyshev coordinate. Match the target's `Real` type to
+the strategy and request. Filter retry tuples use that same native type.
 
 ## Fitting promises and scaling
 
@@ -119,10 +120,11 @@ approximation survives a synthesis failure.
 
 `AnalyticFilterLimits` bounds producer degree, logical work, and modeled live
 workspace. The numerical implementation has a fixed degree ceiling of 512;
-the caller may lower it. The workspace model covers the live Chebyshev arrays
-and numerical report, while common result ownership and search retention are
-accounted separately. Logical work is a conservative tariff including the
-bounded Bessel iteration count, not a runtime measurement. These quantities
+the caller may lower it. The workspace model covers the live Chebyshev arrays,
+their vector descriptors, mapped parameters, and numerical report. Common
+result ownership and search retention are accounted separately. Logical work
+is a conservative tariff including the bounded Bessel iteration count, not a
+runtime measurement. These quantities
 are not process RSS. Resource rejections retain their unit, requested amount,
 and available amount in `Failure::exhausted`.
 

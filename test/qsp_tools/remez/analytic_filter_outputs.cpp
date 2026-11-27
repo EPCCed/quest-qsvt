@@ -139,11 +139,13 @@ int main() {
 #endif
 	if (!runtime.start(0, nullptr, parameters))
 		return 2;
-	auto executor = hpx::run_as_hpx_thread([] {
-		return execution::make_scheduled_executor(
-				hpx::resource::get_thread_pool("default"));
-	});
-	auto const success = capture(executor, "hpx");
+	auto const success = [&] {
+		auto executor = hpx::run_as_hpx_thread([] {
+			return execution::make_scheduled_executor(
+					hpx::resource::get_thread_pool("default"));
+		});
+		return capture(executor, "hpx");
+	}();
 	auto const stopped = runtime.stop();
 	return success && stopped == 0 ? 0 : 3;
 }
