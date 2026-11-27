@@ -156,7 +156,6 @@ TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
 	REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
 	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
 	REQUIRE(std::feraiseexcept(FE_INEXACT) == 0);
-	auto const caller_environment = observe_fenv();
 	Polynomial const b{{Scalar{0.125, 0.0}, Scalar{0.25, 0.0}}, 0};
 	auto const baseline = qsp_tools::weiss::complete(b, 1e-10);
 	REQUIRE(baseline.has_value());
@@ -168,7 +167,12 @@ TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
 		     {Dispatch::individual, Dispatch::bulk, Dispatch::chunked}) {
 			auto options = qsp_tools::weiss::Options{};
 			options.block_execution = {.dispatch = dispatch, .blocks_per_chunk = 3};
-			auto const before_complete = observe_fenv();
+			// Runtime setup may update MXCSR. Establish the tested environment at
+			// the public call boundary, after the caller has started its runtime.
+			REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
+			REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+			REQUIRE(std::feraiseexcept(FE_INEXACT) == 0);
+			auto const caller_environment = observe_fenv();
 			auto actual =
 					qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
 							.get();
@@ -176,35 +180,28 @@ TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
 			INFO("dispatch="
 			     << static_cast<int>(dispatch) << ", scheduled="
 			     << (std::same_as<decltype(executor), graph::ScheduledExecutor>));
-			INFO("captured caller: " << caller_environment);
-			INFO("before complete: " << before_complete);
+			INFO("before complete: " << caller_environment);
 			INFO("after complete: " << after_complete);
 			if (!actual) {
 				INFO("Weiss error=" << static_cast<int>(actual.error()));
 				REQUIRE(actual.has_value());
 			}
 			REQUIRE(actual.has_value());
+			CHECK(after_complete == caller_environment);
 			check_report_exact(*actual, *baseline);
-			CHECK(observe_fenv() == caller_environment);
 		}
 	};
 	check(hpx::execution::sequenced_executor{});
 	REQUIRE(hpx::get_runtime_ptr() == nullptr);
 	{
 		auto runtime = RuntimeOwner{};
-		auto const after_runtime_start = observe_fenv();
 		REQUIRE(runtime.started());
 		auto executor = hpx::run_as_hpx_thread([] {
 			return graph::make_scheduled_executor(
 					hpx::resource::get_thread_pool("default"));
 		});
-		auto const after_executor_setup = observe_fenv();
 		auto const worker_environment =
 				hpx::async(executor, establish_worker_fenv).get();
-		auto const after_worker_setup = observe_fenv();
-		INFO("after runtime start: " << after_runtime_start);
-		INFO("after executor setup: " << after_executor_setup);
-		INFO("after worker setup: " << after_worker_setup);
 		check(executor);
 		CHECK(hpx::async(executor, observe_fenv).get() == worker_environment);
 		CHECK(hpx::get_runtime_ptr() != nullptr);
