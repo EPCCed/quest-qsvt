@@ -48,13 +48,16 @@ MemoryConstrained[TimeConstrained[Do[
     prior=cache[equivalence];
     result=Join[KeyTake[row,metadataKeys],KeyDrop[prior,metadataKeys],
       <|"reused_exact_numerical_identity_from"->prior["identity"]|>],
-    result=CheckAbort[Catch[
-      Check[TimeConstrained[auditNativeRow[row],180,
-        <|"identity"->row["identity"],"error"->"180 second per unique row limit"|>],
-        <|"identity"->row["identity"],"error"->"Wolfram evaluation message; see retained raw stdout"|>],
-      _,Function[{value,tag},<|"identity"->row["identity"],
-        "error"->"Uncaught Throw during row audit","throw_value"->ToString[InputForm[value]],
-        "throw_tag"->ToString[InputForm[tag]]|>]],
+    result=CheckAbort[Module[{normal=Unique["normalReturn"],caught},
+      caught=Catch[{normal,Catch[
+        Check[TimeConstrained[auditNativeRow[row],180,
+          <|"identity"->row["identity"],"error"->"180 second per unique row limit"|>],
+          <|"identity"->row["identity"],"error"->"Wolfram evaluation message; see retained raw stdout"|>],
+        _,Function[{value,tag},<|"identity"->row["identity"],
+          "error"->"Uncaught tagged Throw during row audit","throw_value"->ToString[InputForm[value]],
+          "throw_tag"->ToString[InputForm[tag]]|>]]}];
+      If[MatchQ[caught,{normal,_}],Last[caught],<|"identity"->row["identity"],
+        "error"->"Uncaught untagged Throw during row audit","throw_value"->ToString[InputForm[caught]]|>]],
       <|"identity"->row["identity"],"error"->"Aborted row audit"|>];
     If[AssociationQ[result]&&!KeyExistsQ[result,"error"],AssociateTo[cache,equivalence->result]]];
   If[!AssociationQ[result],result=<|"identity"->row["identity"],"error"->"evaluation did not return an association"|>];
