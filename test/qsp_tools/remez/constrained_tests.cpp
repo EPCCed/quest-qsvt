@@ -60,8 +60,9 @@ auto check_methods(Executor executor) -> std::array<std::array<double, 2>, 2> {
 }
 }  // namespace
 
-TEST_CASE("Installed constrained strategies preserve the bounded inverse problem",
-          "[unit][constrained][installed_constrained]") {
+TEST_CASE(
+		"Installed constrained strategies preserve the bounded inverse problem",
+		"[unit][constrained][installed_constrained]") {
 	auto const sequenced = check_methods(execution::SequencedExecutor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
