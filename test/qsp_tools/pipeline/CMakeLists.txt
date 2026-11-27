@@ -1,72 +1,99 @@
-add_executable(unit_tests_qsp_pipeline)
-target_sources(
-	unit_tests_qsp_pipeline
-	PRIVATE admission_policy_tests.cpp
-			admission_phase_qualification_tests.cpp
-			admission_phase_qualification_runtime_tests.cpp
-			admission_control_qualification_tests.cpp
-			admission_control_qualification_runtime_tests.cpp
-			admission_qualification_summary.hpp
-			admission_qualification_test_support.hpp
-			admission_retention_tests.cpp
-			admission_sharing_tests.cpp
-			admission_threshold_tests.cpp
-			admitted_target_tests.cpp
-			admitted_retention_tests.cpp
-			api_contract_tests.cpp
-			graph_lifecycle_observer_tests.cpp
-			graph_phase_work_tests.cpp
-			graph_control_work_tests.cpp
-			graph_observer_test_support.hpp
-			late_inverse_evidence_tests.cpp
-			inverse_failure_lifecycle_tests.cpp
-			inverse_submission_tests.cpp
-			completion_setup_failure_tests.cpp
-			completion_failure_facts_tests.cpp
-			root_telemetry_failure_tests.cpp
-			root_telemetry_runtime_tests.cpp
-			root_telemetry_control_failure_tests.cpp
-			root_telemetry_control_runtime_tests.cpp
-			root_telemetry_test_support.hpp
-			late_inverse_test_support.hpp
-			numerical_evidence_tests.cpp
-			numerical_default_phase_tests.cpp
-			numerical_default_phase_runtime_tests.cpp
-			numerical_default_control_tests.cpp
-			numerical_default_control_runtime_tests.cpp
-			numerical_default_test_support.hpp
-			synthesis_admission_phase_tests.cpp
-			synthesis_admission_phase_runtime_tests.cpp
-			synthesis_admission_control_tests.cpp
-			synthesis_admission_control_runtime_tests.cpp
-			synthesis_admission_test_support.hpp
-			numerical_root_publication_tests.cpp
-			optional_phase_analysis_tests.cpp
-			optional_diagnostic_tests.cpp
-			output_ownership_control_tests.cpp
-			reflection_ownership_tests.cpp
-			reflection_allocation_tests.cpp
-			phase_total_acceptance_tests.cpp
-			function_analysis_ownership_tests.cpp
-			optional_control_analysis_tests.cpp
-			optional_analysis_submission_tests.cpp
-			analysis_planner_phase_tests.cpp
-			analysis_planner_phase_runtime_tests.cpp
-			analysis_planner_control_tests.cpp
-			analysis_planner_control_runtime_tests.cpp
-			analysis_planner_test_support.hpp
-			reuse_phase_margin_tests.cpp
-			reuse_phase_margin_runtime_tests.cpp
-			reuse_control_margin_tests.cpp
-			reuse_control_margin_runtime_tests.cpp
-			reuse_margin_test_support.hpp
-			reuse_policy_tests.cpp
-			reuse_preparation_tests.cpp
-			reuse_retention_tests.cpp
-			reuse_retention_runtime_tests.cpp
-			reuse_retention_allocation_tests.cpp
-			reuse_retention_test_support.hpp
-			test_support.hpp
+# Keep full debug information linkable by separating cohesive pipeline suites.
+add_executable(
+	unit_tests_qsp_pipeline_contracts
+	api_contract_tests.cpp
+	graph_lifecycle_observer_tests.cpp
+	graph_phase_work_tests.cpp
+	graph_control_work_tests.cpp
+	graph_observer_test_support.hpp
+	test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_admission
+	admission_policy_tests.cpp
+	admission_retention_tests.cpp
+	admission_sharing_tests.cpp
+	admission_threshold_tests.cpp
+	admitted_target_tests.cpp
+	admitted_retention_tests.cpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_qualification
+	admission_phase_qualification_tests.cpp
+	admission_phase_qualification_runtime_tests.cpp
+	admission_control_qualification_tests.cpp
+	admission_control_qualification_runtime_tests.cpp
+	admission_qualification_summary.hpp
+	admission_qualification_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_failures
+	late_inverse_evidence_tests.cpp
+	inverse_failure_lifecycle_tests.cpp
+	inverse_submission_tests.cpp
+	completion_setup_failure_tests.cpp
+	completion_failure_facts_tests.cpp
+	late_inverse_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_telemetry
+	root_telemetry_failure_tests.cpp
+	root_telemetry_runtime_tests.cpp
+	root_telemetry_control_failure_tests.cpp
+	root_telemetry_control_runtime_tests.cpp
+	root_telemetry_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_numerical
+	numerical_evidence_tests.cpp
+	numerical_default_phase_tests.cpp
+	numerical_default_phase_runtime_tests.cpp
+	numerical_default_control_tests.cpp
+	numerical_default_control_runtime_tests.cpp
+	numerical_root_publication_tests.cpp
+	numerical_default_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_synthesis_admission
+	synthesis_admission_phase_tests.cpp
+	synthesis_admission_phase_runtime_tests.cpp
+	synthesis_admission_control_tests.cpp
+	synthesis_admission_control_runtime_tests.cpp
+	synthesis_admission_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_analysis
+	optional_phase_analysis_tests.cpp
+	optional_diagnostic_tests.cpp
+	optional_control_analysis_tests.cpp
+	optional_analysis_submission_tests.cpp
+	analysis_planner_phase_tests.cpp
+	analysis_planner_phase_runtime_tests.cpp
+	analysis_planner_control_tests.cpp
+	analysis_planner_control_runtime_tests.cpp
+	analysis_planner_test_support.hpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_ownership
+	output_ownership_control_tests.cpp
+	reflection_ownership_tests.cpp
+	reflection_allocation_tests.cpp
+	phase_total_acceptance_tests.cpp
+	function_analysis_ownership_tests.cpp
+)
+add_executable(
+	unit_tests_qsp_pipeline_reuse
+	reuse_phase_margin_tests.cpp
+	reuse_phase_margin_runtime_tests.cpp
+	reuse_control_margin_tests.cpp
+	reuse_control_margin_runtime_tests.cpp
+	reuse_margin_test_support.hpp
+	reuse_policy_tests.cpp
+	reuse_preparation_tests.cpp
+	reuse_retention_tests.cpp
+	reuse_retention_runtime_tests.cpp
+	reuse_retention_allocation_tests.cpp
+	reuse_retention_test_support.hpp
 )
 add_executable(
 	unit_tests_qsp_admission_work
@@ -76,12 +103,23 @@ add_executable(
 	admission_work_test_support.hpp
 	admission_work_synthesis_test_support.hpp
 )
-add_dependencies(unit_tests_qsp_pipeline unit_tests_qsp_admission_work)
-
-foreach(
-	pipeline_test_target
-	IN ITEMS unit_tests_qsp_pipeline unit_tests_qsp_admission_work
+set(
+	pipeline_test_targets
+	unit_tests_qsp_pipeline_contracts
+	unit_tests_qsp_pipeline_admission
+	unit_tests_qsp_pipeline_qualification
+	unit_tests_qsp_pipeline_failures
+	unit_tests_qsp_pipeline_telemetry
+	unit_tests_qsp_pipeline_numerical
+	unit_tests_qsp_pipeline_synthesis_admission
+	unit_tests_qsp_pipeline_analysis
+	unit_tests_qsp_pipeline_ownership
+	unit_tests_qsp_pipeline_reuse
+	unit_tests_qsp_admission_work
 )
+add_custom_target(unit_tests_qsp_pipeline DEPENDS ${pipeline_test_targets})
+
+foreach(pipeline_test_target IN LISTS pipeline_test_targets)
 	target_link_libraries(
 		${pipeline_test_target}
 		PRIVATE HPX::hpx
