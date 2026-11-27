@@ -45,6 +45,7 @@ target_sources(
 				 include/remez.hpp
 				 include/qsp_approximation.hpp
 				 include/qsp_approximation_hamiltonian.hpp
+				 include/qsp_approximation_constrained.hpp
 				 include/qsp_approximation_filters.hpp
 				 include/qsp_approximation_search.hpp
 				 include/qsp_approximation_interpolation.hpp

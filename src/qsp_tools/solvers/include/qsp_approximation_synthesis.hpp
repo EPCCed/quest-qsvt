@@ -218,11 +218,18 @@ template <execution::QSPExecutor Executor,
 		return detail::approximation_synthesis_failure<Real>(
 				std::move(admitted.error()));
 	}
-	auto source = approximation::approximate(
+	auto source = approximation::detail::construct_approximation<true, true>(
 			executor, algorithm, std::forward<Function>(function), request);
 	if (!source) {
 		return detail::approximation_synthesis_failure<Real>(
 				std::move(source.error()));
+	}
+	if (source->completion_failure()) {
+		auto retained = options.retain_approximation_on_failure
+		                    ? std::optional{*source}
+		                    : std::nullopt;
+		return detail::approximation_synthesis_failure<Real>(
+				*source->completion_failure(), std::move(retained));
 	}
 	return run_approximation_qsp(std::move(executor), *source,
 	                             std::move(options));

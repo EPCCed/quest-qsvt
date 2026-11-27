@@ -8,6 +8,9 @@ versioned input and result contracts live under
 with ordinary CTest; `tooling.approximation_campaign_contract` checks protocol
 behavior without running numerical benchmarks.
 
+The [constrained minimax experiments](constrained_minimax_comparison.md)
+document their shared fitting/global-bound problem, numerical optimizer
+evidence and separate SOS dependency assessment.
 The separate [FFT interpolation experiment](interpolation_experiment.md)
 documents its point-callable adapters, sampled acceptance, explicit resource
 model and versioned comparison manifest. It does not change the frozen baseline
