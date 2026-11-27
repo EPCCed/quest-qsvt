@@ -30,3 +30,14 @@ and Pocrnic and Motlagh, Eqs. 3–4 and Lemma 3,
 The exact baseline coefficient identities are implemented in
 `../materialize_baseline.py` and independently checked here; no minimax claim
 is made for those geometric, binomial or Taylor fixtures.
+
+The reciprocal prototype has separate `reciprocal-reference.wl` exact checks
+and `native-reciprocal-reference.wl` numerical references. Run
+`reciprocal-exact-checks.wls OUTPUT.json` for the former and
+`reciprocal-native-analysis.wls INPUT.json FRESH_OUTPUT_DIRECTORY` for the
+frozen auditor's actual native rows. The sibling
+`verify_reciprocal_mathematics.py` requires complete report artifacts and
+matching source/input hashes outside the kernel. Its coefficient discrepancy
+threshold is a numerical diagnostic; the sampled observations and reference
+agreement do not establish uniform error bounds. See the
+[reciprocal comparison manual](../../../../../docs/development/reciprocal_comparison.md).

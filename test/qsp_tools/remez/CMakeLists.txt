@@ -1,3 +1,21 @@
+add_executable(unit_tests_approximation_reciprocal)
+target_sources(unit_tests_approximation_reciprocal
+	PRIVATE reciprocal_construction_tests.cpp
+		../solvers/reciprocal_composition_tests.cpp)
+target_link_libraries(unit_tests_approximation_reciprocal
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		Catch2::Catch2WithMain qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_approximation_reciprocal)
+catch_discover_tests(unit_tests_approximation_reciprocal
+	TEST_PREFIX "unittests.approximation_reciprocal.")
+
+# Actual production coefficients for the independent primary-formula worksheet.
+add_executable(qsp_reciprocal_outputs EXCLUDE_FROM_ALL reciprocal_outputs.cpp)
+target_link_libraries(qsp_reciprocal_outputs
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(qsp_reciprocal_outputs)
+
 add_executable(unit_tests_approximation_constrained
 	constrained_tests.cpp constrained_retention_tests.cpp constrained_boundary_tests.cpp)
 target_link_libraries(
