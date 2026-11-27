@@ -45,6 +45,10 @@ add_executable(qsp_graph_consumer
 target_compile_features(qsp_graph_consumer PRIVATE cxx_std_23)
 target_link_libraries(qsp_graph_consumer PRIVATE quest_qsvt::qsp_solver)
 
+add_executable(hamiltonian_approximation_consumer hamiltonian_approximation.cpp)
+target_compile_features(hamiltonian_approximation_consumer PRIVATE cxx_std_23)
+target_link_libraries(hamiltonian_approximation_consumer PRIVATE quest_qsvt::qsp_solver)
+
 add_executable(constrained_approximation_consumer constrained_approximation.cpp)
 target_compile_features(constrained_approximation_consumer PRIVATE cxx_std_23)
 target_link_libraries(constrained_approximation_consumer PRIVATE quest_qsvt::qsp_solver)

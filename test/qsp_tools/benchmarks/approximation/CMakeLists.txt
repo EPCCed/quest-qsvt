@@ -7,6 +7,7 @@ add_executable(approximation_bench_harness EXCLUDE_FROM_ALL
 	native_constrained_sequenced.cpp native_constrained_scheduled.cpp
 	native_interpolation_sequenced.cpp native_interpolation_scheduled.cpp
 	native_filter_sequenced.cpp native_filter_scheduled.cpp
+	native_hamiltonian.cpp
 	native_barycentric_sequenced.cpp native_barycentric_scheduled.cpp
 	native_reciprocal_sequenced.cpp native_reciprocal_scheduled.cpp
 	native_profile_phase_sequenced.cpp native_profile_phase_scheduled.cpp
@@ -47,7 +48,9 @@ set_tests_properties(tooling.approximation_campaign_contract PROPERTIES
 
 # Explicit focused check: no solve or measurement is registered with CTest.
 add_executable(approximation_native_contract EXCLUDE_FROM_ALL
-	test_native_policy.cpp test_native_failure.cpp test_native_normalization.cpp test_native_interpolation.cpp test_native_constrained.cpp
+	test_native_policy.cpp test_native_failure.cpp test_native_normalization.cpp test_native_interpolation.cpp
+	test_native_hamiltonian.cpp native_hamiltonian.cpp
+	test_native_constrained.cpp
 	test_interpolation_search.cpp
 	test_interpolation_search_failures.cpp
 	test_interpolation_boundaries.cpp
@@ -73,11 +76,24 @@ target_link_libraries(approximation_interpolation_transform_contract PRIVATE
 set_target_properties(approximation_interpolation_transform_contract PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
 
+# Independent artifact application, never part of constructor/synthesis timing.
+if(quest_qsvt_ENABLE_QUEST)
+	add_executable(approximation_hamiltonian_action EXCLUDE_FROM_ALL
+		native_hamiltonian_action.cpp native_common.cpp)
+	target_link_libraries(approximation_hamiltonian_action PRIVATE
+		quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		CLI11::CLI11 glaze::glaze fmt::fmt-header-only
+		qsvt_quest_executor qsvt_transforms qsp_utils)
+	set_target_properties(approximation_hamiltonian_action PROPERTIES
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../..")
+endif()
+
 # Keep deep phase pipeline instantiations separate from constructor TDD.
 add_executable(approximation_constrained_pipeline_contract EXCLUDE_FROM_ALL
 	test_native_constrained_pipeline.cpp native_common.cpp
 	native_phase_sequenced.cpp native_phase_scheduled.cpp
 	native_construction_sequenced.cpp native_construction_scheduled.cpp
+	native_hamiltonian.cpp
 	native_constrained_sequenced.cpp native_constrained_scheduled.cpp
 	native_interpolation_sequenced.cpp native_interpolation_scheduled.cpp
 	native_filter_sequenced.cpp native_filter_scheduled.cpp

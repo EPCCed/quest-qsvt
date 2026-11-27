@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <glaze/glaze.hpp>
 #include "native_construction.hpp"
 
@@ -15,6 +16,26 @@ auto request() -> bench::Request {
 	value.strict_slack = 0.0625;
 	value.output_scale = 0.46875;
 	return value;
+}
+
+TEST_CASE("Jacobi-Anger fixed construction stores independently checked cosine coefficients",
+          "[approximation][hamiltonian][fixed]") {
+	auto input = request();
+	input.method = "jacobi_anger_fixed";
+	input.parity = "even";
+	input.degree = 4;
+	auto result = bench::construct(input, bench::Sequenced{});
+	REQUIRE_FALSE(result.failure);
+	REQUIRE(result.coefficients.size() == 5);
+	// Mathematica 15.0.1, 40 digits, BesselJ[n,1]; constant is not doubled.
+	auto const expected = std::array{0.76519768655796655145, 0.0,
+	                                 -0.22980696986380096094, 0.0,
+	                                 0.00495327792821991009};
+	for (std::size_t n = 0; n < expected.size(); ++n) {
+		CAPTURE(n);
+		CHECK_THAT(result.coefficients[n], Catch::Matchers::WithinAbs(
+		           input.output_scale * expected[n], 2e-16));
+	}
 }
 }  // namespace
 

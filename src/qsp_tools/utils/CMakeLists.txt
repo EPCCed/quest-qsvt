@@ -45,6 +45,7 @@ target_sources(
 				 include/golden_search.hpp
 				 include/remez.hpp
 				 include/qsp_approximation.hpp
+				 include/qsp_approximation_hamiltonian.hpp
 				 include/qsp_approximation_constrained.hpp
 				 include/qsp_approximation_filters.hpp
 				 include/qsp_approximation_reciprocal.hpp

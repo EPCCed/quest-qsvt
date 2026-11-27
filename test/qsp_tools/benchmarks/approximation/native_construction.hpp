@@ -26,6 +26,7 @@ struct TargetCounts final {
 struct TrigonometricTarget final {
 	bool cosine{};
 	TargetCounts* evaluations{};
+	double effective_time{1};
 	template <typename Scalar>
 	auto operator()(Scalar const& value) const -> Scalar {
 		if constexpr (std::same_as<Scalar, double>)
@@ -38,7 +39,10 @@ struct TrigonometricTarget final {
 			evaluations->dual.fetch_add(1, std::memory_order_relaxed);
 		using std::cos;
 		using std::sin;
-		return cosine ? Scalar{cos(value)} : Scalar{sin(value)};
+		if (effective_time == 1)
+			return cosine ? Scalar{cos(value)} : Scalar{sin(value)};
+		auto const angle = Scalar{effective_time} * value;
+		return cosine ? Scalar{cos(angle)} : Scalar{sin(angle)};
 	}
 };
 inline auto approximation_code(qsp_tools::approximation::FailureCode code)
@@ -165,10 +169,18 @@ auto construction(Request const& input, Executor const& executor)
 		output.target_evaluations = 0;
 		return output;
 	}
-	if (input.target != "cosine" && input.target != "sine") {
+	auto const hamiltonian = input.target == "hamiltonian_cosine" ||
+	                         input.target == "hamiltonian_sine";
+	if (input.target != "cosine" && input.target != "sine" && !hamiltonian) {
 		output.failure =
 				Failure{"approximation", "unsupported_target_adapter", 0, {}};
 		output.target_evaluations = 0;
+		return output;
+	}
+	if (hamiltonian && (!std::isfinite(input.target_parameters.effective_time) ||
+	                    input.target_parameters.map_center != 0 ||
+	                    input.target_parameters.map_radius != 1)) {
+		output.failure = Failure{"approximation", "unsupported_request", 0, {}};
 		return output;
 	}
 	auto remez_options = qsp_tools::remez::RemezOptions<double>{};
@@ -183,7 +195,11 @@ auto construction(Request const& input, Executor const& executor)
 	auto const begin = std::chrono::steady_clock::now();
 	auto result = app::approximate(
 			executor, app::CertifiedRemez<double>{*config},
-			TrigonometricTarget{input.target == "cosine", &evaluations}, *fixed);
+			TrigonometricTarget{
+					input.target == "cosine" || input.target == "hamiltonian_cosine",
+					&evaluations,
+					hamiltonian ? input.target_parameters.effective_time : 1},
+			*fixed);
 	auto const end = std::chrono::steady_clock::now();
 	output.elapsed_ns =
 			std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count();
