@@ -124,6 +124,12 @@ TEST_CASE("Installed filters reject incompatible fitting promises and resource l
 	SECTION("nonfinite center is rejected") {
 		target.center = std::numeric_limits<double>::infinity();
 	}
+	SECTION("a rounded transition endpoint cannot admit a point inside its band") {
+		options.parity = app::ParityRequirement::unrestricted;
+		options.fitting_set = {{-1, -0.25}, {1, 1}};
+		target.center = 0.5;
+		target.transition_width = std::nextafter(1.0, 2.0);
+	}
 	SECTION("shifted odd parity is unsupported") {
 		target.center = 0.125;
 		expected = app::FailureCode::unsupported_request;

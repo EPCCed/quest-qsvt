@@ -29,6 +29,43 @@ auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	auto request = app::FixedDegreeRequest<double>::create(options);
 	REQUIRE(request);
 	auto strategy = app::GaussianSign<double>{.smoothing = 2};
+	auto limited = app::GaussianSign<double>{.smoothing = 2};
+	limited.limits.max_work = 1;
+	auto preflight = app::approximate(executor, limited, target, *request);
+	REQUIRE_FALSE(preflight);
+	CHECK(preflight.error().code == app::FailureCode::resource_limit);
+	REQUIRE(preflight.error().exhausted);
+	CHECK(preflight.error().exhausted->resource == app::Resource::logical_work);
+	// All five actual producers are exercised through the selected executor.
+	auto erf = app::approximate(executor, app::ErfSign<double>{.smoothing = 2},
+	                            target, *request);
+	REQUIRE(erf);
+	CHECK(erf->coefficients()[0] == 0);
+	auto window_request = app::FixedDegreeRequest<double>::create(
+			{.degree = 4,
+			 .fitting_set = {{-1, -0.625}, {-0.375, 0.375}, {0.625, 1}},
+			 .strict_slack = 0.0625,
+			 .parity = app::ParityRequirement::even});
+	REQUIRE(window_request);
+	auto window = app::WindowTarget<double>{.half_width = 0.5, .transition_width = 0.25};
+	auto erf_window = app::approximate(executor, app::ErfWindow<double>{.smoothing = 2},
+	                                   window, *window_request);
+	auto gaussian_window = app::approximate(executor, app::GaussianWindow<double>{.smoothing = 2},
+	                                        window, *window_request);
+	REQUIRE(erf_window);
+	REQUIRE(gaussian_window);
+	CHECK(erf_window->coefficients()[1] == 0);
+	CHECK(gaussian_window->coefficients()[1] == 0);
+	auto isolated_request = app::FixedDegreeRequest<double>::create(
+			{.degree = 2,
+			 .fitting_set = {{-1, -0.125}, {0, 0}, {0.125, 1}},
+			 .strict_slack = 0.0625,
+			 .parity = app::ParityRequirement::even});
+	REQUIRE(isolated_request);
+	auto isolated = app::approximate(executor, app::LinTongIsolated<double>{},
+	                                 app::IsolatedTarget<double>{.gap = 0.125}, *isolated_request);
+	REQUIRE(isolated);
+	CHECK(isolated->coefficients()[1] == 0);
 	auto success = solvers::run_function_qsp(executor, strategy, target, *request);
 	REQUIRE(success.synthesis);
 	REQUIRE(success.synthesis->numerical);
