@@ -182,6 +182,15 @@ target_link_libraries(
 	PRIVATE qsp_utils
 )
 
+add_executable(
+	documentation_example_qsp_analytic_filters
+	"${CMAKE_SOURCE_DIR}/docs/examples/qsp_analytic_filters.cpp"
+)
+target_link_libraries(
+	documentation_example_qsp_analytic_filters
+	PRIVATE qsp_solver
+)
+
 if(quest_qsvt_ENABLE_QUEST)
 	add_executable(
 		documentation_example_quest_executor
