@@ -322,6 +322,41 @@ TEST_CASE("Reciprocal non-dyadic physical mapping restores caller rounding",
 				REQUIRE_FALSE(invalid);
 				CHECK(std::fegetround() == mode);
 			}
+			// The HPX pool has one worker. Set and observe its mode directly;
+			// changing only the native caller's mode does not exercise this guard.
+			struct RestoreWorkerRounding final {
+				decltype(executor) scheduled;
+				int original;
+				~RestoreWorkerRounding() {
+					hpx::dataflow(scheduled, [mode = original] {
+						static_cast<void>(std::fesetround(mode));
+					}).get();
+				}
+			} worker_restore{executor, hpx::dataflow(executor, [] {
+																	 return std::fegetround();
+																 }).get()};
+			REQUIRE(worker_restore.original != -1);
+			for (auto mode : {FE_DOWNWARD, FE_UPWARD}) {
+				REQUIRE(hpx::dataflow(executor, [mode] {
+									return std::fesetround(mode);
+								}).get() == 0);
+				auto source = app::approximate(
+						executor, strategy, app::ReciprocalTarget<double>{.gap = 0.3},
+						*request);
+				REQUIRE(source);
+				CHECK(source->coefficients() == nearest->coefficients());
+				CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() ==
+				      mode);
+				// The valid strategy/request passes producer preflight. Physical
+				// gap validation occurs inside the guarded executor operation.
+				auto invalid =
+						app::approximate(executor, strategy,
+						                 app::ReciprocalTarget<double>{.gap = 0}, *request);
+				REQUIRE_FALSE(invalid);
+				CHECK(invalid.error().code == app::FailureCode::invalid_request);
+				CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() ==
+				      mode);
+			}
 		};
 		check(app::SunderhaufReciprocal<double>{});
 		check(app::WindowedInverse<double>{.window_degree = 4, .smoothing = 2.3});
