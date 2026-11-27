@@ -941,6 +941,22 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_weiss_block_policy weiss_block_policy_tests.cpp)
+qsp_add_test_headers(unit_tests_weiss_block_policy weiss_block_policy_test_headers
+	disc_norm_report_test_utils.hpp)
+target_link_libraries(unit_tests_weiss_block_policy PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_weiss_block_policy)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(unit_tests_weiss_block_policy PRIVATE
+		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
+endif()
+catch_discover_tests(unit_tests_weiss_block_policy
+	TEST_PREFIX "unittests.weiss_block_policy."
+	REPORTER XML OUTPUT_DIR .
+	OUTPUT_PREFIX "unittests.weiss_block_policy." OUTPUT_SUFFIX .xml)
+
 add_subdirectory(benchmarks/approximation)
 
 add_subdirectory(benchmarks/hpx_features)

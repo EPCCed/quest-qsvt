@@ -472,7 +472,7 @@ path can send an error before previously accepted workers finish. The
 [future receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/make_future.hpp)
 also terminates on an unnormalized stopped channel. The narrower inline
 sender boundary avoids relying on those paths for production recovery.
-`test/qsp_tools/weiss_task_tests.cpp`,
+`test/qsp_tools/weiss_block_policy_tests.cpp`,
 `test/qsp_tools/graph/bulk_policy_tests.cpp`, and the installed
 `test/install/qsp_graph_consumer/` exercise the supported policies and their
 numerical, failure, lifetime, and resource contracts. No speedup or preferred
