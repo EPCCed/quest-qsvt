@@ -1678,142 +1678,140 @@ template <GraphExecutor Executor, GraphObserver Observer, typename Function>
 		        admission = context.gate().acquire(0).get()]() mutable {
 			return operation(std::move(admission));
 		};
-		using Operation = decltype(make_operation(std::size_t{}));
-		struct State final {
-			// Reverse destruction releases all numerical captures before either idle
-			// notification. Readiness of chunk futures alone is insufficient.
-			GraphActivityCounter::Lease batch_activity;
-			GraphActivityCounter::Lease graph_activity;
-			std::vector<Operation> operations;
-			std::vector<std::optional<NodeResult<Value, Error>>> outcomes;
-		};
-		auto batch = GraphActivityCounter{};
-		auto ownership = std::make_shared<State>(
-				State{.batch_activity = batch.acquire(),
-				      .graph_activity = context.begin_activity(),
-				      .operations = {},
-				      .outcomes = std::vector<std::optional<NodeResult<Value, Error>>>(
-									blocks.size())});
-		auto drained = batch.idle();
-		auto chunks = std::vector<NodeTask<std::monostate, Error>>{};
-		auto starts = std::vector<std::size_t>{};
-		try {
-			ownership->operations.reserve(blocks.size());
-			for (auto index = std::size_t{}; index < blocks.size(); ++index) {
-				ownership->operations.emplace_back(make_operation(index));
-				context.observe(GraphEventKind::edge, join_node, join_semantic,
-				                GraphEventOutcome::none,
-				                NodeId{stage, first_index + index});
-			}
-			function.reset();
-			auto const grain =
-					context.weiss_blocks().dispatch == execution::BlockDispatch::bulk
-			        ? std::max(blocks.size(), std::size_t{1})
-			        : context.weiss_blocks().blocks_per_chunk;
-			auto const count = blocks.size() / grain +
-			                   static_cast<std::size_t>(blocks.size() % grain != 0);
-			chunks.reserve(count);
-			starts.reserve(count);
-			context.observe(GraphEventKind::task_submit, join_node, join_semantic);
-			for (auto begin = std::size_t{}; begin < blocks.size();) {
-				auto const end = begin + std::min(grain, blocks.size() - begin);
-				starts.push_back(begin);
-				chunks.push_back(hpx::async(
-						context.executor(),
-						[ownership, begin, end, stage, first_index]() -> ChunkResult {
-							namespace ex = hpx::execution::experimental;
-							auto sender =
-									ex::then(ex::bulk(ex::just(), end - begin,
-									                  [ownership, begin](std::size_t offset) {
-																			auto const index = begin + offset;
-																			ownership->outcomes[index].emplace(
-																					ownership->operations[index]());
-																		}),
-									         []() -> ChunkResult { return std::monostate{}; });
-							return block_sender_future<Error>(
-												 std::move(sender), NodeId{stage, first_index + begin})
-							    .get();
-						}));
-				begin = end;
-			}
-			auto all = hpx::when_all(std::move(chunks));
-			auto collected = hpx::dataflow(
-					hpx::launch::sync,
-					[context, join_node, join_semantic, stage, first_index, ownership,
-					 starts = std::move(starts)](auto completed) mutable -> Result {
-						context.observe(GraphEventKind::task_start, join_node,
-						                join_semantic);
-						auto result = [&]() -> Result {
-							try {
-								auto futures = completed.get();
-								for (auto index = std::size_t{}; index < futures.size();
-								     ++index) {
-									auto chunk = [&]() -> ChunkResult {
-										try {
-											return futures[index].get();
-										} catch (...) {
-											return std::unexpected(IndexedFailure<Error>{
-													NodeId{stage, first_index + starts[index]},
-													classify_current_exception()});
-										}
-									}();
-									if (!chunk)
-										ownership->outcomes[starts[index]].emplace(
-												std::unexpected(std::move(chunk.error())));
-								}
-								auto values = std::vector<Value>{};
-								values.reserve(ownership->outcomes.size());
-								for (auto index = std::size_t{};
-								     index < ownership->outcomes.size(); ++index) {
-									auto& outcome = ownership->outcomes[index];
-									if (!outcome)
-										return std::unexpected(IndexedFailure<Error>{
-												NodeId{stage, first_index + index},
-												InfrastructureFailure{.kind =
-												                          InfrastructureFailureKind::
-												                              unexpected_exception}});
-									if (!*outcome)
-										return std::unexpected(std::move(outcome->error()));
-									values.push_back(std::move(**outcome));
-								}
-								return values;
-							} catch (...) {
-								return std::unexpected(IndexedFailure<Error>{
-										join_node, classify_current_exception()});
-							}
-						}();
-						context.observe(GraphEventKind::task_finish, join_node,
-						                join_semantic,
-						                result ? GraphEventOutcome::success
-						                       : GraphEventOutcome::dependency_failure);
-						ownership.reset();
-						return result;
-					},
-					std::move(all));
-			ownership.reset();
-			return hpx::dataflow(
-					hpx::launch::sync,
-					[activity = context.begin_activity()](auto completed,
-					                                      auto idle) mutable -> Result {
-						[[maybe_unused]] auto completion = std::move(activity);
-						idle.get();
-						return completed.get();
-					},
-					std::move(collected), drained);
-		} catch (...) {
-			auto const failure = classify_current_exception();
-			// No fenv scope spans these waits. Futures may be deferred on the
-			// sequenced executor; explicitly wait before releasing their ownership.
-			for (auto& chunk : chunks)
-				if (chunk.valid())
-					chunk.wait();
-			chunks.clear();
-			ownership.reset();
-			drained.get();
-			return hpx::make_ready_future(
-					Result{std::unexpected(IndexedFailure<Error>{join_node, failure})});
+	};
+	using Operation = decltype(make_operation(std::size_t{}));
+	struct State final {
+		// Reverse destruction releases all numerical captures before either idle
+		// notification. Readiness of chunk futures alone is insufficient.
+		GraphActivityCounter::Lease batch_activity;
+		GraphActivityCounter::Lease graph_activity;
+		std::vector<Operation> operations;
+		std::vector<std::optional<NodeResult<Value, Error>>> outcomes;
+	};
+	auto batch = GraphActivityCounter{};
+	auto ownership = std::make_shared<State>(State{
+			.batch_activity = batch.acquire(),
+			.graph_activity = context.begin_activity(),
+			.operations = {},
+			.outcomes =
+					std::vector<std::optional<NodeResult<Value, Error>>>(blocks.size())});
+	auto drained = batch.idle();
+	auto chunks = std::vector<NodeTask<std::monostate, Error>>{};
+	auto starts = std::vector<std::size_t>{};
+	try {
+		ownership->operations.reserve(blocks.size());
+		for (auto index = std::size_t{}; index < blocks.size(); ++index) {
+			ownership->operations.emplace_back(make_operation(index));
+			context.observe(GraphEventKind::edge, join_node, join_semantic,
+			                GraphEventOutcome::none,
+			                NodeId{stage, first_index + index});
 		}
+		function.reset();
+		auto const grain =
+				context.weiss_blocks().dispatch == execution::BlockDispatch::bulk
+		        ? std::max(blocks.size(), std::size_t{1})
+		        : context.weiss_blocks().blocks_per_chunk;
+		auto const count = blocks.size() / grain +
+		                   static_cast<std::size_t>(blocks.size() % grain != 0);
+		chunks.reserve(count);
+		starts.reserve(count);
+		context.observe(GraphEventKind::task_submit, join_node, join_semantic);
+		for (auto begin = std::size_t{}; begin < blocks.size();) {
+			auto const end = begin + std::min(grain, blocks.size() - begin);
+			starts.push_back(begin);
+			chunks.push_back(hpx::async(
+					context.executor(),
+					[ownership, begin, end, stage, first_index]() -> ChunkResult {
+						namespace ex = hpx::execution::experimental;
+						auto sender =
+								ex::then(ex::bulk(ex::just(), end - begin,
+								                  [ownership, begin](std::size_t offset) {
+																		auto const index = begin + offset;
+																		ownership->outcomes[index].emplace(
+																				ownership->operations[index]());
+																	}),
+								         []() -> ChunkResult { return std::monostate{}; });
+						return block_sender_future<Error>(
+											 std::move(sender), NodeId{stage, first_index + begin})
+						    .get();
+					}));
+			begin = end;
+		}
+		auto all = hpx::when_all(std::move(chunks));
+		auto collected = hpx::dataflow(
+				hpx::launch::sync,
+				[context, join_node, join_semantic, stage, first_index, ownership,
+				 starts = std::move(starts)](auto completed) mutable -> Result {
+					context.observe(GraphEventKind::task_start, join_node, join_semantic);
+					auto result = [&]() -> Result {
+						try {
+							auto futures = completed.get();
+							for (auto index = std::size_t{}; index < futures.size();
+							     ++index) {
+								auto chunk = [&]() -> ChunkResult {
+									try {
+										return futures[index].get();
+									} catch (...) {
+										return std::unexpected(IndexedFailure<Error>{
+												NodeId{stage, first_index + starts[index]},
+												classify_current_exception()});
+									}
+								}();
+								if (!chunk)
+									ownership->outcomes[starts[index]].emplace(
+											std::unexpected(std::move(chunk.error())));
+							}
+							auto values = std::vector<Value>{};
+							values.reserve(ownership->outcomes.size());
+							for (auto index = std::size_t{};
+							     index < ownership->outcomes.size(); ++index) {
+								auto& outcome = ownership->outcomes[index];
+								if (!outcome)
+									return std::unexpected(IndexedFailure<Error>{
+											NodeId{stage, first_index + index},
+											InfrastructureFailure{.kind = InfrastructureFailureKind::
+											                          unexpected_exception}});
+								if (!*outcome)
+									return std::unexpected(std::move(outcome->error()));
+								values.push_back(std::move(**outcome));
+							}
+							return values;
+						} catch (...) {
+							return std::unexpected(IndexedFailure<Error>{
+									join_node, classify_current_exception()});
+						}
+					}();
+					context.observe(GraphEventKind::task_finish, join_node, join_semantic,
+					                result ? GraphEventOutcome::success
+					                       : GraphEventOutcome::dependency_failure);
+					ownership.reset();
+					return result;
+				},
+				std::move(all));
+		ownership.reset();
+		return hpx::dataflow(
+				hpx::launch::sync,
+				[activity = context.begin_activity()](auto completed,
+				                                      auto idle) mutable -> Result {
+					[[maybe_unused]] auto completion = std::move(activity);
+					idle.get();
+					return completed.get();
+				},
+				std::move(collected), drained);
+	} catch (...) {
+		auto const failure = classify_current_exception();
+		// No fenv scope spans these waits. Futures may be deferred on the
+		// sequenced executor; explicitly wait before releasing their ownership.
+		for (auto& chunk : chunks)
+			if (chunk.valid())
+				chunk.wait();
+		chunks.clear();
+		ownership.reset();
+		drained.get();
+		return hpx::make_ready_future(
+				Result{std::unexpected(IndexedFailure<Error>{join_node, failure})});
 	}
+}
 
 }  // namespace implementation
 
