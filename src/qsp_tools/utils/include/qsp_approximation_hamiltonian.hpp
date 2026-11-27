@@ -2,8 +2,10 @@
 
 #include "qsp_approximation_search.hpp"
 
+#include <boost/math/policies/error_handling.hpp>
 #include <boost/math/policies/policy.hpp>
 #include <boost/math/special_functions/bessel.hpp>
+#include <type_traits>
 
 namespace qsp_tools::approximation {
 
@@ -15,11 +17,18 @@ template <critical_point::interval_real Real, HamiltonianComponent Component>
 struct HamiltonianTarget final {
 	Real physical_time{};
 
-	[[nodiscard]] auto operator()(Real energy) const -> Real {
+	/** Preserve wider sample points when an explicit strategy changes precision.
+	 */
+	template <critical_point::interval_real Scalar>
+	[[nodiscard]] auto operator()(Scalar energy) const
+			-> std::common_type_t<Real, Scalar> {
+		using Common = std::common_type_t<Real, Scalar>;
+		auto const argument =
+				static_cast<Common>(physical_time) * static_cast<Common>(energy);
 		if constexpr (Component == HamiltonianComponent::cosine)
-			return std::cos(physical_time * energy);
+			return std::cos(argument);
 		else
-			return std::sin(physical_time * energy);
+			return std::sin(argument);
 	}
 };
 
@@ -71,6 +80,7 @@ using JacobiAngerBesselPolicy = boost::math::policies::policy<
  */
 template <critical_point::interval_real Real>
 struct JacobiAnger final {
+	using real_type = Real;
 	static constexpr std::string_view name = "jacobi_anger_fixed";
 	JacobiAngerOptions options;
 
@@ -111,11 +121,13 @@ struct JacobiAnger final {
 		return ConstructionResources{*work.value, *bytes.value};
 	}
 
-	template <typename Executor, HamiltonianComponent Component>
+	template <typename Executor,
+	          critical_point::interval_real TargetReal,
+	          HamiltonianComponent Component>
 	[[nodiscard]] auto construct_candidate(
 			Executor const& executor,
-			detail::ScaledTarget<HamiltonianTarget<Real, Component>, Real> const&
-					target,
+			detail::ScaledTarget<HamiltonianTarget<TargetReal, Component>,
+			                     Real> const& target,
 			FixedDegreeRequest<Real> const& request) const
 			-> std::expected<NumericalConstruction<Real>, Failure> {
 		auto plan = resource_plan(request, request.degree());
@@ -136,10 +148,23 @@ struct JacobiAnger final {
 									 return std::unexpected(
 											 Failure{.code = FailureCode::construction_failure,
 											         .remez_cause = rounding.error()});
-								 auto const time = target.function.physical_time;
-								 if (!std::isfinite(time))
+								 auto const original_time = target.function.physical_time;
+								 if (!std::isfinite(original_time))
 									 return std::unexpected(
 											 Failure{.code = FailureCode::invalid_request});
+								 // Check range before conversion, then preserve the original
+								 // physical time exactly. This does not change coefficient
+								 // precision.
+								 using Common = std::common_type_t<Real, TargetReal>;
+								 auto const common_time = static_cast<Common>(original_time);
+								 if (std::abs(common_time) >
+								     static_cast<Common>(std::numeric_limits<Real>::max()))
+									 return std::unexpected(
+											 Failure{.code = FailureCode::unsupported_request});
+								 auto const time = static_cast<Real>(original_time);
+								 if (static_cast<Common>(time) != common_time)
+									 return std::unexpected(
+											 Failure{.code = FailureCode::unsupported_request});
 								 auto const tau = time * request.domain_map().scale();
 								 if (!std::isfinite(tau) || std::abs(tau) > Real{1048576} ||
 								     (time != Real{} && tau == Real{}))
@@ -177,9 +202,18 @@ struct JacobiAnger final {
 									 } catch (std::bad_alloc const&) {
 										 return std::unexpected(
 												 Failure{.code = FailureCode::allocation_failure});
-									 } catch (std::exception const&) {
+									 } catch (std::underflow_error const&) {
 										 return std::unexpected(
 												 Failure{.code = FailureCode::nonconvergence});
+									 } catch (std::overflow_error const&) {
+										 return std::unexpected(
+												 Failure{.code = FailureCode::nonconvergence});
+									 } catch (boost::math::evaluation_error const&) {
+										 return std::unexpected(
+												 Failure{.code = FailureCode::nonconvergence});
+									 } catch (std::exception const&) {
+										 return std::unexpected(
+												 Failure{.code = FailureCode::construction_failure});
 									 }
 								 }
 								 if (auto restored = rounding->restore(); !restored)
@@ -191,11 +225,13 @@ struct JacobiAnger final {
 		    .get();
 	}
 
-	template <typename Executor, HamiltonianComponent Component>
+	template <typename Executor,
+	          critical_point::interval_real TargetReal,
+	          HamiltonianComponent Component>
 	[[nodiscard]] auto operator()(
 			Executor const& executor,
-			detail::ScaledTarget<HamiltonianTarget<Real, Component>, Real> const&
-					target,
+			detail::ScaledTarget<HamiltonianTarget<TargetReal, Component>,
+			                     Real> const& target,
 			FixedDegreeRequest<Real> const& request) const
 			-> std::expected<NumericalConstruction<Real>, Failure> {
 		return construct_candidate(executor, target, request);
