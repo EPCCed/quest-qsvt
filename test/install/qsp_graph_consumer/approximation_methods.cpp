@@ -15,7 +15,7 @@ namespace execution = qsp_tools::execution;
 
 struct LinearTarget final {
 	template <typename Real>
-	auto operator()(Real const& x) const { return 0.25 * x; }
+	auto operator()(Real const& x) const -> Real { return 0.25 * x; }
 };
 
 // This consumer combines the independent method headers in one translation
