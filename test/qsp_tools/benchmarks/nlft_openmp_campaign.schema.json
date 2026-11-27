@@ -2537,6 +2537,29 @@
         }
       }
     },
+    "compilerSupportSymlink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "absolute_path",
+        "target",
+        "resolved_path"
+      ],
+      "properties": {
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resolved_path": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    },
     "compilerInput": {
       "type": "object",
       "additionalProperties": false,
@@ -2546,7 +2569,8 @@
         "resolved_path",
         "resolved_sha256",
         "configuration_files",
-        "support_files"
+        "support_files",
+        "support_symlinks"
       ],
       "properties": {
         "invoked_path": {
@@ -2573,6 +2597,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/absoluteFileIdentity"
+          }
+        },
+        "support_symlinks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/compilerSupportSymlink"
           }
         }
       }
