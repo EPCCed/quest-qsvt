@@ -43,6 +43,22 @@ struct NumericalWithCandidate final {
 		return app::NumericalConstruction<double>{.coefficients = Eigen::VectorXd::Zero(1)};
 	}
 };
+
+struct RemezWithCandidate final {
+	static constexpr std::string_view name = "remez_with_candidate";
+	template <typename Executor, typename Function>
+	auto operator()(Executor const&, Function const&,
+	                app::FixedDegreeRequest<double> const&) const
+			-> std::expected<qsp_tools::remez::RemezReport<double>, app::Failure> {
+		return std::unexpected(app::Failure{.code = app::FailureCode::unsupported_request});
+	}
+	template <typename Executor, typename Function>
+	auto construct_candidate(Executor const& executor, Function const& function,
+	                         app::FixedDegreeRequest<double> const& request) const
+			-> std::expected<qsp_tools::remez::RemezReport<double>, app::Failure> {
+		return app::CertifiedRemez<double>{}(executor, function, request);
+	}
+};
 }  // namespace
 
 TEST_CASE("Function composition preserves operator-only constructor compatibility",
@@ -82,4 +98,20 @@ TEST_CASE("Function composition honors the numerical constructor operator contra
 	auto const* failure = std::get_if<app::Failure>(&result.synthesis.error());
 	REQUIRE(failure);
 	CHECK(failure->code == app::FailureCode::nonconvergence);
+}
+
+TEST_CASE("Function composition honors a custom Remez constructor operator rejection",
+          "[unit][approximation_review][custom_remez_operator_contract]") {
+	auto request = app::FixedDegreeRequest<double>::create({.degree = 1});
+	REQUIRE(request);
+	auto options = solvers::ApproximationSynthesisOptions<double>{};
+	options.retain_approximation_on_failure = true;
+	options.pipeline.nlft.max_resident_bytes = 1;
+	auto result = solvers::run_function_qsp(qsp_tools::execution::SequencedExecutor{},
+			RemezWithCandidate{}, QuarterLinear{}, *request, options);
+	REQUIRE_FALSE(result.synthesis);
+	CHECK_FALSE(result.approximation);
+	auto const* failure = std::get_if<app::Failure>(&result.synthesis.error());
+	REQUIRE(failure);
+	CHECK(failure->code == app::FailureCode::unsupported_request);
 }
