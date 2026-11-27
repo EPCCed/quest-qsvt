@@ -4,7 +4,7 @@
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
-	if (request.method == "sunderhauf_reciprocal")
+	if (request.method == "sunderhauf_reciprocal" || request.method == "windowed_inverse")
 		return construct_reciprocal(request, executor);
 	if (request.method == "lin_tong_isolated" ||
 	    request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||

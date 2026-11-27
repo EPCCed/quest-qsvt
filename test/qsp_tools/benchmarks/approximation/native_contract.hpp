@@ -21,6 +21,9 @@ struct TargetParameters final {
 };
 struct ConstructorParameters final {
 	double smoothing{}, approximation_tolerance{1e-6};
+	// Even window factor degree; fixed odd product degree minus this value is
+	// the removable inverse degree. Smoothing uses the standard coordinate.
+	int window_degree{};
 	std::size_t sampling_nodes{};
 	std::string degree_mode{"fixed"};
 	int max_degree{32767};
@@ -64,6 +67,13 @@ struct BarycentricEvidence final {
 	std::optional<std::string> sampled_conversion_error, stopping_gap;
 	std::optional<std::string> observed_max_evaluation_condition;
 	std::size_t iterations{}, reference_count{}, validation_evaluations{};
+};
+struct ReciprocalEvidence final {
+	std::size_t inverse_degree{}, window_degree{};
+	// Outward coefficient-L1 sum bounds the stored window on real [-1,1].
+	// W/L is bounded, with compensation L in the inverse amplitude. This is
+	// not a bound on the rounded convolution or on its analytic-disc lift.
+	std::optional<std::string> stored_window_coefficient_l1_upper_bound;
 };
 struct Request final {
 	std::string schema_version{"1.0.0"}, case_id, candidate_id, name, method;
@@ -136,6 +146,7 @@ struct Row final {
 	std::optional<InterpolationEvidence> construction_interpolation;
 	std::optional<ConstrainedEvidence> construction_constrained;
 	std::optional<BarycentricEvidence> construction_barycentric;
+	std::optional<ReciprocalEvidence> construction_reciprocal;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap;
 	std::optional<std::string> minimax_lower_bound, optimizer_residual,
@@ -173,6 +184,7 @@ struct Construction final {
 	std::optional<InterpolationEvidence> interpolation;
 	std::optional<ConstrainedEvidence> constrained;
 	std::optional<BarycentricEvidence> barycentric;
+	std::optional<ReciprocalEvidence> reciprocal;
 	std::optional<std::string> fitting_uniform_upper_bound,
 			minimax_optimality_gap, optimizer_termination;
 };
