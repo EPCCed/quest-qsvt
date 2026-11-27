@@ -24,7 +24,7 @@ TEST_CASE("Jacobi-Anger preserves signed physical time and stable-basis metadata
 		REQUIRE(cosine);
 		REQUIRE(sine);
 		CHECK(cosine->method() == "jacobi_anger_fixed");
-		CHECK(cosine->precision() == ScalarPrecision::of<double>());
+		CHECK(cosine->producing_precision() == ScalarPrecision::of<double>());
 		CHECK(cosine->domain_map().scale() == 2.0);
 		CHECK(cosine->output_scale() == 0.4375);
 		CHECK_FALSE(cosine->error().uniform_upper_bound);
