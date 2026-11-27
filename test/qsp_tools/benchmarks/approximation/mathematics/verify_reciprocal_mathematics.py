@@ -35,6 +35,7 @@ def exact_report(path):
             "exact degree or parity failed")
     require(report["binomial_tail_identities"] == [True]*20, "missing binomial identities")
     require(report["invalid_algebraic_grid_certificate_counterexample"] is True, "missing counterexample")
+    require(report["secant_factor_upper_comparison"] is True, "missing secant factor comparison")
     require(report["reference_sha256"] == sha(Path(__file__).with_name("reciprocal-reference.wl")),
             "exact reference source differs")
     require(report["runner_sha256"] == sha(Path(__file__).with_name("reciprocal-exact-checks.wls")),
