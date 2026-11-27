@@ -181,6 +181,15 @@ criterion or replacing an observed `best`. The immutable result exposes the
 same `completion_failure()`. Existing Remez optimizer stopping continues to be
 independent of its fitting-criterion acceptance.
 
+When `run_function_qsp()` selects `CertifiedRemez`, a completed report whose
+optimizer did not converge can likewise survive a requested and admitted
+`retain_approximation_on_failure` policy. The retained compact approximation
+keeps its coefficients, available fitting bound and optimizer termination,
+and records `nonconvergence` in `completion_failure()`; synthesis does not
+start. Plain fixed `approximate()` and `CertifiedRemez::operator()` still
+reject that report. Explicit tolerance search retains its separate criterion
+acceptance rules.
+
 The stored `output_scale()` is the actual floating-point multiplier computed
 from `(1 - strict_slack) / normalization`. Construction approximates that
 multiplier times the original function. The coefficient values, fitting errors,

@@ -501,7 +501,7 @@ namespace detail {
 // Both fixed construction and search reserve the same immutable owner before
 // production. Consuming a complete report never allocates a failure snapshot.
 template <bool RequireConvergence,
-          bool RetainNumericalFailure = false,
+          bool RetainCompletedFailure = false,
           typename Executor,
           typename Algorithm,
           critical_point::interval_real Real,
@@ -536,7 +536,11 @@ template <bool RequireConvergence,
 		auto target = detail::ScaledTarget<std::remove_cvref_t<Function>, Real>{
 				function, request.output_scale()};
 		auto report = [&] {
-			if constexpr (RequireConvergence) {
+			// Only the built-in adapter specifies retention of uncertified reports.
+			// Caller-defined constructors keep their operator() producer contract.
+			constexpr auto retain_certified_report = RetainCompletedFailure &&
+			    std::same_as<std::remove_cvref_t<Algorithm>, CertifiedRemez<Real>>;
+			if constexpr (RequireConvergence && !retain_certified_report) {
 				return algorithm(executor, target, request);
 			} else {
 				return algorithm.construct_candidate(executor, target, request);
@@ -550,8 +554,12 @@ template <bool RequireConvergence,
 		                           remez::RemezReport<Real>>) {
 			if constexpr (RequireConvergence) {
 				if (report->termination() != remez::RemezTermination::Certified) {
-					return std::unexpected(Failure{.code = FailureCode::nonconvergence,
-					                               .termination = report->termination()});
+					auto failure = Failure{.code = FailureCode::nonconvergence,
+					                       .termination = report->termination()};
+					if constexpr (!RetainCompletedFailure)
+						return std::unexpected(std::move(failure));
+					else
+						storage->completion_failure = std::move(failure);
 				}
 			}
 			auto const& map = report->polynomial().domain_map();
@@ -602,7 +610,7 @@ template <bool RequireConvergence,
 						})) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_output});
 		}
-		if constexpr (RequireConvergence && !RetainNumericalFailure) {
+		if constexpr (RequireConvergence && !RetainCompletedFailure) {
 			if (storage->completion_failure)
 				return std::unexpected(std::move(*storage->completion_failure));
 		}
