@@ -213,6 +213,7 @@ target below has that baseline unless the availability column says otherwise.
 |---|---|---|
 | `unit_tests_qsvt` | Aggregate build target for QSVT transform tests; it is not a CTest test. | `ENABLE_QUEST=ON`. |
 | `unit_tests_compat` | Aggregate build target for transform and QSP solver tests. | `ENABLE_QUEST=ON`. |
+| `unit_tests_qsp_pipeline` | Aggregate build target for the QSP pipeline test groups and `unit_tests_qsp_admission_work`; it has no executable of its own. | No additional option; backend neutral. |
 | `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
 | `unit_tests_approximation_integration` | Check explicit cross-method retry, native candidate types, and retained ownership under both executors. | No additional option; backend neutral. |
 | `unit_tests_approximation_interpolation` | Check installed FFT strategies, bounded search, resources, rounding, and synthesis admission under both executors. | No additional option; backend neutral. |
@@ -245,6 +246,12 @@ target below has that baseline unless the availability column says otherwise.
 | `nlft_bench_harness` | Run QSP/NLFT performance scopes and emit raw campaign rows. | Backend neutral; `EXCLUDE_FROM_ALL` unless `ENABLE_CAMPAIGN_TESTS=ON`. Only its describe probe is registered with that option. |
 | `nlft_bench_input_generator` | Generate native campaign inputs and describe the generator. | Backend neutral; `EXCLUDE_FROM_ALL` unless `ENABLE_CAMPAIGN_TESTS=ON`. Only its describe probe is registered with that option. |
 | `unit_tests_nlft_bench_campaign` | Check native campaign contracts with Catch2. | Backend neutral; `EXCLUDE_FROM_ALL` and unregistered unless `ENABLE_CAMPAIGN_TESTS=ON`. |
+
+The `unit_tests_qsp_pipeline_*` executables separate request and graph contracts,
+admission, qualification, failures, telemetry, numerical synthesis, synthesis
+admission, analysis, ownership, and reuse so full debug information remains
+linkable. They and `unit_tests_qsp_admission_work` retain the
+`unittests.qsp_pipeline.` CTest prefix and the shared template-test compile pool.
 
 `quest_qsvt_ENABLE_CAMPAIGN_TESTS` is independent of QuEST and the
 QuEST-dependent circuit option `quest_qsvt_ENABLE_BENCHMARKS`. With the campaign
