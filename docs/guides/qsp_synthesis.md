@@ -416,8 +416,12 @@ by `test/install/qsp_graph_consumer/constrained_approximation.cpp`.
 The focused `constrained_actual_output` exporter and
 `test/qsp_tools/remez/mathematics/constrained_actual_outputs.wl` compare actual
 coefficients with independent inverse, soft-peak, physical-singleton and
-constant-cosine references. These checks make no performance claim and do not
-select a default method.
+constant-cosine references, plus rounded-node collisions and the dense bounded
+sign problem. The checker also verifies exact orthogonal-projection identities
+and a positive dual witness for the finite sign problem. The dedicated
+`constrained_boundary_tests.cpp` checks resource admission before callbacks,
+worker rounding restoration and insufficient requested contractivity margins.
+These checks make no performance claim and do not select a default method.
 
 ## Compose approximation with synthesis
 

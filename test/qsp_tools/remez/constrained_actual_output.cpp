@@ -16,19 +16,33 @@ auto export_cases(bool& first) -> bool {
 	method.options.separation_nodes = 129;
 	for (auto id : {std::string_view{"inverse"}, std::string_view{"soft_peak"},
 	                std::string_view{"physical_singleton"},
-	                std::string_view{"cosine_constant"}}) {
+	                std::string_view{"cosine_constant"},
+	                std::string_view{"colliding_singletons"},
+	                std::string_view{"bounded_sign"}}) {
+		method.options.global_bound = id == "bounded_sign" ? 0.5 : 0.75;
+		method.options.sampling_nodes = id == "bounded_sign" ? 129 : 5;
 		auto options = app::FixedDegreeOptions<double>{};
-		options.degree = id == "inverse" ? 1 : id == "soft_peak" ? 2 : 0;
-		options.strict_slack = id == "inverse" ? 0.5 : 0.25;
-		options.parity = id == "inverse" ? app::ParityRequirement::odd
-		                                 : app::ParityRequirement::even;
-		if (id == "inverse")
+		options.degree = id == "inverse"        ? 1
+		                 : id == "soft_peak"    ? 2
+		                 : id == "bounded_sign" ? 3
+		                                        : 0;
+		options.strict_slack = id == "colliding_singletons"              ? 0
+		                       : id == "inverse" || id == "bounded_sign" ? 0.5
+		                                                                 : 0.25;
+		options.parity = id == "inverse" || id == "bounded_sign"
+		                     ? app::ParityRequirement::odd
+		                     : app::ParityRequirement::even;
+		if (id == "inverse" || id == "bounded_sign")
 			options.fitting_set = {{-1, -0.5}, {0.5, 1}};
 		if (id == "soft_peak")
 			options.fitting_set = {{-1, -0.5}, {0, 0}, {0.5, 1}};
 		if (id == "physical_singleton") {
 			options.physical_domain = {-1, 0};
 			options.fitting_set = {{-1, -0.2}, {-0.1, -0.1}};
+		}
+		if (id == "colliding_singletons") {
+			options.physical_domain = {-1, 0};
+			options.fitting_set = {{-0x1p-56, -0x1p-56}, {0, 0}};
 		}
 		auto request = app::FixedDegreeRequest<double>::create(options);
 		if (!request)
@@ -40,6 +54,10 @@ auto export_cases(bool& first) -> bool {
 				return x == 0 ? 1.0 : 0.0;
 			if (id == "physical_singleton")
 				return x == -0.1 ? 1.0 : 0.0;
+			if (id == "colliding_singletons")
+				return x == 0 ? 0.5 : 0.0;
+			if (id == "bounded_sign")
+				return x < 0 ? -1.0 : 1.0;
 			return std::cos(x);
 		};
 		auto result = app::approximate(hpx::execution::sequenced_executor{}, method,

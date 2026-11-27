@@ -1,5 +1,5 @@
 add_executable(unit_tests_approximation_constrained
-	constrained_tests.cpp constrained_retention_tests.cpp)
+	constrained_tests.cpp constrained_retention_tests.cpp constrained_boundary_tests.cpp)
 target_link_libraries(
 	unit_tests_approximation_constrained
 	PRIVATE quest_qsvt::quest_qsvt_warnings
