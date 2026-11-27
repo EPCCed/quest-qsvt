@@ -4,6 +4,7 @@
 #include <hpx/modules/executors.hpp>
 
 #include <algorithm>
+#include <cfenv>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -261,4 +262,40 @@ TEST_CASE("Strategy owner allocation failure publishes committed native owners",
 			Constant<double, 1>{.calls = &calls, .offset = 0.25},
 			Constant<double, 2>{.calls = &calls}};
 	check_owner_failure(strategy, allocate, calls, allocations);
+}
+
+TEST_CASE(
+		"Public request normalization and searched candidate keep the same canonical scale",
+		"[unit][remez][approximation_strategy][public_normalization]") {
+	namespace app = qsp_tools::approximation;
+	struct Restore final {
+		int mode{std::fegetround()};
+		~Restore() { static_cast<void>(std::fesetround(mode)); }
+	} restore;
+	REQUIRE(restore.mode != -1);
+	REQUIRE(std::fesetround(FE_UPWARD) == 0);
+	auto options = app::ToleranceOptions<double>{};
+	options.construction.normalization = 3;
+	options.construction.strict_slack = 0x1.5555555555555p-1;
+	options.criterion = {.tolerance = 0,
+	                     .evidence = app::AcceptanceEvidence::equispaced_samples,
+	                     .samples_per_interval = 3};
+	options.limits.max_degree = 0;
+	auto request = app::ToleranceRequest<double>::create(options);
+	REQUIRE(request);
+	CHECK(request->construction().output_scale() == 0x1.c71c71c71c71dp-4);
+	CHECK(std::fegetround() == FE_UPWARD);
+	auto calls = std::array<std::size_t, 3>{};
+	auto result = app::approximate_tolerance(
+			hpx::execution::sequenced_executor{},
+			std::tuple{Constant<double, 0>{.calls = &calls}},
+			[](double) { return 1.0; }, *request);
+	REQUIRE_FALSE(result.failure);
+	REQUIRE(result.result);
+	auto const& candidate =
+			std::get<app::ChebyshevApproximation<double>>(*result.result);
+	CHECK(candidate.output_scale() == request->construction().output_scale());
+	REQUIRE(candidate.coefficients().size() == 1);
+	CHECK(candidate.coefficients()[0] == request->construction().output_scale());
+	CHECK(std::fegetround() == FE_UPWARD);
 }
