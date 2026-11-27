@@ -1,8 +1,11 @@
 #include "native_construction.hpp"
 #include "native_filter_dispatch.hpp"
+#include "native_reciprocal_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
+	if (request.method == "sunderhauf_reciprocal")
+		return construct_reciprocal(request, executor);
 	if (request.method == "lin_tong_isolated" ||
 	    request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||
 	    request.method == "erf_window" ||
