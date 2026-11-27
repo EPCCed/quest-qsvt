@@ -153,6 +153,130 @@ class DependencyProvenanceTests(unittest.TestCase):
             finally:
                 outside.unlink(missing_ok=True)
 
+    def test_pinned_nix_compiler_headers_include_libc_symlink_closure(self) -> None:
+        """Real -MD inputs include compiler, libc, and libc's kernel headers."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            gcc = root / "gcc"
+            wrapper_root = root / "gcc-wrapper"
+            underlying = gcc / "bin/cxx"
+            wrapper = wrapper_root / "bin/cxx"
+            support = wrapper_root / "nix-support"
+            intrinsic = gcc / "lib/gcc/x86_64-linux-gnu/16.2.0/include"
+            fixed = intrinsic.with_name("include-fixed")
+            libc = root / "libc-dev"
+            kernel = root / "linux-headers/include/linux"
+            for directory_path in (underlying.parent, wrapper.parent, support, intrinsic, fixed, libc / "include", kernel):
+                directory_path.mkdir(parents=True, exist_ok=True)
+            underlying.write_text(
+                "#!/bin/sh\ncase \"$1\" in\n"
+                "--version) printf 'g++ (fixture) 16.2.0\\n' ;;\n"
+                "-dumpmachine) printf 'x86_64-linux-gnu\\n' ;;\n"
+                f"-print-file-name=include) printf '{intrinsic}\\n' ;;\n"
+                f"-print-file-name=include-fixed) printf '{fixed}\\n' ;;\n"
+                "esac\n"
+            )
+            wrapper.write_text(f'#!/bin/sh\nexec "{underlying}" "$@"\n')
+            underlying.chmod(0o755)
+            wrapper.chmod(0o755)
+            (support / "orig-cc").write_text(str(gcc) + "\n")
+            (support / "orig-libc-dev").write_text(str(libc) + "\n")
+            (support / "libc-cflags").write_text(f"-idirafter {libc / 'include'} -idirafter {fixed}\n")
+            headers = [gcc / "include/c++/16.2.0/vector", intrinsic / "stddef.h", libc / "include/stdio.h", kernel / "types.h"]
+            for header in headers:
+                header.parent.mkdir(parents=True, exist_ok=True)
+                header.write_text("fixture system header\n")
+            link = libc / "include/linux"
+            link.symlink_to(kernel, target_is_directory=True)
+            dependencies = root / "dependencies"
+            dependencies.mkdir()
+            (dependencies / "package.cmake").write_text("# declared unrelated dependency\n")
+            build = {**runner.capture_dependencies([dependencies]), "toolchain_provenance": runner.capture_toolchain(wrapper, wrapper, {})}
+            captured = {item["absolute_path"] for item in build["toolchain_provenance"]["compilers"]["cxx"]["support_files"]}
+            self.assertTrue({str(path) for path in headers}.issubset(captured))
+            runner.verify_toolchain_provenance(build)
+            self.assertEqual(
+                runner.verify_dependency_usage_attested(build=build, compilation_inputs=[*headers[:-1], link / "types.h"], link_argv=[]),
+                sorted(str(path) for path in headers),
+            )
+            for header in headers:
+                with self.subTest(drift=header):
+                    original = header.read_bytes()
+                    header.write_bytes(original + b"changed\n")
+                    with self.assertRaises(CampaignRunError):
+                        runner.verify_toolchain_provenance(build)
+                    header.write_bytes(original)
+            injected = root / "unattested.hpp"
+            injected.write_text("injected input\n")
+            with self.assertRaises(CampaignRunError):
+                runner.verify_dependency_usage_attested(build=build, compilation_inputs=[injected], link_argv=[])
+            other_kernel = root / "other-kernel/include/linux"
+            other_kernel.mkdir(parents=True)
+            (other_kernel / "types.h").write_bytes(headers[-1].read_bytes())
+            link.unlink()
+            link.symlink_to(other_kernel, target_is_directory=True)
+            with self.assertRaises(CampaignRunError):
+                runner.verify_toolchain_provenance(build)
+            link.unlink()
+            link.symlink_to(kernel, target_is_directory=True)
+            (kernel / "new.h").write_text("new compiler input\n")
+            with self.assertRaises(CampaignRunError):
+                runner.verify_toolchain_provenance(build)
+
+
+    def test_compiler_header_retarget_rejects_an_already_inventoried_terminal(self) -> None:
+        """Include-path meaning must survive even when terminal sets do not change."""
+        for kind in ("file", "directory"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                gcc = root / "gcc"
+                underlying = gcc / "bin/cxx"
+                wrapper = root / "gcc-wrapper/bin/cxx"
+                support = wrapper.parent.parent / "nix-support"
+                libc = root / "libc-dev"
+                include = libc / "include"
+                for path in (underlying.parent, gcc / "lib/gcc", wrapper.parent, support, include):
+                    path.mkdir(parents=True)
+                underlying.write_text(
+                    '#!/bin/sh\ncase "$1" in\n'
+                    "--version) printf 'g++ (fixture) 16.2.0\\n' ;;\n"
+                    "-dumpmachine) printf 'x86_64-linux-gnu\\n' ;;\n"
+                    '-print-file-name=*) printf "%s\\n" "${1#-print-file-name=}" ;;\n'
+                    "esac\n"
+                )
+                wrapper.write_text(f'#!/bin/sh\nexec "{underlying}" "$@"\n')
+                underlying.chmod(0o755)
+                wrapper.chmod(0o755)
+                (support / "orig-cc").write_text(str(gcc) + "\n")
+                (support / "orig-libc-dev").write_text(str(libc) + "\n")
+                if kind == "file":
+                    first, second = include / "a.h", include / "b.h"
+                    selected = include / "selected.h"
+                    targets = (first, second)
+                else:
+                    first, second = include / "a/types.h", include / "b/types.h"
+                    first.parent.mkdir()
+                    second.parent.mkdir()
+                    selected = include / "selected"
+                    targets = (first.parent, second.parent)
+                first.write_text("first header\n")
+                second.write_text("second header\n")
+                selected.symlink_to(targets[0].name, target_is_directory=kind == "directory")
+                build = {"toolchain_provenance": runner.capture_toolchain(wrapper, wrapper, {})}
+                self.assertIn(
+                    {
+                        "absolute_path": str(selected),
+                        "target": targets[0].name,
+                        "resolved_path": str(targets[0]),
+                    },
+                    build["toolchain_provenance"]["compilers"]["cxx"]["support_symlinks"],
+                )
+                runner.verify_toolchain_provenance(build)
+                selected.unlink()
+                selected.symlink_to(targets[1].name, target_is_directory=kind == "directory")
+                with self.assertRaises(CampaignRunError):
+                    runner.verify_toolchain_provenance(build)
+
 
     def test_consumed_symlinked_header_matches_its_attested_resolved_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -30,9 +30,24 @@ foreach(library IN ITEMS "${openssl_crypto}" "${openssl_ssl}")
     endif()
 endforeach()
 
+# HPXConfig supplies HPX_ASIO_ROOT and exports Asio::asio to its consumers. Finding
+# HPX is insufficient if that target's include directory is not recorded too.
+find_package(Asio 1.12.0 REQUIRED MODULE)
+get_target_property(asio_includes Asio::asio INTERFACE_INCLUDE_DIRECTORIES)
+
+# The generated campaign link uses fmt::fmt's split library output even though
+# its package config is found through the development output.
+find_package(fmt 12 CONFIG REQUIRED)
+get_target_property(fmt_library fmt::fmt IMPORTED_LOCATION_RELEASE)
+cmake_path(IS_PREFIX EXPECT_FMT_LIBRARY_DIR "${fmt_library}" NORMALIZE expected_library)
+if(NOT expected_library)
+    message(FATAL_ERROR "fmt::fmt must use the pinned fmt library output")
+endif()
+
 foreach(discovered IN ITEMS
         "${Hwloc_INCLUDE_DIR}" "${hwloc_library}"
-        "${OPENSSL_INCLUDE_DIR}" "${openssl_crypto}" "${openssl_ssl}")
+        "${OPENSSL_INCLUDE_DIR}" "${openssl_crypto}" "${openssl_ssl}"
+        ${asio_includes} "${fmt_library}")
     set(recorded FALSE)
     foreach(prefix IN LISTS CMAKE_PREFIX_PATH)
         cmake_path(IS_PREFIX prefix "${discovered}" NORMALIZE in_prefix)
@@ -41,6 +56,6 @@ foreach(discovered IN ITEMS
         endif()
     endforeach()
     if(NOT recorded)
-        message(FATAL_ERROR "Discovered dependency input is outside the recorded prefixes: ${discovered}")
+        message(SEND_ERROR "Discovered dependency input is outside the recorded prefixes: ${discovered}")
     endif()
 endforeach()
