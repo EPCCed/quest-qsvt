@@ -33,6 +33,13 @@ set_target_properties(unit_tests_approximation_hamiltonian PROPERTIES
 catch_discover_tests(unit_tests_approximation_hamiltonian
 	TEST_PREFIX "unittests.hamiltonian_approximation."
 	WORKING_DIRECTORY "${qsp_polynomial_test_binary_dir}")
+
+add_executable(hamiltonian_actual_output EXCLUDE_FROM_ALL hamiltonian_actual_output.cpp)
+target_link_libraries(hamiltonian_actual_output PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(hamiltonian_actual_output)
+set_target_properties(hamiltonian_actual_output PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${qsp_polynomial_test_binary_dir}")
 target_sources(
 	unit_tests_poly
 	PRIVATE
