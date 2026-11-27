@@ -223,6 +223,9 @@ struct NumericalConstruction final {
 	Eigen::VectorX<Real> coefficients;
 	std::optional<SampledMaximum<Real>> sampled_maximum;
 	std::optional<OptimizerStopping<Real>> optimizer_stopping;
+	/** Unmet producer contract accompanying a complete polynomial. This is
+	 * not an optimizer diagnostic or absence of a minimax proof. */
+	std::optional<Failure> completion_failure;
 };
 
 /** @cond INTERNAL */
@@ -237,6 +240,7 @@ struct Storage final {
 	std::optional<OptimizerStopping<Real>> stopping;
 	std::optional<remez::RemezTermination> termination;
 	std::optional<remez::RemezProofKind> proof_kind;
+	std::optional<Failure> completion_failure;
 	std::size_t bytes{};
 };
 
@@ -329,6 +333,12 @@ class ChebyshevApproximation final {
 	[[nodiscard]] auto optimizer_stopping() const noexcept
 			-> std::optional<OptimizerStopping<Real>> const& {
 		return storage_->stopping;
+	}
+	/** Producer failure retained with its completed polynomial; explicit
+	 * resubmission still uses ordinary synthesis admission. */
+	[[nodiscard]] auto completion_failure() const noexcept
+			-> std::optional<Failure> const& {
+		return storage_->completion_failure;
 	}
 	/** The constructor's stopping outcome, independent of fitting accuracy. */
 	[[nodiscard]] auto optimizer_termination() const noexcept
@@ -491,6 +501,7 @@ namespace detail {
 // Both fixed construction and search reserve the same immutable owner before
 // production. Consuming a complete report never allocates a failure snapshot.
 template <bool RequireConvergence,
+          bool RetainNumericalFailure = false,
           typename Executor,
           typename Algorithm,
           critical_point::interval_real Real,
@@ -565,6 +576,7 @@ template <bool RequireConvergence,
 		} else {
 			storage->error.sampled_maximum = report->sampled_maximum;
 			storage->stopping = report->optimizer_stopping;
+			storage->completion_failure = std::move(report->completion_failure);
 			coefficients = std::move(report->coefficients);
 		}
 		auto const& sampled = storage->error.sampled_maximum;
@@ -589,6 +601,10 @@ template <bool RequireConvergence,
 							       coefficients[index] == Real{};
 						})) {
 			return std::unexpected(Failure{.code = FailureCode::invalid_output});
+		}
+		if constexpr (RequireConvergence && !RetainNumericalFailure) {
+			if (storage->completion_failure)
+				return std::unexpected(std::move(*storage->completion_failure));
 		}
 		storage->polynomial.emplace(std::move(coefficients), 0);
 		return detail::ResultAccess::seal(std::move(storage));

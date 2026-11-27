@@ -697,6 +697,12 @@ auto run_tolerance_search(
 				outcome.last = *candidate;
 				outcome.last_error.reset();
 			}
+			// A complete numerical polynomial may survive an unmet producer
+			// contract. Publish its owner before stopping, without evaluating a
+			// fitting criterion or replacing a previously observed best owner.
+			// Remez optimizer termination remains independent of this metadata.
+			if (candidate->completion_failure())
+				return fail(*candidate->completion_failure());
 			auto observation =
 					detail::observe_criterion(*candidate, function, request.criterion());
 			if (!observation) {
