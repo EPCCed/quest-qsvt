@@ -23,7 +23,8 @@ target_sources(
 )
 
 add_executable(unit_tests_approximation_hamiltonian
-	hamiltonian_approximation_tests.cpp hamiltonian_synthesis_tests.cpp)
+	hamiltonian_approximation_tests.cpp hamiltonian_synthesis_tests.cpp
+	hamiltonian_strategy_tests.cpp)
 target_link_libraries(unit_tests_approximation_hamiltonian PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 	Catch2::Catch2WithMain qsp_solver qsp_utils)
