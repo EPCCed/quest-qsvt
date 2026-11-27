@@ -256,11 +256,57 @@ auto check_sibling_failures(auto executor) -> void {
 	REQUIRE(std::fesetround(original_rounding) == 0);
 }
 
+struct CountingSubmission final {
+	std::shared_ptr<std::atomic_size_t> count;
+	template <typename Executor, typename Function>
+	auto operator()(Executor const& executor, Function function) const {
+		++*count;
+		return hpx::async(executor, std::move(function));
+	}
+};
+
+auto check_real_chunk_dispatch(auto executor) -> void {
+	auto const original_rounding = std::fegetround();
+	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+	for (auto dispatch : {Dispatch::bulk, Dispatch::chunked}) {
+		auto context = graph::make_graph_context(
+				executor, graph::GraphDescriptor{},
+				graph::GraphOptions{.weiss_blocks = {dispatch, 2}});
+		REQUIRE(context);
+		auto registrations = std::make_shared<std::atomic_size_t>();
+		auto modes = std::vector<int>(6);
+		auto function =
+				[&modes](
+						graph::BlockSpec block) -> std::expected<std::size_t, TestFailure> {
+			modes[block.begin] = std::fegetround();
+			static_cast<void>(std::fesetround(FE_TOWARDZERO));
+			return block.begin * 2;
+		};
+		auto result =
+				graph::implementation::submit_inline_bulk_blocks(
+						*context, stage, 10, graph::SemanticNode::weiss_pointwise,
+						join_node, graph::SemanticNode::weiss_pointwise_join,
+						*graph::make_blocks(6, 1), std::vector<graph::GraphEventMetrics>(6),
+						std::make_shared<decltype(function) const>(std::move(function)),
+						CountingSubmission{registrations})
+						.get();
+		REQUIRE(result);
+		CHECK(*result == std::vector<std::size_t>{0, 2, 4, 6, 8, 10});
+		CHECK(registrations->load() == (dispatch == Dispatch::bulk ? 1 : 3));
+		CHECK(std::ranges::all_of(modes,
+		                          [](int value) { return value == FE_DOWNWARD; }));
+		CHECK(std::fegetround() == FE_DOWNWARD);
+		CHECK(context->when_idle().is_ready());
+	}
+	REQUIRE(std::fesetround(original_rounding) == 0);
+}
+
 TEST_CASE("Weiss bulk policy drains zero and partially registered chunks",
           "[unit][qsp][graph][block-policy][failure][lifetime]") {
 	check_partial_submission(hpx::execution::sequenced_executor{});
 	check_join_registration(hpx::execution::sequenced_executor{});
 	check_sibling_failures(hpx::execution::sequenced_executor{});
+	check_real_chunk_dispatch(hpx::execution::sequenced_executor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
 	parameters.mode = hpx::runtime_mode::local;
@@ -277,6 +323,7 @@ TEST_CASE("Weiss bulk policy drains zero and partially registered chunks",
 		check_partial_submission(executor);
 		check_join_registration(executor);
 		check_sibling_failures(executor);
+		check_real_chunk_dispatch(executor);
 	}
 	CHECK(runtime.stop() == 0);
 }

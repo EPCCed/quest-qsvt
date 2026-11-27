@@ -454,7 +454,8 @@ plan. Scheduler descriptors, futures, and chunk ownership are outside that
 explicit-buffer model, as they are for individual leaves.
 
 The selective sender chain is `just`/`bulk`/`then`, inside the recoverably
-scheduled chunk. Error and stopped channels become the existing typed
+scheduled chunk. HPX's [default bulk receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/bulk.hpp)
+runs that scheduler-free input synchronously. Error and stopped channels become the existing typed
 infrastructure failure before conversion to an HPX future; this does not add
 a public cancellation token. Successful joins wait for every sibling and
 select the lowest original block index on failure. Registration or join
