@@ -374,6 +374,83 @@ whole-domain bound. Otherwise the report terminates as `IterationLimit`,
 only chooses the next deterministic candidate and is never a certification
 substitute.
 
+## Explicit numerical barycentric construction
+
+`qsp_approximation_barycentric.hpp` installs the additional static strategy
+`approximation::BarycentricRemez<Real>`. Pass it explicitly to `approximate()`
+or to the tuple of methods in `approximate_tolerance()`. The existing certified
+Remez default is unchanged. A request describes a degree-at-most space, the
+physical interval, fitting set, normalization and strict slack; the strategy
+receives the already scaled target. Its stored Chebyshev coefficients act on
+the standard variable, and `evaluate()` preserves the physical mapping.
+
+The supported objective is unweighted absolute error on one complete real
+interval, with unrestricted parity. Requested even or odd spaces, disconnected
+sets and proper subinterval fitting sets return `unsupported_request`; there
+is no weighted-objective option. Observed symmetry of an unrestricted problem
+does not establish support for a constrained approximation space.
+
+For distinct ordered references, polynomial barycentric weights and the
+alternating residual amplitude cancel the highest interpolation degree in
+exact arithmetic [10]. This implementation uses normalized logarithmic weights
+and compensated sums. Floating-point weights may instead describe a rational
+trial, so a DCT-II conversion constructs the stored Chebyshev polynomial and
+observations compare that polynomial with both the target and trial evaluator.
+Actual stored-polynomial residuals determine reference exchange. Extrema are
+located on a finite grid and refined by a bounded golden search. This search
+does not establish completeness, a uniform fitting-error bound, or a minimax
+optimality certificate. `sampled_maximum` and `optimizer_stopping` remain
+numerical observations; neither is contractivity admission.
+
+`BarycentricRemezOptions` independently limits iterations, sampling, refinement,
+logical work and modeled producer workspace. `resource_plan()` checks a
+conservative tariff before target evaluation or producer allocation. Common
+result ownership, search observations and retained candidates have additional
+limits. Workspace counts explicit scalar buffers and container descriptors,
+excluding allocator, executor and callable storage; it is not an RSS limit.
+Both executor choices run the same ordered numerical leaf under nearest
+rounding and restore the worker's incoming rounding mode.
+
+Malformed or coalescing references produce `invalid_request`.
+Unrepresentable relative weights, ill-conditioned trial evaluations,
+non-finite arithmetic and excessive sampled conversion discrepancy produce
+`construction_failure`. Inadequate extrema, decreasing or stalled exchange,
+and iteration exhaustion produce `nonconvergence`. Stopping requires either
+an observed maximum residual at most `optimizer_tolerance`, or alternating
+reference residuals whose spread from the observed maximum is at most that
+tolerance. This requirement concerns numerical exchange, not the presence of
+a uniform or minimax proof. Representability overflow
+and admitted-budget exhaustion remain `resource_overflow` and `resource_limit`.
+The common explicit retry tuple governs which later strategy may run; no
+implicit degree, method or precision retry is introduced. Once conversion
+validation and residual observations finish, a complete polynomial can survive
+a subsequent failure. Its `completion_failure()` records the unmet producer
+condition. Fixed construction rejects it; search can retain it as `last` and
+stops before a fitting-criterion observation, without replacing a previously
+observed `best`. The function-to-synthesis convenience operation likewise
+stops and retains it only when requested. Explicit resubmission of that retained
+polynomial uses ordinary admission and may succeed.
+
+Completed approximations compose with the ordinary synthesis boundary.
+Classic phase synthesis still requires its projection tolerance to cover
+discarded opposite-parity components. It admits the actual prepared target,
+independently of the constructor's sampled fitting error and stopping rule.
+Optional response analysis remains separate from numerical construction and
+admission. Mixed-parity coefficients can enter
+`make_polynomial_control_request(source.polynomial())` using the control
+route's documented analytic-coefficient interpretation; this does not relabel
+the real Chebyshev response as an identical generalized response.
+
+The focused public tests are
+`test/qsp_tools/solvers/barycentric_construction_tests.cpp`,
+`barycentric_boundary_tests.cpp`, `barycentric_retention_tests.cpp` and
+`barycentric_synthesis_tests.cpp`, together with the installed
+consumer `test/install/qsp_fft_consumer/barycentric.cpp`. The actual-output
+exporter and `test/qsp_tools/solvers/mathematics/barycentric_actual_outputs.wl`
+compare representative converted coefficients against independent
+high-precision equioscillation equations. These numerical comparisons are not
+uniform-error proofs or performance evidence.
+
 ## Solver controls and typed failures
 
 `PipelineOptions<Real>` owns independent approximation, preparation, norm,
@@ -498,6 +575,9 @@ Chebyshev series and relabelling its basis afterward.
 9. Terence Tao and Christoph Thiele,
    [*Nonlinear Fourier Analysis*](https://arxiv.org/abs/1201.5129),
    arXiv:1201.5129v1 (2012).
+10. Ricardo Pachón and Lloyd N. Trefethen,
+    [*Barycentric-Remez algorithms for best polynomial approximation in the chebfun system*](https://doi.org/10.1007/s10543-009-0240-1),
+    *BIT Numerical Mathematics* 49, 721–741 (2009), Theorems 2.1–2.2 and Section 3.
 
 ## Implementation evidence
 
