@@ -162,6 +162,8 @@ TEST_CASE(
 	}
 	auto options = request->options();
 	options.physical_domain = {0, 2};
+	// The validated prototype already contains its original full fitting set.
+	options.fitting_set = {options.physical_domain};
 	auto shifted = FixedDegreeRequest<double>::create(options);
 	REQUIRE(shifted);
 	auto unsupported =
