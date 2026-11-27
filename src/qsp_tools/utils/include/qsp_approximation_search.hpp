@@ -59,6 +59,9 @@ enum class CandidateRetention : std::uint8_t {
  */
 enum class AttemptStatus : std::uint8_t { criterion_not_met, accepted };
 
+/** Explicit degree progression; doubling advances degree zero to one. */
+enum class DegreeSchedule : std::uint8_t { additive, doubling };
+
 /** Compact completed observation; owns no polynomial or constructor report. */
 template <critical_point::interval_real Real>
 struct AttemptRecord final {
@@ -70,16 +73,18 @@ struct AttemptRecord final {
 	AttemptStatus status{AttemptStatus::criterion_not_met};
 };
 
-/** Deterministic progression from construction.degree in degree_step steps. */
+/** Deterministic additive or explicitly selected doubling degree progression. */
 template <critical_point::interval_real Real>
 struct ToleranceOptions final {
 	FixedDegreeOptions<Real> construction;
 	AcceptanceCriterion<Real> criterion;
 	SearchLimits limits;
+	/** Positive additive step; still validated when doubling is selected. */
 	int degree_step{1};
 	CandidateRetention retention{CandidateRetention::none};
 	/** Reserve compact observations for the finite degree schedule. */
 	bool retain_history{};
+	DegreeSchedule degree_schedule{DegreeSchedule::additive};
 };
 
 /** Validated fitting problem and an independent accuracy stopping criterion. */
@@ -91,6 +96,8 @@ class ToleranceRequest final {
 		if (!std::isfinite(options.criterion.tolerance) ||
 		    options.criterion.tolerance < Real{} || options.degree_step <= 0 ||
 		    options.limits.max_degree < 0 ||
+		    (options.degree_schedule != DegreeSchedule::additive &&
+		     options.degree_schedule != DegreeSchedule::doubling) ||
 		    options.limits.max_degree == std::numeric_limits<int>::max() ||
 		    (options.criterion.evidence != AcceptanceEvidence::uniform_bound &&
 		     options.criterion.evidence !=
@@ -110,7 +117,8 @@ class ToleranceRequest final {
 		}
 		return ToleranceRequest{std::move(*fixed), options.criterion,
 		                        options.limits,    options.degree_step,
-		                        options.retention, options.retain_history};
+		                        options.retention, options.retain_history,
+		                        options.degree_schedule};
 	}
 	[[nodiscard]] auto construction() const noexcept
 			-> FixedDegreeRequest<Real> const& {
@@ -126,6 +134,9 @@ class ToleranceRequest final {
 	[[nodiscard]] auto degree_step() const noexcept -> int {
 		return degree_step_;
 	}
+	[[nodiscard]] auto degree_schedule() const noexcept -> DegreeSchedule {
+		return degree_schedule_;
+	}
 	[[nodiscard]] auto retention() const noexcept -> CandidateRetention {
 		return retention_;
 	}
@@ -139,19 +150,21 @@ class ToleranceRequest final {
 	                 SearchLimits limits,
 	                 int degree_step,
 	                 CandidateRetention retention,
-	                 bool retain_history)
+	                 bool retain_history,
+	                 DegreeSchedule degree_schedule)
 			: construction_{std::move(construction)},
 				criterion_{criterion},
 				limits_{limits},
 				degree_step_{degree_step},
 				retention_{retention},
-				retain_history_{retain_history} {}
+				retain_history_{retain_history}, degree_schedule_{degree_schedule} {}
 	FixedDegreeRequest<Real> construction_;
 	AcceptanceCriterion<Real> criterion_;
 	SearchLimits limits_;
 	int degree_step_{};
 	CandidateRetention retention_{};
 	bool retain_history_{};
+	DegreeSchedule degree_schedule_{DegreeSchedule::additive};
 };
 
 /** A search succeeds only when result is present and failure is absent. */
@@ -250,6 +263,34 @@ struct StrategyResult final {
 
 /** @cond INTERNAL */
 namespace detail {
+[[nodiscard]] inline auto next_degree(std::size_t degree, std::size_t step,
+                                      DegreeSchedule schedule)
+		-> std::optional<std::size_t> {
+	if (schedule == DegreeSchedule::additive)
+		return remez::detail::checked_size_sum(degree, step);
+	return degree == 0 ? std::optional<std::size_t>{1U}
+	                   : remez::detail::checked_size_product(degree, 2U);
+}
+
+[[nodiscard]] inline auto degree_schedule_count(std::size_t first,
+                                                std::size_t maximum,
+                                                std::size_t step,
+                                                DegreeSchedule schedule)
+		-> remez::detail::ResourceSize {
+	using Size = remez::detail::ResourceSize;
+	if (first > maximum) return Size{0};
+	if (schedule == DegreeSchedule::additive)
+		return Size{(maximum - first) / step} + 1U;
+	auto count = Size{0};
+	for (auto degree = first; degree <= maximum;) {
+		count = count + 1U;
+		auto next = next_degree(degree, step, schedule);
+		if (!next) return Size{std::nullopt};
+		degree = *next;
+	}
+	return count;
+}
+
 [[nodiscard]] inline auto search_resource_failure(Resource resource,
                                                   std::size_t requested,
                                                   std::size_t available)
@@ -437,7 +478,8 @@ template <critical_point::interval_real Destination,
 			.limits = source.limits(),
 			.degree_step = source.degree_step(),
 			.retention = source.retention(),
-			.retain_history = source.retain_history()};
+			.retain_history = source.retain_history(),
+			.degree_schedule = source.degree_schedule()};
 	promoted.construction.fitting_set.reserve(original.fitting_set().size());
 	std::ranges::transform(
 			original.fitting_set(),
@@ -559,8 +601,8 @@ auto run_tolerance_search(
 	// then check its count and byte products before reserving any storage.
 	auto const history_capacity =
 			total_history_capacity ? Size{*total_history_capacity}
-			: request.retain_history() && degree <= maximum
-			    ? Size{(maximum - degree) / step} + 1U
+			: request.retain_history()
+			    ? degree_schedule_count(degree, maximum, step, request.degree_schedule())
 			    : Size{0};
 	auto const history_bytes =
 			request.retain_history()
@@ -698,7 +740,7 @@ auto run_tolerance_search(
 		} catch (std::length_error const&) {
 			return fail(Failure{.code = FailureCode::allocation_failure});
 		}
-		auto next = remez::detail::checked_size_sum(degree, step);
+		auto next = next_degree(degree, step, request.degree_schedule());
 		if (!next) {
 			return fail(Failure{.code = FailureCode::resource_overflow});
 		}
@@ -821,10 +863,10 @@ template <typename Executor,
 	using Size = remez::detail::ResourceSize;
 	auto const first = static_cast<std::size_t>(request.construction().degree());
 	auto const maximum = static_cast<std::size_t>(request.limits().max_degree);
-	auto const count = request.retain_history() && first <= maximum
-	                       ? (Size{(maximum - first) /
-	                               static_cast<std::size_t>(request.degree_step())} + 1U) *
-	                             sizeof...(Methods)
+	auto const count = request.retain_history()
+	                       ? degree_schedule_count(first, maximum,
+	                             static_cast<std::size_t>(request.degree_step()),
+	                             request.degree_schedule()) * sizeof...(Methods)
 	                       : Size{0};
 	if (!count.value) {
 		outcome.failure = Failure{.code = FailureCode::resource_overflow};
@@ -848,8 +890,22 @@ template <typename Executor,
 				outcome.failure = Failure{.code = FailureCode::unsupported_request};
 			} else {
 				previous_precision = record.precision;
-				detail::run_native_search(executor, method, function, request, allocate,
-				                          outcome, *count.value);
+				if constexpr (requires { method.make_session(); }) {
+					// Nonallocating per-stage state is included in each plan.
+					// Destroy it before a retry or another top-level invocation.
+					auto session = method.make_session();
+					using Session = decltype(session);
+					static_assert(std::same_as<typename Session::real_type, Native>);
+					static_assert(Session::name == Method::name);
+					static_assert(
+							ResourcePlannedConstructor<
+									Session, Executor, std::remove_cvref_t<Function>, Native>);
+					detail::run_native_search(executor, session, function, request,
+					                          allocate, outcome, *count.value);
+				} else {
+					detail::run_native_search(executor, method, function, request,
+					                          allocate, outcome, *count.value);
+				}
 			}
 		} catch (std::bad_alloc const&) {
 			outcome.failure = Failure{.code = FailureCode::allocation_failure};
@@ -912,6 +968,9 @@ template <typename Executor,
  * A plan is an expected value with size_t work_units and peak_bytes, or Failure;
  * it must cover all producer work and simultaneously live producer payload.
  * CertifiedRemez uses the built-in audited resource plan.
+ * An optional nonallocating make_session() returns a constructor with the same
+ * real_type and name for this stage only. Its plan includes its retained state;
+ * that state is destroyed before another method or top-level invocation starts.
  *
  * Only numerical nonconvergence or exhaustion of a method's degree schedule
  * permits the next method. All other typed failures stop the strategy. Every

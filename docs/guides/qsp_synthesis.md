@@ -125,6 +125,10 @@ contractivity margin. `approximate(executor, CertifiedRemez<Real>{}, function,
 request)` explicitly selects the existing certified Remez constructor. A fixed
 degree selects an approximation space; it does not promise application accuracy.
 
+The installed [FFT Chebyshev interpolation strategies](fft_interpolation.md)
+provide explicit extrema-grid and root-grid alternatives for point callables,
+including the same bounded search and synthesis composition paths.
+
 `ChebyshevApproximation` keeps stable Chebyshev coefficients and evaluates them
 using the recorded physical-to-standard affine map. Its fitting set is in
 physical coordinates; its global real admissibility domain is the entire
@@ -188,7 +192,12 @@ Include `qsp_approximation_search.hpp` through `quest_qsvt::qsp_utils` to search
 for an approximation meeting an explicit accuracy criterion. Create a
 `ToleranceRequest<Real>` and call `approximate_tolerance()` with a concrete
 executor, `CertifiedRemez<Real>`, and target. Search starts at
-`construction.degree` and advances by the positive `degree_step`. It returns
+`construction.degree` and defaults to additive progression by the positive
+`degree_step`. Selecting `DegreeSchedule::doubling` through `degree_schedule`
+visits twice the previous degree; degree zero advances to one. The degree cap
+does not insert an off-schedule final candidate. History capacity and resource
+preflight use the selected finite schedule. This choice controls degree
+progression and does not itself cache samples or select an approximator. Search returns
 the first visited degree meeting the criterion within the declared limits;
 it does not promise the smallest possible degree or retry another method.
 
