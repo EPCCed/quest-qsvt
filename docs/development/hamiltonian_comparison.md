@@ -134,14 +134,17 @@ It is a numerical evaluation of an exact-arithmetic truncation theorem;
 the rounded stored polynomial. It never populates `fitting_uniform_upper_bound`.
 Degree, search iterations, coefficient count, logical work, and result bytes
 have explicit limits. Numerical tolerances below a conservative
-`64*epsilon_binary64*(D+1)` resolution floor are unresolved rather than silently
-relaxed. Effective times above `2^20` return an unresolved precision outcome.
+`64*epsilon_Real*(D+1)` resolution floor are unresolved rather than silently
+relaxed. The installed template uses the requested native `Real`; the preserved
+prototype uses binary64. Effective times above `2^20` return an unresolved
+precision outcome.
 
-Integer-order Boost.Math Bessel calls use explicit binary64 evaluation with
-internal promotion disabled and a fixed iteration policy. This comparator
-uses independent calls; repeated recurrence work is not described as an
-overall linear-time constructor. Nonfinite, zero-underflow, and subnormal
-computed coefficients cause a typed failure instead of being silently accepted.
+Integer-order Boost.Math Bessel calls evaluate in native `Real` for the installed
+template and binary64 for the prototype, with internal promotion disabled and
+a fixed iteration policy. Both use independent calls; repeated recurrence work
+is not described as an overall linear-time constructor. For nonzero effective
+time, nonfinite, zero-underflow, and subnormal computed coefficients cause a
+typed failure instead of being silently accepted.
 Construction enters nearest rounding and restores the caller's rounding mode
 on return; the focused regression compares results under both directed modes.
 Reported logical work reserves bounded library iterations and tail operations;

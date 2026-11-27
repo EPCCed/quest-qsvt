@@ -7,11 +7,79 @@
 #include <hpx/runtime_local/run_as_hpx_thread.hpp>
 #include <hpx/runtime_local/runtime_local_fwd.hpp>
 
+#include <cfenv>
+
 namespace app = qsp_tools::approximation;
 namespace execution = qsp_tools::execution;
 namespace solvers = qsp_tools::solvers;
 
 namespace {
+template <typename Executor>
+void check_producer_boundaries(Executor executor) {
+	auto fixed = app::FixedDegreeRequest<double>::create({.degree = 12});
+	REQUIRE(fixed);
+	auto target = app::HamiltonianSine<double>{-1};
+	auto method = app::JacobiAnger<double>{};
+	auto plan = method.resource_plan(*fixed, fixed->degree());
+	REQUIRE(plan);
+	method.options = {.max_work = plan->work_units,
+	                  .max_workspace_bytes = plan->peak_bytes};
+	auto baseline = app::approximate(executor, method, target, *fixed);
+	REQUIRE(baseline);
+	for (auto resource : {app::Resource::logical_work,
+	                      app::Resource::modeled_bytes}) {
+		auto capped = method;
+		if (resource == app::Resource::logical_work)
+			--capped.options.max_work;
+		else
+			--capped.options.max_workspace_bytes;
+		auto failed = app::approximate(executor, capped, target, *fixed);
+		REQUIRE_FALSE(failed);
+		CHECK(failed.error().code == app::FailureCode::resource_limit);
+		REQUIRE(failed.error().exhausted);
+		CHECK(failed.error().exhausted->resource == resource);
+	}
+	auto options = fixed->options();
+	options.max_result_bytes = 1;
+	auto limited = app::FixedDegreeRequest<double>::create(options);
+	REQUIRE(limited);
+	auto failed = app::approximate(executor, method, target, *limited);
+	REQUIRE_FALSE(failed);
+	CHECK(failed.error().code == app::FailureCode::resource_limit);
+	CHECK(failed.error().available_bytes == 1);
+	// Resource retry remains an explicit call on the original request.
+	REQUIRE(app::approximate(executor, method, target, *fixed));
+
+	// Capture after HPX runtime startup and restore the executing thread's mode,
+	// including when a REQUIRE unwinds the test. The pool has one worker.
+	struct RestoreRounding final {
+		Executor executor;
+		int original;
+		~RestoreRounding() {
+			hpx::dataflow(executor,
+			              [mode = original] {
+				              static_cast<void>(std::fesetround(mode));
+			              })
+			    .get();
+		}
+	} restore{
+			executor,
+			hpx::dataflow(executor, [] { return std::fegetround(); }).get()};
+	for (auto mode : {FE_UPWARD, FE_DOWNWARD}) {
+		REQUIRE(hpx::dataflow(executor, [mode] { return std::fesetround(mode); })
+		            .get() == 0);
+		auto actual = app::approximate(executor, method, target, *fixed);
+		REQUIRE(actual);
+		CHECK(actual->coefficients() == baseline->coefficients());
+		CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() == mode);
+		auto unresolved = app::approximate(
+				executor, method, app::HamiltonianSine<double>{1048577}, *fixed);
+		REQUIRE_FALSE(unresolved);
+		CHECK(unresolved.error().code == app::FailureCode::nonconvergence);
+		CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() == mode);
+	}
+}
+
 template <typename Executor, typename Target>
 void check_component(Executor executor,
                      Target target,
@@ -61,6 +129,7 @@ void check_component(Executor executor,
 
 template <typename Executor>
 void check_executor(Executor executor) {
+	check_producer_boundaries(executor);
 	check_component(executor, app::HamiltonianCosine<double>{-0.5},
 	                app::ParityRequirement::even);
 	check_component(executor, app::HamiltonianSine<double>{-0.5},

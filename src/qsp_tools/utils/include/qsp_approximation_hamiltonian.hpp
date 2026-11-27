@@ -188,9 +188,11 @@ struct JacobiAnger final {
 											 auto const sign =
 													 ((n / 2) % 2 == 0 ? Real{1} : Real{-1}) *
 													 (!cosine && tau < Real{} ? Real{-1} : Real{1});
-											 auto const value = request.output_scale() *
-											                    (n == 0 ? Real{1} : Real{2}) * sign *
-											                    bessel;
+											 // Form the bounded Bessel coefficient first: doubling
+											 // the output scale may overflow before it is reduced.
+											 auto const coefficient =
+													 (n == 0 ? Real{1} : Real{2}) * sign * bessel;
+											 auto const value = request.output_scale() * coefficient;
 											 if (!std::isfinite(value) || bessel == Real{} ||
 											     value == Real{} ||
 											     std::fpclassify(value) == FP_SUBNORMAL)
