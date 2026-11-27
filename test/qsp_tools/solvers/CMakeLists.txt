@@ -1,6 +1,23 @@
 get_filename_component(qsp_solvers_test_binary_dir
 	"${CMAKE_CURRENT_BINARY_DIR}" DIRECTORY)
 
+add_executable(unit_tests_approximation_barycentric)
+target_sources(unit_tests_approximation_barycentric
+	PRIVATE barycentric_construction_tests.cpp barycentric_retention_tests.cpp
+		barycentric_boundary_tests.cpp barycentric_synthesis_tests.cpp)
+target_link_libraries(unit_tests_approximation_barycentric
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		Catch2::Catch2WithMain qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_approximation_barycentric)
+catch_discover_tests(unit_tests_approximation_barycentric
+	TEST_PREFIX "unittests.approximation_barycentric.")
+
+# Focused actual production outputs for the independent Wolfram worksheet.
+add_executable(qsp_barycentric_outputs EXCLUDE_FROM_ALL barycentric_actual_output.cpp)
+target_link_libraries(qsp_barycentric_outputs
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options qsp_utils)
+qsp_limit_template_test_compilation(qsp_barycentric_outputs)
+
 add_executable(unit_tests_qsp_solvers)
 target_sources(
 	unit_tests_qsp_solvers

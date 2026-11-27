@@ -1,3 +1,4 @@
+#include "native_barycentric_dispatch.hpp"
 #include "native_constrained_dispatch.hpp"
 #include "native_construction.hpp"
 #include "native_filter_dispatch.hpp"
@@ -7,6 +8,8 @@
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
+	if (request.method == "barycentric_remez")
+		return construct_barycentric(request, executor);
 	if (request.method == "sunderhauf_reciprocal" || request.method == "windowed_inverse")
 		return construct_reciprocal(request, executor);
 	if (request.method == "interpolation_extrema_fft" ||
