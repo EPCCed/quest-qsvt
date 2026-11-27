@@ -1,5 +1,6 @@
 #include "admission.hpp"
 #include "analytic_filters.hpp"
+#include "reciprocals.hpp"
 
 #include <polynomial.hpp>
 #include <qsp_approximation_synthesis.hpp>
@@ -147,6 +148,8 @@ int main() {
 	             "sequenced control admission") ||
 	    !checked(qsp_filter_consumer::verify(qsp_execution::SequencedExecutor{}),
 	             "sequenced analytic filters") ||
+	    !checked(qsp_reciprocal_consumer::verify(qsp_execution::SequencedExecutor{}),
+	             "sequenced reciprocal methods") ||
 	    !checked(run_small_approximation(qsp_execution::SequencedExecutor{}),
 	             "sequenced approximation") ||
 	    !checked(hpx::get_runtime_ptr() == nullptr, "sequenced runtime absence")) {
@@ -176,6 +179,8 @@ int main() {
 		                       "scheduled control admission") &&
 		               checked(qsp_filter_consumer::verify(executor),
 		                       "scheduled analytic filters") &&
+		               checked(qsp_reciprocal_consumer::verify(executor),
+		                       "scheduled reciprocal methods") &&
 		               checked(run_small_approximation(std::move(executor)),
 		                       "scheduled approximation")
 							 ? 0

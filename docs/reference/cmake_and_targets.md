@@ -220,6 +220,7 @@ target below has that baseline unless the availability column says otherwise.
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
 | `documentation_example_qsp_tolerance_search` | Compile the exact tolerance-search guide example. | No additional option. |
 | `documentation_example_qsp_analytic_filters` | Compile the exact analytic-filter construction and synthesis example. | No additional option. |
+| `documentation_example_qsp_reciprocals` | Compile the exact physical-reciprocal construction and synthesis example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
 | `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | The configured `Python3_EXECUTABLE` and installed oracle dependencies. |
 | `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. Validation prefers canonical `clang-format-22` and falls back to a plain `clang-format` executable for platforms that install version 22 without a major suffix. |

@@ -119,6 +119,8 @@ exercise this boundary under both supported executors.
 
 The installed [analytic filter strategies](analytic_filters.md) provide explicit
 sign, central-pass window, and isolated-peak constructors for this interface.
+The [reciprocal strategies](reciprocal_approximation.md) add an explicit odd
+inverse and a windowed inverse for physical spectra separated from zero.
 
 Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
 target to construct and inspect an approximation independently. In namespace

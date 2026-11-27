@@ -30,6 +30,8 @@ premises matter:
   classic phases, and generalized controls.
 - [FFT interpolation](guides/fft_interpolation.md) — explicit Chebyshev grids,
   bounded approximation search, and synthesis composition.
+- [Reciprocal approximation](guides/reciprocal_approximation.md) — physical
+  inverse promises, explicit constructors, and actual-target admission.
 - [Interval library guide](intervals.md) — strict directed rounding, interval
   values, parsing, formatting, and supported operations.
 

@@ -1,9 +1,11 @@
 # Reciprocal comparison prototypes
 
-The reciprocal constructors in `test/qsp_tools/benchmarks/approximation/` are
-build-tree comparison tools. They use the existing fixed-degree approximation
-boundary and mandatory admission of the actual stored target. They add no
-installed constructor API, rational transform, or default selection.
+The reciprocal comparison adapters in `test/qsp_tools/benchmarks/approximation/`
+are preserved build-tree tools. Their coefficient kernels are now shared with
+the [installed reciprocal strategies](../guides/reciprocal_approximation.md).
+The following records the original comparison interpretation and provenance;
+production support does not depend on a performance campaign or change the
+default method. Actual stored targets still require normal admission.
 
 ## Physical promise and explicit reciprocal
 
