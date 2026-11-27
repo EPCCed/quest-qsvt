@@ -150,3 +150,29 @@ TEST_CASE("Explicit block plans separate scheduling weight from partition work",
 					}) == 3);
 	}
 }
+
+TEST_CASE("Weiss batching does not bypass weighted admission",
+          "[unit][qsp][graph][block-policy][resources]") {
+	using Dispatch = qsp_tools::execution::BlockDispatch;
+	for (auto dispatch : {Dispatch::bulk, Dispatch::chunked}) {
+		auto context = graph::make_graph_context(
+				hpx::execution::sequenced_executor{}, graph::GraphDescriptor{},
+				graph::GraphOptions{.transient_workspace_capacity = 1,
+				                    .weiss_blocks = {dispatch, 3}});
+		REQUIRE(context);
+		auto submitted = graph::submit_blocks(
+				*context, graph::StageId::completion, 10,
+				graph::SemanticNode::weiss_residual,
+				node(graph::StageId::completion, 20),
+				graph::SemanticNode::weiss_pointwise_join, 6, 1,
+				[](graph::BlockSpec) { return std::size_t{1}; },
+				[](graph::BlockSpec block) -> std::expected<std::size_t, TestFailure> {
+					return block.begin;
+				});
+		auto result = submitted.get();
+		REQUIRE(result);
+		CHECK(*result == std::vector<std::size_t>{0, 1, 2, 3, 4, 5});
+		CHECK(context->gate().high_water() == 1);
+		CHECK(context->gate().available() == 1);
+	}
+}

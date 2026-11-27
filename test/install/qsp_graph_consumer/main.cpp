@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace qsp_execution = qsp_tools::execution;
 namespace qsp_solvers = qsp_tools::solvers;
@@ -122,17 +123,56 @@ struct EndpointLine final {
 [[nodiscard]] auto run_small_pipeline(qsp_execution::QSPExecutor auto executor)
 		-> bool {
 	using Scalar = std::complex<double>;
-	auto request = qsp_solvers::make_polynomial_phase_request(
-			qsp_tools::polynomial::Chebyshev<Scalar>{
-					{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0});
-	if (!request) {
-		return false;
+	using Dispatch = qsp_execution::BlockDispatch;
+	auto baseline = std::vector<double>{};
+	for (auto dispatch :
+	     {Dispatch::individual, Dispatch::bulk, Dispatch::chunked}) {
+		auto options = qsp_solvers::PipelineOptions<double>{};
+		options.completion.block_execution = {dispatch, 2};
+		options.retention.source = true;
+		options.retention.completion = true;
+		auto polynomial = qsp_tools::polynomial::Chebyshev<Scalar>{
+				{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
+		auto request =
+				qsp_solvers::make_polynomial_phase_request(polynomial, options);
+		if (!request)
+			return false;
+		auto result = qsp_solvers::run_qsp(executor, std::move(*request));
+		if (!result || !result->numerical || result->execution_failure ||
+		    !result->retained || !result->retained->completion)
+			return false;
+		auto const& values = result->numerical->phases.values();
+		if (values.empty())
+			return false;
+		if (baseline.empty())
+			baseline.assign(values.begin(), values.end());
+		else if (!std::ranges::equal(values, baseline))
+			return false;
+
+		// A later resource rejection preserves the completed Weiss artifact.
+		options.nlft.max_resident_bytes = 1;
+		auto limited =
+				qsp_solvers::make_polynomial_phase_request(polynomial, options);
+		if (!limited)
+			return false;
+		auto failed = qsp_solvers::run_qsp(executor, std::move(*limited));
+		if (failed || failed.error().location().stage !=
+		                  qsp_solvers::PipelineStage::inverse_nlft)
+			return false;
+		auto evidence = failed.error().available_evidence();
+		if (!evidence || !evidence->source || !evidence->completion ||
+		    evidence->completion->resources().work() !=
+		        result->retained->completion->resources().work())
+			return false;
+		if (!(evidence->completion->factor().coeffs_dense().array() ==
+		      result->retained->completion->factor().coeffs_dense().array())
+		         .all())
+			return false;
+		options.completion.block_execution.blocks_per_chunk = 0;
+		if (qsp_solvers::make_polynomial_phase_request(polynomial, options))
+			return false;
 	}
-	auto result = qsp_solvers::run_qsp(std::move(executor), std::move(*request));
-	if (!result) {
-		return false;
-	}
-	return result->numerical && !result->numerical->phases.values().empty();
+	return true;
 }
 
 }  // namespace

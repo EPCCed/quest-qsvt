@@ -2409,7 +2409,8 @@ template <graph::GraphExecutor Executor,
 		auto context = graph::make_graph_context(
 				std::move(executor), root, requested_workers, effective_workers,
 				graph::GraphOptions{.transient_workspace_capacity =
-				                        options.max_graph_transient_workspace_bytes},
+				                        options.max_graph_transient_workspace_bytes,
+				                    .weiss_blocks = options.completion.block_execution},
 				std::move(observer));
 		if (!context) {
 			auto const& cause = context.error();
