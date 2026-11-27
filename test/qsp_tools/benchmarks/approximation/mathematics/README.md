@@ -67,3 +67,14 @@ coefficients as exact rationals and compares coefficient sums and independent
 Chebyshev evaluations. The seventh test accepts a known polynomial and rejects
 a perturbed coefficient. Auditing actual campaign outputs remains a separate
 required execution; the synthetic test makes no native-result claim.
+
+The reciprocal prototype has separate `reciprocal-reference.wl` exact checks
+and `native-reciprocal-reference.wl` numerical references. Run
+`reciprocal-exact-checks.wls OUTPUT.json` for the former and
+`reciprocal-native-analysis.wls INPUT.json FRESH_OUTPUT_DIRECTORY` for the
+frozen auditor's actual native rows. The sibling
+`verify_reciprocal_mathematics.py` requires complete report artifacts and
+matching source/input hashes outside the kernel. Its coefficient discrepancy
+threshold is a numerical diagnostic; the sampled observations and reference
+agreement do not establish uniform error bounds. See the
+[reciprocal comparison manual](../../../../../docs/development/reciprocal_comparison.md).
