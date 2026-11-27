@@ -42,6 +42,20 @@ void both_executors(Check check) {
 template <app::ConstrainedMethod Method, typename Executor>
 void check_limits_and_rounding(Executor executor) {
 	INFO("method: " << app::ConstrainedMinimax<Method>::name);
+	// Capture the executing thread after runtime startup. The scheduled path
+	// has one worker, so setup, construction and observation address that worker.
+	struct RestoreWorkerRounding final {
+		Executor executor;
+		int original;
+		~RestoreWorkerRounding() {
+			hpx::dataflow(executor, [mode = original] {
+				static_cast<void>(std::fesetround(mode));
+			}).get();
+		}
+	} worker_restore{executor, hpx::dataflow(executor, [] {
+															 return std::fegetround();
+														 }).get()};
+	REQUIRE(worker_restore.original != -1);
 	auto method = app::ConstrainedMinimax<Method>{};
 	method.options.global_bound = 0.75;
 	method.options.sampling_nodes = 5;
@@ -128,6 +142,34 @@ void check_limits_and_rounding(Executor executor) {
 		REQUIRE_FALSE(throwing);
 		CHECK(throwing.error().code == app::FailureCode::construction_failure);
 		CHECK(std::fegetround() == mode);
+	}
+	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+	for (auto mode : {FE_UPWARD, FE_DOWNWARD}) {
+		REQUIRE(hpx::dataflow(executor, [mode] {
+							return std::fesetround(mode);
+						}).get() == 0);
+		// Verify the setup independently before attributing later changes to
+		// the producer rather than executor scheduling behavior.
+		REQUIRE(hpx::dataflow(executor, [] { return std::fegetround(); }).get() ==
+		        mode);
+		auto result = app::approximate(executor, method, target, *request);
+		REQUIRE(result);
+		CHECK(result->coefficients().isApprox(reference->coefficients(), 0));
+		CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() ==
+		      mode);
+		auto throwing_callback_nearest = false;
+		auto throwing = app::approximate(
+				executor, method,
+				[&](double) -> double {
+					throwing_callback_nearest = std::fegetround() == FE_TONEAREST;
+					throw std::runtime_error{"declared worker callback failure"};
+				},
+				*request);
+		REQUIRE_FALSE(throwing);
+		CHECK(throwing_callback_nearest);
+		CHECK(throwing.error().code == app::FailureCode::construction_failure);
+		CHECK(hpx::dataflow(executor, [] { return std::fegetround(); }).get() ==
+		      mode);
 	}
 }
 
