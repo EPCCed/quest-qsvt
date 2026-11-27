@@ -18,11 +18,6 @@ DEFAULT_COMMITTED = Path("src/io/json_reader/src/pennylane_inverse_catalog.cpp")
 GENERATOR = Path(__file__).with_name("gen_pennylane_inverse_catalog.py")
 
 
-def canonical_clang_format() -> str | None:
-    """Prefer the formatter major used for the committed generated source."""
-    return shutil.which("clang-format-22") or shutil.which("clang-format")
-
-
 def shard_dir(path: Path) -> Path:
     return path.parent / path.stem
 
@@ -36,7 +31,9 @@ def generated_files(path: Path) -> list[Path]:
     return files
 
 
-def compare_files(expected_root: Path, actual_root: Path) -> tuple[bool, str]:
+def compare_files(
+    expected_root: Path, actual_root: Path, clang_format: Path
+) -> tuple[bool, str]:
     expected_files = {
         file.relative_to(expected_root.parent): file for file in generated_files(expected_root)
     }
@@ -54,8 +51,13 @@ def compare_files(expected_root: Path, actual_root: Path) -> tuple[bool, str]:
 
     diffs: list[str] = []
     for relative in sorted(expected_files):
-        expected = expected_files[relative].read_text(encoding="utf-8").splitlines()
-        actual = actual_files[relative].read_text(encoding="utf-8").splitlines()
+        expected, actual = (
+            subprocess.check_output(
+                [str(clang_format), f"--style=file:{REPO_ROOT / '.clang-format'}", str(path)],
+                text=True,
+            ).splitlines()
+            for path in (expected_files[relative], actual_files[relative])
+        )
         if expected == actual:
             continue
         diffs.append(
@@ -79,10 +81,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--clang-format",
         type=Path,
-        default=canonical_clang_format(),
+        default=shutil.which("clang-format"),
         help=(
-            "clang-format executable used to canonicalize regenerated C++ "
-            "(version 22 preferred)"
+            "platform clang-format executable used to format both committed "
+            "and regenerated C++ for comparison"
         ),
     )
     return parser.parse_args()
@@ -105,16 +107,7 @@ def main() -> int:
                 str(tmp_path),
             ]
         )
-        subprocess.check_call(
-            [
-                str(args.clang_format),
-                f"--style=file:{REPO_ROOT / '.clang-format'}",
-                "-i",
-                *(str(path) for path in generated_files(tmp_path)),
-            ]
-        )
-
-        matches, diff = compare_files(args.committed, tmp_path)
+        matches, diff = compare_files(args.committed, tmp_path, args.clang_format)
         if matches:
             print("Pennylane inverse catalog matches committed source.")
             return 0

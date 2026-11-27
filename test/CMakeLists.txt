@@ -58,6 +58,11 @@ add_test(
 	COMMAND "${Python3_EXECUTABLE}"
 		"${CMAKE_CURRENT_SOURCE_DIR}/data/test_oracle_comparison.py"
 )
+add_test(
+	NAME tooling.inverse_catalog_formatter
+	COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/data/test_inverse_catalog_formatter.py"
+)
 
 if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
 	add_test(
