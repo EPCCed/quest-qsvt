@@ -219,7 +219,14 @@ let
     ++ [ dependencies.openssl (lib.getLib dependencies.openssl) ]
     # HPX's public targets also export Asio headers to consumers.
     ++ [ dependencies.asio ];
+  # The generated inverse catalog has a canonical formatter independent of the
+  # compiler toolchain. Expose only its versioned command, preserving Clang 23
+  # compiler tools on Darwin and the selected compiler/runtime dependencies.
+  catalogFormatter = pkgs.writeShellScriptBin "clang-format-22" ''
+    exec ${pkgs.llvmPackages_22.clang-tools}/bin/clang-format "$@"
+  '';
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
+    ++ [ catalogFormatter ]
     ++ (with dependencies; [ python graphviz mermaid browser ])
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia

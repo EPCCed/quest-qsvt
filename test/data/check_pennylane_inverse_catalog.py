@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import re
 import shutil
 import subprocess
 import sys
@@ -82,7 +83,7 @@ def parse_args() -> argparse.Namespace:
         default=canonical_clang_format(),
         help=(
             "clang-format executable used to canonicalize regenerated C++ "
-            "(version 22 preferred)"
+            "(version 22 required)"
         ),
     )
     return parser.parse_args()
@@ -91,7 +92,23 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     if args.clang_format is None:
-        print("clang-format is required to validate the generated C++ catalog")
+        print("clang-format 22 is required to validate the generated C++ catalog")
+        return 2
+    try:
+        version = subprocess.check_output(
+            [str(args.clang_format), "--version"],
+            stderr=subprocess.STDOUT,
+            text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Cannot query clang-format 22 executable {args.clang_format}: {error}")
+        return 2
+    major = re.search(r"\bclang-format version (\d+)(?:\.|\s|$)", version)
+    if major is None or int(major.group(1)) != 22:
+        print(
+            "clang-format 22 is required to validate the generated C++ catalog; "
+            f"{args.clang_format} reports {version!r}"
+        )
         return 2
     with tempfile.TemporaryDirectory(prefix="pennylane_inverse_catalog_") as tmp_name:
         tmp_path = Path(tmp_name) / "pennylane_inverse_catalog.cpp"
