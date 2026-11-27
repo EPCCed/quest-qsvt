@@ -15,7 +15,7 @@ protocol behavior without running timing campaigns. The three native targets
 `unit_tests_nlft_bench_campaign` remain explicitly buildable when the option is
 `OFF`, with `EXCLUDE_FROM_ALL` and no corresponding CTest registrations;
 `ON` includes them in `ALL`. See the
-[target reference](../reference/cmake_and_targets.md#useful-build-targets-and-availability)
+[target reference](../reference/cmake_and_targets.md)
 for the exact registrations. The explicit approximation harness and
 method-validation tools retain their separate availability.
 
