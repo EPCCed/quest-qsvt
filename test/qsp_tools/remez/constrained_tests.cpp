@@ -103,7 +103,7 @@ void check_distinct_physical_singletons(Executor executor) {
 	// physical points remain distinct target constraints at the same y.
 	CHECK(first != 0);
 	CHECK(request->domain_map().standard_argument(first) == 1);
-	CHECK(request->domain_map().standard_argument(0) == 1);
+	CHECK(request->domain_map().standard_argument(0.0) == 1);
 	auto method = app::ConstrainedMinimax<Method>{};
 	method.options.global_bound = 0.75;
 	method.options.sampling_nodes = 2;
