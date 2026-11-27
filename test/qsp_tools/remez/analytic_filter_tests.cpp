@@ -35,7 +35,7 @@ void check_reference(Strategy strategy, Target target,
 	auto result = app::approximate(hpx::execution::sequenced_executor{}, strategy,
 	                               target, *request);
 	REQUIRE(result);
-	REQUIRE(result->coefficients().size() == Count);
+	REQUIRE(result->coefficients().size() == static_cast<Eigen::Index>(Count));
 	for (std::size_t j = 0; j < Count; ++j) {
 		CHECK_THAT(result->coefficients()[static_cast<Eigen::Index>(j)],
 		           Catch::Matchers::WithinAbs(0.9375 * reference[j], 4e-15));
@@ -49,6 +49,32 @@ void check_reference(Strategy strategy, Target target,
 	CHECK_FALSE(result->error().uniform_upper_bound);
 	CHECK_FALSE(result->error().minimax_gap);
 	CHECK_FALSE(result->error().sampled_maximum);
+}
+
+TEST_CASE("Installed analytic filters keep native scalar precision",
+          "[unit][remez][production_filters]") {
+	auto check = []<typename Real>() {
+		auto request = app::FixedDegreeRequest<Real>::create(
+				{.degree = 7,
+				 .fitting_set = {{Real{-1}, Real{-0.25}}, {Real{0.25}, Real{1}}},
+				 .strict_slack = Real{0.0625},
+				 .parity = app::ParityRequirement::odd});
+		REQUIRE(request);
+		auto result = app::approximate(hpx::execution::sequenced_executor{},
+		                               app::ErfSign<Real>{.smoothing = Real{2}},
+		                               app::SignTarget<Real>{.transition_width = Real{0.5}},
+		                               *request);
+		REQUIRE(result);
+		CHECK(result->producing_precision() == app::ScalarPrecision::of<Real>());
+		CHECK(result->stored_precision() == app::ScalarPrecision::of<Real>());
+		constexpr auto reference = Real{0.9375} *
+		                           static_cast<Real>(1.182039490698208639418717032746348L);
+		CHECK(std::abs(result->coefficients()[1] - reference) <=
+		      Real{24} * std::numeric_limits<Real>::epsilon());
+	};
+	check.operator()<float>();
+	check.operator()<double>();
+	check.operator()<long double>();
 }
 }  // namespace
 
