@@ -45,6 +45,7 @@ target_sources(
 				 include/remez.hpp
 				 include/qsp_approximation.hpp
 				 include/qsp_approximation_search.hpp
+				 include/qsp_approximation_barycentric.hpp
 				 include/critical_points.hpp
 				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
