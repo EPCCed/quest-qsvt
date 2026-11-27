@@ -1,8 +1,14 @@
 #include "native_construction.hpp"
+#include "native_filter_dispatch.hpp"
 #include "native_hamiltonian_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
+	if (request.method == "lin_tong_isolated" ||
+	    request.method == "rule_gaussian_sign" || request.method == "erf_sign" ||
+	    request.method == "erf_window" ||
+	    request.method == "rule_gaussian_window")
+		return construct_filter(request, executor);
 	if (request.method.starts_with("jacobi_anger_"))
 		return construct_hamiltonian(request, executor);
 	return construction(request, executor);
