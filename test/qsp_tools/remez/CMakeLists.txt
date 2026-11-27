@@ -60,7 +60,7 @@ target_link_libraries(unit_tests_approximation_filters
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
-		quest_qsvt::qsp_solver
+		qsp_solver
 )
 qsp_limit_template_test_compilation(unit_tests_approximation_filters)
 set_target_properties(unit_tests_approximation_filters
@@ -73,4 +73,16 @@ catch_discover_tests(unit_tests_approximation_filters
 	OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/.."
 	OUTPUT_PREFIX "unittests.approximation_filters."
 	OUTPUT_SUFFIX .xml
+)
+
+# Focused actual production outputs for the independent Wolfram worksheet.
+# This executable performs no benchmark or performance measurement.
+add_executable(qsp_analytic_filter_outputs EXCLUDE_FROM_ALL analytic_filter_outputs.cpp)
+target_link_libraries(qsp_analytic_filter_outputs
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		qsp_solver
+)
+qsp_limit_template_test_compilation(qsp_analytic_filter_outputs)
+set_target_properties(qsp_analytic_filter_outputs
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
 )
