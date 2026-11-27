@@ -8,7 +8,7 @@ The original `constrained_lp` and `constrained_exchange` campaign adapters are
 preserved in the [common campaign harness](approximation_comparison.md).
 Their numerical algorithms are also available as explicitly selected installed
 `ConstrainedMinimax` strategies; see the
-[public construction guide](../guides/qsp_synthesis.md#explicit-constrained-construction).
+[public construction guide](../guides/qsp_synthesis.md).
 The detailed campaign fields and measurement protocol below describe those
 original adapters. Large comparison campaigns and performance-based selection
 are deferred and are not production acceptance requirements. Both algorithms
