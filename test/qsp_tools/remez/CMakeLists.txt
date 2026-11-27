@@ -51,3 +51,14 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+
+add_executable(unit_tests_approximation_interpolation interpolation_tests.cpp)
+target_link_libraries(unit_tests_approximation_interpolation PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+	Catch2::Catch2WithMain quest_qsvt::qsp_solver quest_qsvt::qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_approximation_interpolation)
+set_target_properties(unit_tests_approximation_interpolation PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+catch_discover_tests(unit_tests_approximation_interpolation
+	TEST_PREFIX "unittests.interpolation."
+	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
