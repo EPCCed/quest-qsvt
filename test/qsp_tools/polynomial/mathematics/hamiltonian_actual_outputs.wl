@@ -17,8 +17,8 @@ hex[s_String] := Module[{u = ToLowerCase[s], sign = 1, parts, digits, exponent},
     16^If[Length[digits] == 2, StringLength[digits[[2]]], 0]];
 hex[_] := (need[False, "missing hexadecimal scalar"]);
 bound["factorial", u_, d_] := Log[4] + d Log[u/2] - LogGamma[d + 1];
-bound["kapteyn", u_, d_] := Log[2] - d ArcCosh[d/u] + Sqrt[d^2-u^2]
-  - Log[1-Exp[-ArcCosh[d/u]]];
+bound["kapteyn", u_, d_] := (Log[2] - d ArcCosh[d/u] + Sqrt[d^2-u^2]
+  - Log[1-Exp[-ArcCosh[d/u]]]);
 coefficients[t_, degree_, wp_] := N[Table[
   If[n == 0, 1, 2] (-I)^n BesselJ[n, t], {n, 0, degree}], wp];
 auditTail[row_] := Module[{kind = row["bound"], u = hex[row["effective_time"]],
@@ -86,6 +86,8 @@ result = CheckAbort[Check[Catch[TimeConstrained[MemoryConstrained[Module[
   need[identities === Sort[Tuples[{{"factorial","kapteyn"},{1,4,16,64,128}}]],
     "duplicate or missing tail case"];
   formulaChecks = {
+    (* acosh(5/3)=log(3), so the complete majorant is exp(4)/81. *)
+    FullSimplify[bound["kapteyn",3,5] == 4-4 Log[3]],
     FullSimplify[D[z ArcCosh[z/u]-Sqrt[z^2-u^2],z] == ArcCosh[z/u],
       Assumptions -> z > u > 0],
     FullSimplify[1-Exp[-ArcTanh[v]] == 2v/(1+v+Sqrt[1-v^2]),
