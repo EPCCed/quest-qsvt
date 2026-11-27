@@ -125,7 +125,7 @@ for workers in (0,2,4):
         'requested_workers':workers or None,'effective_workers':workers or 1,
         'scheduler':'local-priority-fifo' if workers else None,'pool':'default' if workers else None}
     runs.append({'id':f'hpx-{workers}' if workers else 'sequenced','build_id':build['id'],
-        'executor':ex,'affinity':'cpu-set:'+','.join(map(str,cpus[:workers or 1])),
+        'executor':ex,'affinity':runner._canonical_cpu_affinity(set(cpus[:workers or 1])),
         'record_kinds':['timing','rss'],'environment':contract.canonical_run_environment(ex)})
 cases=[];raw_cases=[]
 for degree in (16,512,2048):
