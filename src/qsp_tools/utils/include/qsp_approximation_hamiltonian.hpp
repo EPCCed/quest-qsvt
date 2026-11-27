@@ -202,4 +202,198 @@ struct JacobiAnger final {
 	}
 };
 
+/** Exact-arithmetic tail theorem to evaluate numerically, without
+ * certification. */
+enum class JacobiAngerTail : std::uint8_t { factorial, kapteyn };
+
+/** Limits for explicit unscaled truncation-tail degree selection. */
+template <critical_point::interval_real Real>
+struct JacobiAngerTailOptions final {
+	Real tolerance{Real{1e-6}};
+	int max_degree{256};
+	std::size_t max_iterations{1024};
+	/** Prepaid scalar-operation tariff of 128 units per examined order. */
+	std::size_t max_work{std::size_t{1} << 50U};
+};
+
+/** A fixed request and a separately scoped numerical truncation observation. */
+template <critical_point::interval_real Real>
+struct JacobiAngerDegreeSelection final {
+	FixedDegreeRequest<Real> request;
+	JacobiAngerTail bound{};
+	Real effective_time{};
+	std::size_t first_omitted_order{};
+	/** Log of the unscaled theorem estimate, not an outward-rounded bound.
+	 * Negative infinity denotes the exact zero-time branch. */
+	Real log_tail_estimate{};
+	std::size_t charged_work{};
+};
+
+/**
+ * Numerically evaluate a truncation majorant in the log domain.
+ * first_omitted_order=d means retained degree d-1, with 1<=d<=INT_MAX.
+ * For u=abs(effective_time)>0 the factorial domain is d>=u and the Kapteyn
+ * domain is d>u. Zero effective time returns exact log(0)=-infinity.
+ * Negative/nonfinite magnitudes or an invalid domain return invalid_request;
+ * unresolved native precision returns nonconvergence. Nearest rounding is
+ * restored on return. Neither this estimate nor its finite evaluation is a
+ * certified error bound for rounded coefficients, physical time or synthesis.
+ * See Pocrnic--Motlagh, arXiv:2608.02734v1, Lemma 3, and Low--Chuang,
+ * arXiv:1610.06546v3, Sec. 6, for the underlying exact-arithmetic estimates.
+ */
+template <JacobiAngerTail Bound, critical_point::interval_real Real>
+	requires(Bound == JacobiAngerTail::factorial ||
+	         Bound == JacobiAngerTail::kapteyn)
+[[nodiscard]] auto jacobi_anger_log_tail(Real effective_time_magnitude,
+                                         std::size_t first_omitted_order)
+		-> std::expected<Real, Failure> {
+	auto const u = effective_time_magnitude;
+	if (!std::isfinite(u) || u < Real{} || first_omitted_order == 0 ||
+	    first_omitted_order >
+	        static_cast<std::size_t>(std::numeric_limits<int>::max()))
+		return std::unexpected(Failure{.code = FailureCode::invalid_request});
+	auto rounding = remez::detail::NearestRoundingGuard::create();
+	if (!rounding)
+		return std::unexpected(Failure{.code = FailureCode::construction_failure,
+		                               .remez_cause = rounding.error()});
+	auto const order = static_cast<Real>(first_omitted_order);
+	if (static_cast<std::size_t>(order) != first_omitted_order)
+		return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+	if (Bound == JacobiAngerTail::kapteyn ? order <= u : order < u)
+		return std::unexpected(Failure{.code = FailureCode::invalid_request});
+	auto logarithm = -std::numeric_limits<Real>::infinity();
+	if (u != Real{}) {
+		if constexpr (Bound == JacobiAngerTail::factorial) {
+			// 2 sum_{k>=d} |J_k(u)| <= 4 (u/2)^d/d! for d>=max(1,u).
+			logarithm = std::log(Real{4}) +
+			            order * (std::log(u) - std::log(Real{2})) -
+			            std::lgamma(order + Real{1});
+		} else {
+			auto const ratio = u / order;
+			auto const v =
+					std::sqrt((order - u) / order) * std::sqrt(Real{1} + ratio);
+			auto difference = Real{};
+			if (v < Real{0.25}) {
+				// atanh(v)-v has positive terms. The omitted exact remainder
+				// after these 32 terms is below 2^-139 for v<1/4.
+				auto power = v * v * v;
+				for (unsigned k = 1; k <= 32; ++k) {
+					difference += power / static_cast<Real>(2U * k + 1U);
+					power *= v * v;
+				}
+			} else {
+				difference = std::log(order) - std::log(u) + std::log1p(v) - v;
+			}
+			auto const denominator_log =
+					std::log(Real{2} * v) - std::log1p(v + ratio);
+			logarithm = std::log(Real{2}) - order * difference - denominator_log;
+		}
+		if (!std::isfinite(logarithm))
+			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+	}
+	if (auto restored = rounding->restore(); !restored)
+		return std::unexpected(Failure{.code = FailureCode::construction_failure,
+		                               .remez_cause = restored.error()});
+	return logarithm;
+}
+
+/**
+ * Select a degree, preserving all prototype requirements except its degree.
+ * Search begins at first omitted order floor(abs(alpha*time))+1 and advances
+ * consecutively under explicit work/iteration/degree caps. The tolerance is
+ * unscaled truncation accuracy: it is not the stored-polynomial fitting error.
+ * Nonzero-time requests below 64*epsilon*(degree+1) return nonconvergence as an
+ * explicit numerical resolution boundary, not a proved forward-error bound.
+ * Both signs of zero select exact degree zero without search work. No implicit
+ * precision, method or resource retry occurs; use the returned request with
+ * JacobiAnger and the normal synthesis/admission entry points.
+ */
+template <JacobiAngerTail Bound,
+          critical_point::interval_real Real,
+          HamiltonianComponent Component>
+	requires(Bound == JacobiAngerTail::factorial ||
+	         Bound == JacobiAngerTail::kapteyn)
+[[nodiscard]] auto select_jacobi_anger_degree(
+		HamiltonianTarget<Real, Component> const& target,
+		FixedDegreeRequest<Real> const& prototype,
+		JacobiAngerTailOptions<Real> options = {})
+		-> std::expected<JacobiAngerDegreeSelection<Real>, Failure> {
+	if (!std::isfinite(target.physical_time) ||
+	    !std::isfinite(options.tolerance) || !(options.tolerance > Real{}) ||
+	    options.max_degree < 0 ||
+	    options.max_degree == std::numeric_limits<int>::max())
+		return std::unexpected(Failure{.code = FailureCode::invalid_request});
+	auto const parity = prototype.options().parity;
+	constexpr bool cosine = Component == HamiltonianComponent::cosine;
+	if (!JacobiAnger<Real>{}.supports(prototype) ||
+	    (Component != HamiltonianComponent::cosine &&
+	     Component != HamiltonianComponent::sine) ||
+	    (parity != ParityRequirement::unrestricted &&
+	     parity != (cosine ? ParityRequirement::even : ParityRequirement::odd)))
+		return std::unexpected(Failure{.code = FailureCode::unsupported_request});
+	auto rounding = remez::detail::NearestRoundingGuard::create();
+	if (!rounding)
+		return std::unexpected(Failure{.code = FailureCode::construction_failure,
+		                               .remez_cause = rounding.error()});
+	auto const tau = target.physical_time * prototype.domain_map().scale();
+	auto const u = std::abs(tau);
+	if (!std::isfinite(tau) || u > Real{1048576} ||
+	    (target.physical_time != Real{} && tau == Real{}))
+		return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+	auto order = std::size_t{1};
+	auto work = std::size_t{};
+	auto logarithm = -std::numeric_limits<Real>::infinity();
+	if (u != Real{}) {
+		if (options.tolerance < Real{64} * std::numeric_limits<Real>::epsilon())
+			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+		// u is bounded before conversion; d is a first omitted Bessel order.
+		order = static_cast<std::size_t>(std::floor(u)) + 1U;
+		auto const cap = static_cast<std::size_t>(options.max_degree) + 1U;
+		auto accepted = false;
+		auto const threshold = std::log(options.tolerance);
+		for (std::size_t attempt = 0; attempt < options.max_iterations; ++attempt) {
+			if (order > cap)
+				return std::unexpected(detail::search_resource_failure(
+						Resource::degree, order - 1U, cap - 1U));
+			auto const next_work = remez::detail::checked_size_sum(work, 128U);
+			if (!next_work)
+				return std::unexpected(Failure{.code = FailureCode::resource_overflow});
+			if (*next_work > options.max_work)
+				return std::unexpected(detail::search_resource_failure(
+						Resource::logical_work, *next_work, options.max_work));
+			work = *next_work;
+			auto estimate = jacobi_anger_log_tail<Bound>(u, order);
+			if (!estimate)
+				return std::unexpected(estimate.error());
+			logarithm = *estimate;
+			if (logarithm <= threshold) {
+				accepted = true;
+				break;
+			}
+			++order;
+		}
+		if (!accepted)
+			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+		if (options.tolerance < Real{64} * std::numeric_limits<Real>::epsilon() *
+		                            static_cast<Real>(order))
+			return std::unexpected(Failure{.code = FailureCode::nonconvergence});
+	}
+	try {
+		auto fixed = prototype.options();
+		fixed.degree = static_cast<int>(order - 1U);
+		auto request = FixedDegreeRequest<Real>::create(std::move(fixed));
+		if (!request)
+			return std::unexpected(request.error());
+		if (auto restored = rounding->restore(); !restored)
+			return std::unexpected(Failure{.code = FailureCode::construction_failure,
+			                               .remez_cause = restored.error()});
+		return JacobiAngerDegreeSelection<Real>{
+				std::move(*request), Bound, tau, order, logarithm, work};
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(Failure{.code = FailureCode::allocation_failure});
+	} catch (std::length_error const&) {
+		return std::unexpected(Failure{.code = FailureCode::allocation_failure});
+	}
+}
+
 }  // namespace qsp_tools::approximation
