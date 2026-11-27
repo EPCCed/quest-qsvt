@@ -2,6 +2,7 @@ add_executable(unit_tests_qsp_graph_execution)
 target_sources(
 	unit_tests_qsp_graph_execution
 	PRIVATE admission_activity_tests.cpp
+			bulk_policy_tests.cpp
 			block_plan_tests.cpp
 			dataflow_tests.cpp
 			error_mapping_tests.cpp
