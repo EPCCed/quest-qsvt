@@ -117,6 +117,9 @@ exercise this boundary under both supported executors.
 
 ## Standalone fixed-degree approximation
 
+The installed [analytic filter strategies](analytic_filters.md) provide explicit
+sign, central-pass window, and isolated-peak constructors for this interface.
+
 Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
 target to construct and inspect an approximation independently. In namespace
 `qsp_tools::approximation`, `FixedDegreeRequest<Real>::create()` validates
