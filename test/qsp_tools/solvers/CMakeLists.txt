@@ -15,6 +15,16 @@ target_link_libraries(qsp_barycentric_mapping_outputs
 	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options qsp_utils)
 qsp_limit_template_test_compilation(qsp_barycentric_mapping_outputs)
 
+add_executable(unit_tests_approximation_retention
+	certified_remez_retention_sequenced_tests.cpp
+	certified_remez_retention_scheduled_tests.cpp)
+target_link_libraries(unit_tests_approximation_retention
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+		Catch2::Catch2WithMain qsp_solver qsp_utils)
+qsp_limit_template_test_compilation(unit_tests_approximation_retention)
+catch_discover_tests(unit_tests_approximation_retention
+	TEST_PREFIX "unittests.approximation_retention.")
+
 add_executable(unit_tests_approximation_barycentric)
 target_sources(unit_tests_approximation_barycentric
 	PRIVATE barycentric_construction_tests.cpp barycentric_retention_tests.cpp
