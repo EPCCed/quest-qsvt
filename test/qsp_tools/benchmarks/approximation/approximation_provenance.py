@@ -81,7 +81,7 @@ def capture_build_association(source, build, binary, description):
     # Freshness is established by the separately invoked ordinary build and
     # its receipt. Ninja -n can exit after simulated manifest regeneration
     # without inspecting the requested target (notably with CMake glob checks).
-    edges = frozen._selected_ninja_edges(frozen._ninja_edges((build/"build.ninja").read_text()), target)
+    edges = frozen._selected_ninja_edges(frozen._ninja_edges((build/"build.ninja").read_text()), target, build_dir=build)
     compile_edges = [edge for edge in edges if edge.rule.startswith("CXX_COMPILER__")]
     link_edges = [edge for edge in edges if edge.rule.startswith("CXX_EXECUTABLE_LINKER__")]
     if len(link_edges) != 1 or target not in link_edges[0].outputs or not compile_edges:

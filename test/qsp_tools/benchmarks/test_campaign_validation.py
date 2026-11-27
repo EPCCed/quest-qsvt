@@ -974,6 +974,7 @@ class CampaignValidationTests(unittest.TestCase):
             "dependencyIdentityFile": dependencies._DEPENDENCY_FILE_KEYS,
             "toolchainProvenance": dependencies._TOOLCHAIN_PROVENANCE_KEYS,
             "compilerInput": dependencies._COMPILER_INPUT_KEYS,
+            "compilerSupportSymlink": dependencies._SUPPORT_SYMLINK_KEYS,
             "runtimeIdentity": contract._RUNTIME_IDENTITY_KEYS,
             "run": contract._RUN_KEYS,
             "environment": contract._ENVIRONMENT_KEYS,
