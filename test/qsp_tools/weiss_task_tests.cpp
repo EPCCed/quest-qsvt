@@ -696,12 +696,13 @@ TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
 	      Dispatch::individual);
 
 	auto check = [&](auto executor) {
-		for (auto dispatch : {Dispatch::individual, Dispatch::bulk,
-		                      Dispatch::chunked}) {
+		for (auto dispatch :
+		     {Dispatch::individual, Dispatch::bulk, Dispatch::chunked}) {
 			auto options = qsp_tools::weiss::Options{};
 			options.block_execution = {.dispatch = dispatch, .blocks_per_chunk = 3};
-			auto actual = qsp_tools::weiss::complete(executor, Polynomial{b},
-			                                         1e-10, options).get();
+			auto actual =
+					qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10, options)
+							.get();
 			REQUIRE(actual.has_value());
 			check_report_exact(*actual, *baseline);
 			CHECK(observe_fenv() == caller_environment);

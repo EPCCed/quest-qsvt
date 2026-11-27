@@ -1,5 +1,7 @@
 #pragma once
 
+#include <hpx/execution/algorithms/bulk.hpp>
+#include <hpx/execution/algorithms/make_future.hpp>
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/async_local.hpp>
 #include <hpx/modules/executors.hpp>
@@ -30,6 +32,7 @@
 #include <vector>
 
 #include "native_floating_environment.hpp"
+#include "qsp_execution_policy.hpp"
 
 /** @cond INTERNAL */
 namespace qsp_tools::detail::graph_execution {
@@ -141,6 +144,7 @@ struct GraphOptions final {
 	// and budgeted by each numerical plan before submission.
 	std::size_t transient_workspace_capacity{
 			std::numeric_limits<std::size_t>::max()};
+	execution::BlockExecution weiss_blocks{};
 	auto operator<=>(GraphOptions const&) const = default;
 };
 
@@ -733,12 +737,14 @@ class GraphContext final {
 					descriptor{descriptor_value},
 					observer{std::move(observer_value)},
 					environment{std::move(environment_value)},
-					gate{options.transient_workspace_capacity} {}
+					gate{options.transient_workspace_capacity},
+					weiss_blocks{options.weiss_blocks} {}
 		Executor executor;
 		GraphDescriptor descriptor;
 		Observer observer;
 		implementation::NativeFloatingEnvironment environment;
 		AsyncWeightedGate gate;
+		execution::BlockExecution weiss_blocks;
 		implementation::GraphActivityCounter activities;
 		std::atomic_bool finished{};
 	};
@@ -751,6 +757,10 @@ class GraphContext final {
 
 	[[nodiscard]] auto executor() const -> Executor const& {
 		return state_->executor;
+	}
+	[[nodiscard]] auto weiss_blocks() const noexcept
+			-> execution::BlockExecution {
+		return state_->weiss_blocks;
 	}
 	[[nodiscard]] auto descriptor() const noexcept -> GraphDescriptor const& {
 		return state_->descriptor;
@@ -927,35 +937,29 @@ template <typename EnvironmentScope = FloatingEnvironmentScope,
 	         ExpectedResult<LeafBody<Function, Arguments...>> &&
 	         CompletionMetricsProjection<CompletionMetrics,
 	                                     LeafBody<Function, Arguments...>>
-[[nodiscard]] auto submit_leaf_impl(Context const& context,
-                                    NodeId node,
-                                    SemanticNode semantic,
-                                    GraphEventMetrics metrics,
-                                    CompletionMetrics&& completion_metrics,
-                                    Function&& function,
-                                    Arguments&&... arguments)
-		-> NodeTask<LeafValue<LeafBody<Function, Arguments...>>,
-		            LeafError<LeafBody<Function, Arguments...>>> {
+[[nodiscard]] auto make_leaf_operation(Context const& context,
+                                       NodeId node,
+                                       SemanticNode semantic,
+                                       GraphEventMetrics metrics,
+                                       CompletionMetrics&& completion_metrics,
+                                       Function&& function,
+                                       Arguments&&... arguments) {
 	using Body = LeafBody<Function, Arguments...>;
 	using Value = LeafValue<Body>;
 	using Error = LeafError<Body>;
 	using Result = NodeResult<Value, Error>;
-	auto const weight = metrics.has_resource_bytes ? metrics.resource_bytes : 0U;
-
 	auto activity = context.begin_activity();
 	context.observe(GraphEventKind::task_submit, node, semantic,
 	                GraphEventOutcome::none, std::nullopt, metrics);
-	auto admission = context.gate().acquire(weight);
-	auto operation =
-			[context, node, semantic, metrics, activity = std::move(activity),
-			 completion_metrics =
-			     std::decay_t<CompletionMetrics>{
-							 std::forward<CompletionMetrics>(completion_metrics)},
-			 function = std::decay_t<Function>{std::forward<Function>(function)},
-			 arguments =
-			     std::tuple<std::decay_t<Arguments>...>{
-							 std::forward<Arguments>(arguments)...}](
-					AsyncWeightedGate::Admission admitted) mutable -> Result {
+	return [context, node, semantic, metrics, activity = std::move(activity),
+	        completion_metrics =
+	            std::decay_t<CompletionMetrics>{
+									std::forward<CompletionMetrics>(completion_metrics)},
+	        function = std::decay_t<Function>{std::forward<Function>(function)},
+	        arguments =
+	            std::tuple<std::decay_t<Arguments>...>{
+									std::forward<Arguments>(arguments)...}](
+						 AsyncWeightedGate::Admission admitted) mutable -> Result {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
 		if (!admitted) {
 			context.observe(GraphEventKind::task_finish, node, semantic,
@@ -986,8 +990,7 @@ template <typename EnvironmentScope = FloatingEnvironmentScope,
 					arguments);
 			auto const finish_metrics = overlay_completion_metrics(
 					metrics,
-					std::invoke(std::as_const(completion_metrics),
-					            std::as_const(body)));
+					std::invoke(std::as_const(completion_metrics), std::as_const(body)));
 			auto result = [&]() -> Result {
 				if (!body) {
 					return std::unexpected(
@@ -1026,7 +1029,32 @@ template <typename EnvironmentScope = FloatingEnvironmentScope,
 			return std::unexpected(IndexedFailure<Error>{node, failure});
 		}
 	};
+}
 
+template <typename EnvironmentScope = FloatingEnvironmentScope,
+          typename Context,
+          typename CompletionMetrics,
+          typename Function,
+          typename... Arguments>
+	requires FloatingEnvironmentScopePolicy<EnvironmentScope> &&
+	         ExpectedResult<LeafBody<Function, Arguments...>> &&
+	         CompletionMetricsProjection<CompletionMetrics,
+	                                     LeafBody<Function, Arguments...>>
+[[nodiscard]] auto submit_leaf_impl(Context const& context,
+                                    NodeId node,
+                                    SemanticNode semantic,
+                                    GraphEventMetrics metrics,
+                                    CompletionMetrics&& completion_metrics,
+                                    Function&& function,
+                                    Arguments&&... arguments)
+		-> NodeTask<LeafValue<LeafBody<Function, Arguments...>>,
+		            LeafError<LeafBody<Function, Arguments...>>> {
+	auto operation = make_leaf_operation<EnvironmentScope>(
+			context, node, semantic, metrics,
+			std::forward<CompletionMetrics>(completion_metrics),
+			std::forward<Function>(function), std::forward<Arguments>(arguments)...);
+	auto admission = context.gate().acquire(
+			metrics.has_resource_bytes ? metrics.resource_bytes : 0U);
 	return hpx::dataflow(context.executor(),
 	                     hpx::unwrapping(std::move(operation)),
 	                     std::move(admission));
@@ -1577,6 +1605,218 @@ struct BlockSpec final {
 	return true;
 }
 
+namespace implementation {
+
+// A sender is used only inside a recoverably scheduled graph chunk. In
+// particular, just/bulk/then introduces no suspension into a leaf fenv scope.
+// Normalize both terminal channels before HPX make_future (whose stopped
+// receiver terminates). The public API has no cancellation token.
+template <typename Error, typename Sender>
+[[nodiscard]] auto block_sender_future(Sender&& sender, NodeId node)
+		-> NodeTask<std::monostate, Error> {
+	namespace ex = hpx::execution::experimental;
+	using Result = NodeResult<std::monostate, Error>;
+	auto normalized = ex::upon_stopped(
+			ex::upon_error(
+					std::forward<Sender>(sender),
+					[node](auto&& error) noexcept -> Result {
+						auto failure = InfrastructureFailure{
+								.kind = InfrastructureFailureKind::unexpected_exception};
+						if constexpr (std::same_as<std::remove_cvref_t<decltype(error)>,
+						                           std::exception_ptr>) {
+							if (error) {
+								try {
+									std::rethrow_exception(error);
+								} catch (...) {
+									failure = classify_current_exception();
+								}
+							}
+						}
+						return std::unexpected(IndexedFailure<Error>{node, failure});
+					}),
+			[node]() noexcept -> Result {
+				return std::unexpected(IndexedFailure<Error>{
+						node,
+						InfrastructureFailure{
+								.kind = InfrastructureFailureKind::unexpected_exception}});
+			});
+	return ex::make_future(std::move(normalized));
+}
+
+template <GraphExecutor Executor, GraphObserver Observer, typename Function>
+[[nodiscard]] auto submit_inline_bulk_blocks(
+		GraphContext<Executor, Observer> const& context,
+		StageId stage,
+		std::size_t first_index,
+		SemanticNode leaf_semantic,
+		NodeId join_node,
+		SemanticNode join_semantic,
+		std::vector<BlockSpec> const& blocks,
+		std::vector<GraphEventMetrics> const& metrics,
+		std::shared_ptr<Function const> function) {
+	using Body = std::invoke_result_t<Function const&, BlockSpec>;
+	using Value = typename ExpectedTraits<Body>::value_type;
+	using Error = typename ExpectedTraits<Body>::error_type;
+	using Result = NodeResult<std::vector<Value>, Error>;
+	using ChunkResult = NodeResult<std::monostate, Error>;
+	if (!context.weiss_blocks().valid()) {
+		return hpx::make_ready_future(Result{std::unexpected(IndexedFailure<Error>{
+				join_node,
+				InfrastructureFailure{
+						.kind = InfrastructureFailureKind::invalid_block_policy}})});
+	}
+	auto make_operation = [&](std::size_t index) {
+		auto operation = make_leaf_operation(
+				context, NodeId{stage, first_index + index}, leaf_semantic,
+				metrics[index], PreserveGraphEventMetrics{metrics[index]},
+				[function, block = blocks[index]]() -> Body {
+					return std::invoke(*function, block);
+				});
+		// Only zero-weight Weiss batches reach this boundary. Admission is ready
+		// before launch, outside every floating environment scope.
+		return [operation = std::move(operation),
+		        admission = context.gate().acquire(0).get()]() mutable {
+			return operation(std::move(admission));
+		};
+		using Operation = decltype(make_operation(std::size_t{}));
+		struct State final {
+			// Reverse destruction releases all numerical captures before either idle
+			// notification. Readiness of chunk futures alone is insufficient.
+			GraphActivityCounter::Lease batch_activity;
+			GraphActivityCounter::Lease graph_activity;
+			std::vector<Operation> operations;
+			std::vector<std::optional<NodeResult<Value, Error>>> outcomes;
+		};
+		auto batch = GraphActivityCounter{};
+		auto ownership = std::make_shared<State>(
+				State{.batch_activity = batch.acquire(),
+				      .graph_activity = context.begin_activity(),
+				      .operations = {},
+				      .outcomes = std::vector<std::optional<NodeResult<Value, Error>>>(
+									blocks.size())});
+		auto drained = batch.idle();
+		auto chunks = std::vector<NodeTask<std::monostate, Error>>{};
+		auto starts = std::vector<std::size_t>{};
+		try {
+			ownership->operations.reserve(blocks.size());
+			for (auto index = std::size_t{}; index < blocks.size(); ++index) {
+				ownership->operations.emplace_back(make_operation(index));
+				context.observe(GraphEventKind::edge, join_node, join_semantic,
+				                GraphEventOutcome::none,
+				                NodeId{stage, first_index + index});
+			}
+			function.reset();
+			auto const grain =
+					context.weiss_blocks().dispatch == execution::BlockDispatch::bulk
+			        ? std::max(blocks.size(), std::size_t{1})
+			        : context.weiss_blocks().blocks_per_chunk;
+			auto const count = blocks.size() / grain +
+			                   static_cast<std::size_t>(blocks.size() % grain != 0);
+			chunks.reserve(count);
+			starts.reserve(count);
+			context.observe(GraphEventKind::task_submit, join_node, join_semantic);
+			for (auto begin = std::size_t{}; begin < blocks.size();) {
+				auto const end = begin + std::min(grain, blocks.size() - begin);
+				starts.push_back(begin);
+				chunks.push_back(hpx::async(
+						context.executor(),
+						[ownership, begin, end, stage, first_index]() -> ChunkResult {
+							namespace ex = hpx::execution::experimental;
+							auto sender =
+									ex::then(ex::bulk(ex::just(), end - begin,
+									                  [ownership, begin](std::size_t offset) {
+																			auto const index = begin + offset;
+																			ownership->outcomes[index].emplace(
+																					ownership->operations[index]());
+																		}),
+									         []() -> ChunkResult { return std::monostate{}; });
+							return block_sender_future<Error>(
+												 std::move(sender), NodeId{stage, first_index + begin})
+							    .get();
+						}));
+				begin = end;
+			}
+			auto all = hpx::when_all(std::move(chunks));
+			auto collected = hpx::dataflow(
+					hpx::launch::sync,
+					[context, join_node, join_semantic, stage, first_index, ownership,
+					 starts = std::move(starts)](auto completed) mutable -> Result {
+						context.observe(GraphEventKind::task_start, join_node,
+						                join_semantic);
+						auto result = [&]() -> Result {
+							try {
+								auto futures = completed.get();
+								for (auto index = std::size_t{}; index < futures.size();
+								     ++index) {
+									auto chunk = [&]() -> ChunkResult {
+										try {
+											return futures[index].get();
+										} catch (...) {
+											return std::unexpected(IndexedFailure<Error>{
+													NodeId{stage, first_index + starts[index]},
+													classify_current_exception()});
+										}
+									}();
+									if (!chunk)
+										ownership->outcomes[starts[index]].emplace(
+												std::unexpected(std::move(chunk.error())));
+								}
+								auto values = std::vector<Value>{};
+								values.reserve(ownership->outcomes.size());
+								for (auto index = std::size_t{};
+								     index < ownership->outcomes.size(); ++index) {
+									auto& outcome = ownership->outcomes[index];
+									if (!outcome)
+										return std::unexpected(IndexedFailure<Error>{
+												NodeId{stage, first_index + index},
+												InfrastructureFailure{.kind =
+												                          InfrastructureFailureKind::
+												                              unexpected_exception}});
+									if (!*outcome)
+										return std::unexpected(std::move(outcome->error()));
+									values.push_back(std::move(**outcome));
+								}
+								return values;
+							} catch (...) {
+								return std::unexpected(IndexedFailure<Error>{
+										join_node, classify_current_exception()});
+							}
+						}();
+						context.observe(GraphEventKind::task_finish, join_node,
+						                join_semantic,
+						                result ? GraphEventOutcome::success
+						                       : GraphEventOutcome::dependency_failure);
+						ownership.reset();
+						return result;
+					},
+					std::move(all));
+			ownership.reset();
+			return hpx::dataflow(
+					hpx::launch::sync,
+					[activity = context.begin_activity()](auto completed,
+					                                      auto idle) mutable -> Result {
+						[[maybe_unused]] auto completion = std::move(activity);
+						idle.get();
+						return completed.get();
+					},
+					std::move(collected), drained);
+		} catch (...) {
+			auto const failure = classify_current_exception();
+			// No fenv scope spans these waits. Futures may be deferred on the
+			// sequenced executor; explicitly wait before releasing their ownership.
+			for (auto& chunk : chunks)
+				if (chunk.valid())
+					chunk.wait();
+			chunks.clear();
+			ownership.reset();
+			drained.get();
+			return hpx::make_ready_future(
+					Result{std::unexpected(IndexedFailure<Error>{join_node, failure})});
+		}
+	}
+
+}  // namespace implementation
+
 template <GraphExecutor Executor,
           GraphObserver Observer,
           typename MetricsFunction,
@@ -1633,6 +1873,17 @@ template <GraphExecutor Executor,
 
 		auto owned_function = std::make_shared<std::decay_t<Function> const>(
 				std::forward<Function>(function));
+		if (context.weiss_blocks().dispatch !=
+		        execution::BlockDispatch::individual &&
+		    (leaf_semantic == SemanticNode::weiss_pointwise ||
+		     leaf_semantic == SemanticNode::weiss_residual) &&
+		    std::ranges::all_of(metrics, [](GraphEventMetrics const& value) {
+					return !value.has_resource_bytes || value.resource_bytes == 0;
+				})) {
+			return implementation::submit_inline_bulk_blocks(
+					context, stage, first_index, leaf_semantic, join_node, join_semantic,
+					blocks, metrics, std::move(owned_function));
+		}
 		auto tasks = std::vector<IndexedNodeTask<Value, Error>>{};
 		tasks.reserve(blocks.size());
 		for (auto index = std::size_t{}; index < blocks.size(); ++index) {
