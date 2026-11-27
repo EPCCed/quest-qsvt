@@ -1,3 +1,33 @@
+add_executable(unit_tests_approximation_constrained
+	constrained_tests.cpp constrained_retention_tests.cpp constrained_boundary_tests.cpp)
+target_link_libraries(
+	unit_tests_approximation_constrained
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_solver qsp_utils
+)
+qsp_limit_template_test_compilation(unit_tests_approximation_constrained)
+set_target_properties(
+	unit_tests_approximation_constrained
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+)
+catch_discover_tests(
+	unit_tests_approximation_constrained
+	TEST_PREFIX "unittests.approximation_constrained."
+	REPORTER XML
+	OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/.."
+	OUTPUT_PREFIX "unittests.approximation_constrained."
+	OUTPUT_SUFFIX .xml
+)
+
+add_executable(constrained_actual_output EXCLUDE_FROM_ALL constrained_actual_output.cpp)
+target_link_libraries(constrained_actual_output PRIVATE
+	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options qsp_utils)
+qsp_limit_template_test_compilation(constrained_actual_output)
+set_target_properties(constrained_actual_output PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+
 add_executable(unit_tests_remez)
 target_sources(
 	unit_tests_remez
