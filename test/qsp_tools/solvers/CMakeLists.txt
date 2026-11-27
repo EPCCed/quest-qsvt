@@ -4,7 +4,7 @@ get_filename_component(qsp_solvers_test_binary_dir
 add_executable(unit_tests_approximation_review barycentric_mapping_tests.cpp)
 target_link_libraries(unit_tests_approximation_review
 	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
-		Catch2::Catch2WithMain qsp_utils)
+		Catch2::Catch2WithMain qsp_solver qsp_utils)
 qsp_limit_template_test_compilation(unit_tests_approximation_review)
 catch_discover_tests(unit_tests_approximation_review
 	TEST_PREFIX "unittests.approximation_review.")
