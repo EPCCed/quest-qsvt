@@ -9,4 +9,3 @@ checks=Flatten[Table[Expand[stable[l,d]-lt[l,d]]===0,{l,1,8},{d,{1/64,1/8,1/2,31
 rule=Table[If[OddQ[j],4/Pi (-1)^((j-1)/2)Exp[-j^2/16]/j,0],{j,0,7}];
 erf=2*2 Exp[-2]/Sqrt[Pi](BesselI[0,2]y+Sum[(-1)^j BesselI[j,2](ChebyshevT[2j+1,y]/(2j+1)-ChebyshevT[2j-1,y]/(2j-1)),{j,1,3}]);
 ExportString[<|"version"->$Version,"exact_recurrence_check_count"->Length[checks],"exact_recurrence_all_pass"->And@@checks,"lin_tong_degree2_gap1over8"->ToString[InputForm[cheb[lt[1,1/8],2]]],"lin_tong_degree4_gap1over8"->ToString[InputForm[cheb[lt[2,1/8],4]]],"rule_sign_degree7_smoothing2"->(ToString[InputForm[N[#,80]]]&/@rule),"erf_sign_degree7_smoothing2"->(ToString[InputForm[N[#,80]]]&/@cheb[erf,7]),"classification"->"32 exact polynomial identities; numeric coefficient references at 80 decimal digits; no floating-point certification or timing claim"|>,"RawJSON"]
-
