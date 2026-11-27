@@ -216,8 +216,19 @@ struct BarycentricRemez final {
 	static constexpr std::string_view name = "barycentric_remez";
 	BarycentricRemezOptions<Real> options{};
 
+	/** Admit only endpoints reproduced by the stored affine map. */
 	[[nodiscard]] static auto supports(FixedDegreeRequest<Real> const& request) noexcept -> bool {
-		return CertifiedRemez<Real>::supports(request);
+		if (!CertifiedRemez<Real>::supports(request))
+			return false;
+		auto rounding = remez::detail::NearestRoundingGuard::create();
+		if (!rounding)
+			return false;
+		auto const& map = request.domain_map();
+		auto const& domain = map.domain();
+		auto const supported =
+		    std::fma(Real{-1}, map.scale(), map.center()) == domain.lower_unchecked() &&
+		    std::fma(Real{1}, map.scale(), map.center()) == domain.upper_unchecked();
+		return rounding->restore().has_value() && supported;
 	}
 
 	/** Conservative prepaid work and explicit live producer payload. Allocator,

@@ -8,6 +8,7 @@
 #include <hpx/runtime_local/runtime_local_fwd.hpp>
 
 #include <cmath>
+#include <cfenv>
 #include <limits>
 
 namespace app = qsp_tools::approximation;
@@ -29,17 +30,26 @@ void check_mapping_admission(Executor const& executor) {
 	method.options.initial_references = {-1, -1.0 / 3, 1};
 	method.options.sampling_nodes = 3;
 	method.options.optimizer_tolerance = 0.26;
-	auto calls = std::size_t{};
-	auto result = app::approximate(executor, method, [&](double x) {
-		++calls;
-		return (x - (1 + 2 * epsilon)) / (2 * epsilon);
-	}, *request);
-	// Admission must stop before sampling a target with a different map from
-	// the immutable polynomial eventually evaluated by callers.
-	CHECK_FALSE(result);
-	if (!result)
-		CHECK(result.error().code == app::FailureCode::unsupported_request);
-	CHECK(calls == 0);
+	struct RestoreRounding final {
+		int incoming{std::fegetround()};
+		~RestoreRounding() { static_cast<void>(std::fesetround(incoming)); }
+	} restore;
+	for (auto mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD}) {
+		REQUIRE(std::fesetround(mode) == 0);
+		auto calls = std::size_t{};
+		auto result = app::approximate(executor, method, [&](double x) {
+			++calls;
+			return (x - (1 + 2 * epsilon)) / (2 * epsilon);
+		}, *request);
+		// Admission must stop before sampling a target with a different map from
+		// the immutable polynomial eventually evaluated by callers.
+		CHECK_FALSE(result);
+		if (!result)
+			CHECK(result.error().code == app::FailureCode::unsupported_request);
+		CHECK(calls == 0);
+		CHECK(std::fegetround() == mode);
+	}
+	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
 
 	auto regular = app::FixedDegreeRequest<double>::create(
 			{.degree = 1, .physical_domain = {2, 6}});

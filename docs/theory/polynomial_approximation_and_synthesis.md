@@ -389,6 +389,11 @@ interval, with unrestricted parity. Requested even or odd spaces, disconnected
 sets and proper subinterval fitting sets return `unsupported_request`; there
 is no weighted-objective option. Observed symmetry of an unrestricted problem
 does not establish support for a constrained approximation space.
+Before target evaluation, the stored center/scale map must reproduce both
+physical endpoints from standard coordinates `-1` and `1` under nearest
+rounding. Domains that fail this representability check return
+`unsupported_request`, as for FFT interpolation. This prevents endpoint-based
+sampling from describing a different map from the published polynomial.
 
 For distinct ordered references, polynomial barycentric weights and the
 alternating residual amplitude cancel the highest interpolation degree in
@@ -450,6 +455,11 @@ exporter and `test/qsp_tools/solvers/mathematics/barycentric_actual_outputs.wl`
 compare representative converted coefficients against independent
 high-precision equioscillation equations. These numerical comparisons are not
 uniform-error proofs or performance evidence.
+The focused `barycentric_mapping_tests.cpp` regression and
+`mathematics/barycentric_mapping_outputs.wl` worksheet additionally check a
+narrow binary64 interval with an asymmetric rounded midpoint. The worksheet
+decodes actual public outputs exactly and checks finite residual observations;
+it does not establish a uniform-error bound.
 
 ## Solver controls and typed failures
 
