@@ -17,6 +17,7 @@ All options use the `quest_qsvt_` prefix.
 | `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
 | `TEMPLATE_TEST_COMPILE_JOBS` | `1` | Maximum concurrent Ninja compile jobs in the template-heavy QSP test pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
+| `ENABLE_CAMPAIGN_TESTS` | `OFF` | Include the three native campaign targets in the default build and register campaign contract tests; backend neutral and defined only when the top-level test tree is enabled. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
 | `ENABLE_DOCS` | `OFF` | Add warning-fatal Doxygen generation; when the top-level test tree is enabled, also add rendered-output verification. |
@@ -213,6 +214,7 @@ target below has that baseline unless the availability column says otherwise.
 | `unit_tests_qsvt` | Aggregate build target for QSVT transform tests; it is not a CTest test. | `ENABLE_QUEST=ON`. |
 | `unit_tests_compat` | Aggregate build target for transform and QSP solver tests. | `ENABLE_QUEST=ON`. |
 | `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
+| `unit_tests_approximation_integration` | Check explicit cross-method retry, native candidate types, and retained ownership under both executors. | No additional option; backend neutral. |
 | `unit_tests_approximation_interpolation` | Check installed FFT strategies, bounded search, resources, rounding, and synthesis admission under both executors. | No additional option; backend neutral. |
 | `interpolation_actual_output` | Export eight actual installed-API coefficient arrays for independent numerical checks. | Explicit target (`EXCLUDE_FROM_ALL`); backend neutral, no timing or RSS collection. |
 | `unit_tests_approximation_constrained` | Check installed constrained strategies, bounded search, retention, resources, rounding and synthesis admission under both executors. | No additional option; backend neutral. |
@@ -240,7 +242,22 @@ target below has that baseline unless the availability column says otherwise.
 | `approximation_constrained_pipeline_contract` | Check retained constrained candidates and explicit actual-target admission through the concrete phase adapters. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; separate from constructor checks and timing campaigns. |
 | `qsp_analytic_filter_outputs` | Export representative installed-strategy coefficients for the independent Wolfram worksheet. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no performance measurement. |
 | `approximation_interpolation_transform_contract` | Check the production FFT interpolation kernel against known modes and the existing dense DCT-I reference. | Explicit build-tree target (`EXCLUDE_FROM_ALL`), backend neutral; no synthesis or timing benchmark. |
-| `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
+| `nlft_bench_harness` | Run QSP/NLFT performance scopes and emit raw campaign rows. | Backend neutral; `EXCLUDE_FROM_ALL` unless `ENABLE_CAMPAIGN_TESTS=ON`. Only its describe probe is registered with that option. |
+| `nlft_bench_input_generator` | Generate native campaign inputs and describe the generator. | Backend neutral; `EXCLUDE_FROM_ALL` unless `ENABLE_CAMPAIGN_TESTS=ON`. Only its describe probe is registered with that option. |
+| `unit_tests_nlft_bench_campaign` | Check native campaign contracts with Catch2. | Backend neutral; `EXCLUDE_FROM_ALL` and unregistered unless `ENABLE_CAMPAIGN_TESTS=ON`. |
+
+`quest_qsvt_ENABLE_CAMPAIGN_TESTS` is independent of QuEST and the
+QuEST-dependent circuit option `quest_qsvt_ENABLE_BENCHMARKS`. With the campaign
+option `OFF`, the three native targets above remain explicitly buildable, but
+are excluded from `ALL` and their campaign CTests are absent. With it `ON`,
+they join `ALL`, and CTest registers the campaign Catch2 tests, the
+`unittests.nlft_bench_campaign.describe_build` and
+`unittests.nlft_bench_campaign.describe_generator` probes, and the Python
+contracts `tooling.nlft_dependency_provenance`,
+`tooling.nlft_native_build_contract`, and
+`tooling.approximation_campaign_contract`. Timing campaigns are never registered
+with CTest. The option does not gate the explicit approximation output or
+Hamiltonian action tools.
 
 The `test/install/circuit_core_consumer`,
 `test/install/quest_executor_consumer`, `test/install/qsp_graph_consumer`, and
@@ -261,8 +278,8 @@ the exported Eigen backend, dependency targets, and executable behavior agree
 for `float`, `double`, and `long double`. Consumers supply external autodiff
 separately; QuEST-QSVT does not install a standalone autodiff package.
 
-The benchmark executable is deliberately not part of ordinary CTest. Several
-developer utilities are likewise unregistered; see
+Timing benchmark runs are deliberately not part of CTest. Several developer
+utilities are likewise unregistered; see
 [testing, oracles, and benchmarks](testing_oracles_and_benchmarks.md).
 
 ## Installed data

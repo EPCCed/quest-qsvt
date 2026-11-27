@@ -5,8 +5,19 @@ approximation problems with stable coefficient fixtures and the current Remez
 adapter. They are build-tree experimental tooling, not installed APIs. The
 versioned input and result contracts live under
 `test/qsp_tools/benchmarks/approximation/`. No timing benchmark is registered
-with ordinary CTest; `tooling.approximation_campaign_contract` checks protocol
-behavior without running numerical benchmarks.
+with CTest. The backend-neutral, test-tree-only option
+`quest_qsvt_ENABLE_CAMPAIGN_TESTS` defaults to `OFF` and is independent of QuEST
+and the circuit benchmark option. With it `ON`, CTest adds
+`tooling.approximation_campaign_contract`, the two NLFT Python contracts,
+the native campaign Catch2 tests, and the two NLFT describe probes. These check
+protocol behavior without running timing campaigns. The three native targets
+`nlft_bench_harness`, `nlft_bench_input_generator`, and
+`unit_tests_nlft_bench_campaign` remain explicitly buildable when the option is
+`OFF`, with `EXCLUDE_FROM_ALL` and no corresponding CTest registrations;
+`ON` includes them in `ALL`. See the
+[target reference](../reference/cmake_and_targets.md)
+for the exact registrations. The explicit approximation harness and
+method-validation tools retain their separate availability.
 
 The [constrained minimax experiments](constrained_minimax_comparison.md)
 document their shared fitting/global-bound problem, numerical optimizer

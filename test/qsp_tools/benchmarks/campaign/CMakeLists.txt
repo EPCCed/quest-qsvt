@@ -1,4 +1,7 @@
-add_executable(unit_tests_nlft_bench_campaign)
+add_executable(unit_tests_nlft_bench_campaign EXCLUDE_FROM_ALL)
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	set_target_properties(unit_tests_nlft_bench_campaign PROPERTIES EXCLUDE_FROM_ALL FALSE)
+endif()
 
 target_sources(
 	unit_tests_nlft_bench_campaign
@@ -84,18 +87,20 @@ set_target_properties(
 	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../.."
 )
 
-catch_discover_tests(
-	unit_tests_nlft_bench_campaign
-	TEST_PREFIX
-	"unittests.nlft_bench_campaign."
-	REPORTER
-	XML
-	WORKING_DIRECTORY
-	"${CMAKE_CURRENT_BINARY_DIR}/../.."
-	OUTPUT_DIR
-	"${CMAKE_CURRENT_BINARY_DIR}/../.."
-	OUTPUT_PREFIX
-	"unittests.nlft_bench_campaign."
-	OUTPUT_SUFFIX
-	.xml
-)
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	catch_discover_tests(
+		unit_tests_nlft_bench_campaign
+		TEST_PREFIX
+		"unittests.nlft_bench_campaign."
+		REPORTER
+		XML
+		WORKING_DIRECTORY
+		"${CMAKE_CURRENT_BINARY_DIR}/../.."
+		OUTPUT_DIR
+		"${CMAKE_CURRENT_BINARY_DIR}/../.."
+		OUTPUT_PREFIX
+		"unittests.nlft_bench_campaign."
+		OUTPUT_SUFFIX
+		.xml
+	)
+endif()
