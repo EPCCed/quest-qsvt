@@ -161,19 +161,23 @@ void check_coarse_sign(Executor executor) {
 template <app::ConstrainedMethod Method, typename Executor>
 void check_explicit_reuse(Executor executor) {
 	auto method = app::ConstrainedMinimax<Method>{};
+	method.options.global_bound = 0.5;
 	method.options.sampling_nodes = 2;
-	method.options.separation_nodes = 3;
+	method.options.separation_nodes = 129;
 	method.options.max_separation_iterations = 1;
 	auto options = app::ToleranceOptions<double>{};
-	options.construction.degree = 0;
+	options.construction = {.degree = 3,
+	                        .fitting_set = {{-1, -0.5}, {0.5, 1}},
+	                        .strict_slack = 0.5,
+	                        .parity = app::ParityRequirement::odd};
 	options.criterion = {.tolerance = 1,
 	                     .evidence = app::AcceptanceEvidence::equispaced_samples,
 	                     .samples_per_interval = 3};
-	options.limits.max_degree = 0;
+	options.limits.max_degree = 3;
 	options.retention = app::CandidateRetention::last_complete;
 	auto request = app::ToleranceRequest<double>::create(options);
 	REQUIRE(request);
-	auto target = [](double x) { return x == 0 ? 0.75 : 0.25; };
+	auto target = [](double x) { return x < 0 ? -1.0 : 1.0; };
 	auto failed = app::approximate_tolerance(executor, std::tuple{method}, target,
 	                                         *request);
 	REQUIRE(failed.failure);
@@ -181,7 +185,13 @@ void check_explicit_reuse(Executor executor) {
 	auto const& last =
 			std::get<app::ChebyshevApproximation<double>>(*failed.last);
 	check_completion_failure(last);
-	CHECK(std::abs(last.coefficients()[0] - 0.25) < 2e-10);
+	CHECK(std::abs(last.coefficients()[1] - 2.0 / 3) < 2e-10);
+	CHECK(std::abs(last.coefficients()[3] + 1.0 / 6) < 2e-10);
+	// The required global bound is genuinely violated: p(3/4)=19/32>1/2.
+	// Yet sum |c_k|=5/6<1 establishes room for ordinary phase admission.
+	CHECK(std::abs(last.evaluate(0.75) - 19.0 / 32) < 2e-10);
+	CHECK(last.evaluate(0.75) > method.options.global_bound);
+	CHECK(last.coefficients().cwiseAbs().sum() < 1);
 	// An unmet construction contract does not make the polynomial inherently
 	// noncontractive. Explicit reuse remains subject to ordinary admission.
 	auto submitted = solvers::run_approximation_qsp(executor, last);
@@ -189,7 +199,7 @@ void check_explicit_reuse(Executor executor) {
 	REQUIRE(submitted.synthesis->numerical);
 	CHECK_FALSE(submitted.synthesis->numerical->phases.values().empty());
 	auto retry = method;
-	retry.options.sampling_nodes = 3;
+	retry.options.sampling_nodes = retry.options.separation_nodes;
 	auto accepted = app::approximate_tolerance(
 			executor, std::tuple{method, retry}, target, *request);
 	REQUIRE(accepted.result);
@@ -201,7 +211,7 @@ void check_explicit_reuse(Executor executor) {
 	CHECK(accepted.outcomes[1].accepted);
 	auto const& result =
 			std::get<app::ChebyshevApproximation<double>>(*accepted.result);
-	CHECK(std::abs(result.coefficients()[0] - 0.5) < 2e-10);
+	CHECK(result.coefficients().size() == 4);
 	CHECK_FALSE(result.error().uniform_upper_bound);
 }
 }  // namespace
