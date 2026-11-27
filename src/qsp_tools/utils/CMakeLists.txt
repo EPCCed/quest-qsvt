@@ -48,6 +48,7 @@ target_sources(
 				 include/qsp_approximation_hamiltonian.hpp
 				 include/qsp_approximation_constrained.hpp
 				 include/qsp_approximation_filters.hpp
+				 include/qsp_approximation_reciprocal.hpp
 				 include/qsp_approximation_search.hpp
 				 include/qsp_approximation_interpolation.hpp
 				 include/critical_points.hpp

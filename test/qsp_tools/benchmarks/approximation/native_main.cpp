@@ -51,6 +51,7 @@ auto validate(bench::Request const& input) -> void {
 	     input.method != "interpolation_extrema_fft" &&
 	     input.method != "interpolation_roots_fft" &&
 	     input.method != "constrained_lp" &&
+	     input.method != "sunderhauf_reciprocal" && input.method != "windowed_inverse" &&
 	     input.method != "constrained_exchange" &&
 	     input.method != "barycentric_remez") ||
 	    (input.mode != "timing" && input.mode != "rss_case" &&
@@ -76,7 +77,7 @@ auto validate(bench::Request const& input) -> void {
 	    target.transition_width < 0 || target.gap < 0 ||
 	    constructor.smoothing < 0 || constructor.approximation_tolerance <= 0 ||
 	    constructor.coefficient_tolerance < 0 || constructor.max_degree < 0 ||
-	    constructor.degree_step <= 0 || constructor.optimizer_tolerance <= 0 ||
+	    constructor.degree_step <= 0 || constructor.window_degree < 0 || constructor.optimizer_tolerance <= 0 ||
 	    constructor.separation_nodes < 2 ||
 	    constructor.max_optimizer_iterations == 0 ||
 	    constructor.conversion_tolerance <= 0 ||

@@ -1,0 +1,1740 @@
+{
+  "schema_version": "1.0.0",
+  "comparison_lanes": [
+    {
+      "kind": "matched_degree",
+      "degree": "actual_stored_nonzero_degree",
+      "padding_allowed": false
+    },
+    {
+      "kind": "matched_normalized_application_accuracy",
+      "acceptance": "sampled_fitting_and_normalized_output_error",
+      "selection": "first_frozen_candidate_meeting_threshold",
+      "is_tolerance_solver": false
+    }
+  ],
+  "numerical_profile": {
+    "analysis": {
+      "phase_certificate": false,
+      "phase_total_certificate": false,
+      "reflection_certificate": false,
+      "fast_diagnostic": false
+    },
+    "completion_tolerance": 2e-12,
+    "max_coefficients": 1024,
+    "max_grid_size": 16384,
+    "max_workspace_bytes": 67108864,
+    "max_work": 16777216,
+    "max_iterations": 10
+  },
+  "reference": {
+    "decimal_digits": 60,
+    "samples_per_piece": 65,
+    "response_samples": 33,
+    "uniform_proof": false,
+    "response_tolerance": "1/10000000"
+  },
+  "cost_model": {
+    "operator": "diagonal Hermitian block encoding of standard coordinate",
+    "input": "fitting-piece endpoints/midpoints, duplicates removed; filters allocate half population to selected points, other cases uniform",
+    "extraction": "phases: imaginary(00); controls: symmetric F(z),F(conj(z)) average",
+    "hamiltonian": "equal-weight cosine - i*sine LCU, rho=1/2",
+    "query_unit": "controlled signal-or-adjoint application",
+    "repeat_model": "independent trials, queries/success_mass",
+    "amplitude_amplification": "not modeled",
+    "hardware_circuit_execution": false
+  },
+  "manifest_id": "reciprocals-v1",
+  "cases": [
+    {
+      "case_id": "reciprocal-half-growth",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/2"
+      },
+      "parameters": {
+        "gap": "1/2",
+        "physical_radius": "1",
+        "normalization_role": "growth_stress",
+        "physical_target": "1/x",
+        "normalized_gap": "1/2"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "2",
+      "strict_slack": "1/16",
+      "output_scale": "15/32",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-15",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "36b96093eba9412d334c4b54c3f126932394a03afc632a210018852572179b6b"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-15",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 7,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 8,
+            "smoothing": "4"
+          },
+          "sha256": "02110d1e94dd50af50867afe40c217985f7e2620db1fd83e213e5608c8a12411"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-31",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "d3ada937b30ca6eb7e838cb0d50095d9cbb50f89b9fa02d20e113feaffd156c0"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-31",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 15,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 16,
+            "smoothing": "8"
+          },
+          "sha256": "6d85d9a8b52ef5840ed5d0055a364ff37bc39fe7199300bf309433258910178d"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-half-normalized",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/2"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/2",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/2"
+      },
+      "parameters": {
+        "gap": "1/2",
+        "physical_radius": "1",
+        "normalization_role": "conservative_comparison",
+        "physical_target": "1/x",
+        "normalized_gap": "1/2"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "8",
+      "strict_slack": "1/16",
+      "output_scale": "15/128",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-15",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "36b96093eba9412d334c4b54c3f126932394a03afc632a210018852572179b6b"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-15",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 7,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 15
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 8,
+            "smoothing": "4"
+          },
+          "sha256": "02110d1e94dd50af50867afe40c217985f7e2620db1fd83e213e5608c8a12411"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-31",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "d3ada937b30ca6eb7e838cb0d50095d9cbb50f89b9fa02d20e113feaffd156c0"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-31",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 15,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 16,
+            "smoothing": "8"
+          },
+          "sha256": "6d85d9a8b52ef5840ed5d0055a364ff37bc39fe7199300bf309433258910178d"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-63",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "aa2919f4e931428c374905dc274aa1cc5cd11a6217c2c34dc12dc561c8662715"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-63",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 31,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 32,
+            "smoothing": "8"
+          },
+          "sha256": "f6998d0542e095a06491cd39746a45d241610fe1835ffca53c165d1e83b8e858"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-quarter-growth",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/4"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/4",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/4"
+      },
+      "parameters": {
+        "gap": "1/4",
+        "physical_radius": "1",
+        "normalization_role": "growth_stress",
+        "physical_target": "1/x",
+        "normalized_gap": "1/4"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "4",
+      "strict_slack": "1/16",
+      "output_scale": "15/64",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-31",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "d3ada937b30ca6eb7e838cb0d50095d9cbb50f89b9fa02d20e113feaffd156c0"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-31",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 15,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 16,
+            "smoothing": "8"
+          },
+          "sha256": "6d85d9a8b52ef5840ed5d0055a364ff37bc39fe7199300bf309433258910178d"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-63",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "aa2919f4e931428c374905dc274aa1cc5cd11a6217c2c34dc12dc561c8662715"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-63",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 31,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 32,
+            "smoothing": "12"
+          },
+          "sha256": "aabe7cfa26ac0ab809cb5c691172c15e727a7d2b6f392b909d73b825a8657923"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-quarter-normalized",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/4"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/4",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/4"
+      },
+      "parameters": {
+        "gap": "1/4",
+        "physical_radius": "1",
+        "normalization_role": "conservative_comparison",
+        "physical_target": "1/x",
+        "normalized_gap": "1/4"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "16",
+      "strict_slack": "1/16",
+      "output_scale": "15/256",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-31",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "d3ada937b30ca6eb7e838cb0d50095d9cbb50f89b9fa02d20e113feaffd156c0"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-31",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 15,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 16,
+            "smoothing": "8"
+          },
+          "sha256": "6d85d9a8b52ef5840ed5d0055a364ff37bc39fe7199300bf309433258910178d"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-127",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 127
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "e726aabe3fd48fa0bbd94e4d50b5186244e5479549cad793b7932a495bc1b21c"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-127",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 63,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 127
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 64,
+            "smoothing": "16"
+          },
+          "sha256": "bdae050694df4958df06ff81d863a7d53b25ead89e06d028b627f714fa30dab6"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-255",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "a077dc96863233ef6771b71b9f68091420ba6b63e0a094786c0348696f381225"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-255",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 127,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 128,
+            "smoothing": "24"
+          },
+          "sha256": "5a2617d4179e0a4136b5c549f1fbe1fca1e80e278c4d9a865576e7a17da1dc33"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-eighth-normalized",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/8"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/8",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/8"
+      },
+      "parameters": {
+        "gap": "1/8",
+        "physical_radius": "1",
+        "normalization_role": "conservative_comparison",
+        "physical_target": "1/x",
+        "normalized_gap": "1/8"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "32",
+      "strict_slack": "1/16",
+      "output_scale": "15/512",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-63",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "aa2919f4e931428c374905dc274aa1cc5cd11a6217c2c34dc12dc561c8662715"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-63",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 31,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 32,
+            "smoothing": "12"
+          },
+          "sha256": "aabe7cfa26ac0ab809cb5c691172c15e727a7d2b6f392b909d73b825a8657923"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-255",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "a077dc96863233ef6771b71b9f68091420ba6b63e0a094786c0348696f381225"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-255",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 191,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 64,
+            "smoothing": "24"
+          },
+          "sha256": "e91baacff066102d676414e9ddbe7f0f7bc0b35d0c740a12fc0b9b5dba628bb4"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-511",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 511
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "5a873d7247fce34283d5f46c6d55df5278b4c9858354c16b6b653fedaf25734a"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-511",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 383,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 511
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 128,
+            "smoothing": "28"
+          },
+          "sha256": "ff63c626ef7a18999e16ded53012b3cdc84a2823a5eb09c0d5b5dd261af6bf97"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-narrow-normalized",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-1",
+        "1"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "1"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-1",
+            "-1/64"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "1/64",
+            "1"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "1",
+        "center": "0",
+        "gap": "1/64"
+      },
+      "parameters": {
+        "gap": "1/64",
+        "physical_radius": "1",
+        "normalization_role": "conservative_comparison",
+        "physical_target": "1/x",
+        "normalized_gap": "1/64"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "128",
+      "strict_slack": "1/16",
+      "output_scale": "15/2048",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-63",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "aa2919f4e931428c374905dc274aa1cc5cd11a6217c2c34dc12dc561c8662715"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-63",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 31,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 63
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 32,
+            "smoothing": "16"
+          },
+          "sha256": "1c5ee1e34e3b8eed6e24bcc2bc37c9052d87ee94f80cf196ac2035a1efe7bd88"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-255",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "a077dc96863233ef6771b71b9f68091420ba6b63e0a094786c0348696f381225"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-255",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 127,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 128,
+            "smoothing": "30"
+          },
+          "sha256": "9de20721ea8f9795f0c68847f0f3aeae82685277a23f522ca0a5e40899ae0c37"
+        }
+      ]
+    },
+    {
+      "case_id": "reciprocal-physical-nondyadic",
+      "family": "inverse",
+      "target": "inverse",
+      "profiles": [
+        "smoke",
+        "baseline"
+      ],
+      "physical_domain": [
+        "-13/10",
+        "13/10"
+      ],
+      "standard_map": {
+        "center": "0",
+        "radius": "13/10"
+      },
+      "parity_coordinate": "standard_map",
+      "parity": "odd",
+      "fitting_pieces": [
+        {
+          "interval": [
+            "-13/10",
+            "-3/10"
+          ],
+          "target": "inverse"
+        },
+        {
+          "interval": [
+            "3/10",
+            "13/10"
+          ],
+          "target": "inverse"
+        }
+      ],
+      "target_parameters": {
+        "map_center": "0",
+        "map_radius": "13/10",
+        "center": "0",
+        "gap": "3/10"
+      },
+      "parameters": {
+        "gap": "3/10",
+        "physical_radius": "13/10",
+        "normalization_role": "conservative_comparison",
+        "physical_target": "1/x",
+        "normalized_gap": "3/13"
+      },
+      "objective": "worst_case_absolute_on_fitting_set",
+      "objective_evidence": "independent_sampled_maximum_not_uniform_bound",
+      "normalization": "16",
+      "strict_slack": "1/16",
+      "output_scale": "15/256",
+      "required_contractivity_margin": "1/32",
+      "normalized_accuracy_threshold": "1/4",
+      "remez_capability": {
+        "status": "unsupported_request",
+        "reason_codes": [
+          "parity_requirement",
+          "fitting_set_not_full_physical_domain"
+        ]
+      },
+      "candidates": [
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-31",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "d3ada937b30ca6eb7e838cb0d50095d9cbb50f89b9fa02d20e113feaffd156c0"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-31",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 15,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 31
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 16,
+            "smoothing": "8"
+          },
+          "sha256": "6d85d9a8b52ef5840ed5d0055a364ff37bc39fe7199300bf309433258910178d"
+        },
+        {
+          "candidate_id": "sunderhauf_reciprocal-degree-255",
+          "method": "sunderhauf_reciprocal",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "explicit_absolute_minimax"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511
+          },
+          "sha256": "a077dc96863233ef6771b71b9f68091420ba6b63e0a094786c0348696f381225"
+        },
+        {
+          "candidate_id": "windowed_inverse-degree-255",
+          "method": "windowed_inverse",
+          "basis": "Chebyshev",
+          "precision": {
+            "format": "hex_binary64",
+            "radix": 2,
+            "digits": 53,
+            "min_exponent": -1021,
+            "max_exponent": 1024,
+            "subnormals": true
+          },
+          "source": {
+            "kind": "native_bounded_comparison_prototype",
+            "generator": "materialize_reciprocals.py",
+            "version": 1,
+            "formula": "full_geometric_inverse_times_finite_erf_highpass",
+            "inverse_degree": 127,
+            "window_edge": "3/4 of normalized gap",
+            "window_bound": "outward coefficient-L1 upper bound L on stored window; W/L with compensation L",
+            "normalization": "whole product normalization belongs to the case; no second hidden window division",
+            "source_theorem_scope": "fixed degrees do not inherit Martyn coupled epsilon and cutoff choices"
+          },
+          "components": [
+            {
+              "name": "real",
+              "route": "phases",
+              "parity": "odd",
+              "degree": 255
+            }
+          ],
+          "constructor_parameters": {
+            "degree_mode": "fixed",
+            "max_degree": 511,
+            "window_degree": 128,
+            "smoothing": "24"
+          },
+          "sha256": "5a2617d4179e0a4136b5c549f1fbe1fca1e80e278c4d9a865576e7a17da1dc33"
+        }
+      ]
+    }
+  ],
+  "diagnostic_controls": [],
+  "smoke": {
+    "warmups": 0,
+    "samples": 1,
+    "candidate_limit": 2,
+    "rss_pairs": 1,
+    "claim": "bounded_feasibility_and_correctness_only"
+  },
+  "baseline": {
+    "warmups": 0,
+    "samples": 3,
+    "candidate_limit": 6,
+    "rss_pairs": 1
+  },
+  "ranking": "no default adoption; compare only declared matching lanes",
+  "comparison_limitations": "CertifiedRemez has no supported odd disconnected fitting seam; constrained comparison is a separate prototype task",
+  "normalization_pairs": [
+    [
+      "reciprocal-half-growth",
+      "reciprocal-half-normalized"
+    ],
+    [
+      "reciprocal-quarter-growth",
+      "reciprocal-quarter-normalized"
+    ]
+  ],
+  "error_decomposition": "separate inverse absolute, scaled-output, residual, coefficient-transfer, global-growth and application observations",
+  "budget": {
+    "case_count": 7,
+    "native_candidates_per_executor": 34,
+    "unsupported_remez_rows_per_executor": 7,
+    "maximum_requested_degree": 511,
+    "adaptive_search": false
+  },
+  "sha256": "da68ae23fe093d04b7935e792729fd5e3680236362758226283e3323422f6e9d"
+}

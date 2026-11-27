@@ -12,7 +12,8 @@ CONSTRUCTED_METHODS = frozenset({
     "rule_gaussian_sign", "rule_gaussian_window", "erf_sign", "erf_window",
     "lin_tong_isolated", "jacobi_anger_fixed", "jacobi_anger_factorial",
     "jacobi_anger_kapteyn", "interpolation_extrema_fft", "interpolation_roots_fft",
-    "constrained_lp", "constrained_exchange", "barycentric_remez"})
+    "constrained_lp", "constrained_exchange", "barycentric_remez",
+    "sunderhauf_reciprocal", "windowed_inverse"})
 
 
 def typed_parameters(value, group):
@@ -23,7 +24,7 @@ def typed_parameters(value, group):
         "smoothing", "approximation_tolerance", "coefficient_tolerance", "global_bound", "optimizer_tolerance",
         "conversion_tolerance", "max_evaluation_condition"}
     integer = set() if group == "target_parameters" else {
-        "sampling_nodes", "max_degree", "degree_step", "separation_nodes", "max_optimizer_iterations"}
+        "sampling_nodes", "max_degree", "degree_step", "separation_nodes", "max_optimizer_iterations", "window_degree"}
     boolean = set() if group == "target_parameters" else {"retain_candidate_on_failure"}
     choices = {} if group == "target_parameters" else {
         "degree_mode": {"fixed", "tolerance"},

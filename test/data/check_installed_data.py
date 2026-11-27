@@ -22,6 +22,7 @@ CONSUMER_EXECUTABLES = {
         "constrained_approximation_consumer",
         "documentation_example_qsp_tolerance_search",
         "documentation_example_qsp_analytic_filters",
+        "documentation_example_qsp_reciprocals",
     ),
     "qsp_fft_consumer": ("qsp_fft_consumer",),
     "circuit_core_consumer": (

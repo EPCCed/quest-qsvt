@@ -3,9 +3,12 @@
 #include "native_filter_dispatch.hpp"
 #include "native_hamiltonian_dispatch.hpp"
 #include "native_interpolation_dispatch.hpp"
+#include "native_reciprocal_dispatch.hpp"
 namespace test::approximation_bench {
 auto construct(Request const& request, Scheduled const& executor)
 		-> Construction {
+	if (request.method == "sunderhauf_reciprocal" || request.method == "windowed_inverse")
+		return construct_reciprocal(request, executor);
 	if (request.method == "interpolation_extrema_fft" ||
 	    request.method == "interpolation_roots_fft")
 		return construct_interpolation(request, executor);

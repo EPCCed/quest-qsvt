@@ -181,6 +181,7 @@ auto numerical(Request const& input, Executor const& executor) -> Row {
 	row.construction_interpolation = std::move(made.interpolation);
 	row.construction_constrained = std::move(made.constrained);
 	row.construction_barycentric = std::move(made.barycentric);
+	row.construction_reciprocal = std::move(made.reciprocal);
 	row.fitting_uniform_upper_bound = made.fitting_uniform_upper_bound;
 	row.minimax_optimality_gap = made.minimax_optimality_gap;
 	row.optimizer_termination = made.optimizer_termination;
