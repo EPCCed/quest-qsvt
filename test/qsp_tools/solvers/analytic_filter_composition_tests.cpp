@@ -12,11 +12,11 @@
 #include <tuple>
 
 namespace app = qsp_tools::approximation;
-namespace exec = qsp_tools::execution;
+namespace qsp_execution = qsp_tools::execution;
 namespace solvers = qsp_tools::solvers;
 
 namespace {
-template <exec::QSPExecutor Executor>
+template <qsp_execution::QSPExecutor Executor>
 auto exercise(Executor executor) -> std::array<std::size_t, 2> {
 	auto target = app::SignTarget<double>{.transition_width = 0.5};
 	auto options =
@@ -163,7 +163,7 @@ TEST_CASE(
 		"Installed filters compose with synthesis and bounded retries on both "
 		"executors",
 		"[unit][qsp_solver][production_filters]") {
-	auto const sequenced = exercise(exec::SequencedExecutor{});
+	auto const sequenced = exercise(qsp_execution::SequencedExecutor{});
 	auto runtime = hpx::manage_runtime{};
 	auto parameters = hpx::init_params{};
 	parameters.mode = hpx::runtime_mode::local;
@@ -177,7 +177,7 @@ TEST_CASE(
 		~Stop() { static_cast<void>(runtime.stop()); }
 	} stop{runtime};
 	auto executor = hpx::run_as_hpx_thread([] {
-		return exec::make_scheduled_executor(
+		return qsp_execution::make_scheduled_executor(
 				hpx::resource::get_thread_pool("default"));
 	});
 	CHECK(exercise(executor) == sequenced);
