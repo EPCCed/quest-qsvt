@@ -183,6 +183,84 @@ TEST_CASE("Installed FFT interpolation preserves fixed and bounded search contra
 	});
 	check_grids(executor);
 }
+
+TEST_CASE("FFT interpolation uses declared nodes and rejects unsupported fitting sets",
+          "[unit][interpolation][installed_interpolation]") {
+	auto executor = execution::SequencedExecutor{};
+	auto check = [&]<app::InterpolationGrid Grid>() {
+		auto method = app::FftChebyshev<Grid, double>{};
+		auto request = app::FixedDegreeRequest<double>::create(
+				{.degree = 2, .physical_domain = {2, 6}});
+		REQUIRE(request);
+		auto points = std::vector<double>{};
+		auto result = app::approximate(executor, method, [&](double x) {
+			points.push_back(x); return 1.0;
+		}, *request);
+		REQUIRE(result);
+		REQUIRE(points.size() == 3);
+		CHECK(points[1] == 4);
+		if constexpr (Grid == app::InterpolationGrid::extrema) {
+			CHECK(points.front() == 6);
+			CHECK(points.back() == 2);
+		} else {
+			CHECK(std::abs(points.front() - (4 + std::sqrt(3.0))) < 1e-14);
+			CHECK(std::abs(points.back() - (4 - std::sqrt(3.0))) < 1e-14);
+		}
+		for (auto options : {
+		         app::FixedDegreeOptions<double>{.degree = 4,
+		             .fitting_set = {{-1, -0.5}, {0.5, 1}}},
+		         app::FixedDegreeOptions<double>{.degree = 4,
+		             .physical_domain = {1, std::nextafter(1.0, 2.0)}}}) {
+			request = app::FixedDegreeRequest<double>::create(options);
+			REQUIRE(request);
+			points.clear();
+			result = app::approximate(executor, method, [&](double x) {
+				points.push_back(x); return 1.0;
+			}, *request);
+			REQUIRE_FALSE(result);
+			CHECK(result.error().code == app::FailureCode::unsupported_request);
+			CHECK(points.empty());
+		}
+	};
+	check.template operator()<app::InterpolationGrid::extrema>();
+	check.template operator()<app::InterpolationGrid::roots>();
+}
+
+TEST_CASE("Explicit interpolation retries keep complete candidates after later failure",
+          "[unit][interpolation][installed_interpolation]") {
+	auto options = app::ToleranceOptions<double>{};
+	options.construction.degree = 2;
+	options.criterion = {.tolerance = 0,
+	                     .evidence = app::AcceptanceEvidence::equispaced_samples,
+	                     .samples_per_interval = 5};
+	options.limits.max_degree = 2;
+	options.retention = app::CandidateRetention::last_and_best;
+	options.retain_history = true;
+	auto request = app::ToleranceRequest<double>::create(options);
+	REQUIRE(request);
+	auto strategy = std::tuple{
+		app::FftChebyshev<app::InterpolationGrid::extrema, double>{},
+		app::FftChebyshev<app::InterpolationGrid::roots, double>{}};
+	auto calls = std::size_t{};
+	auto outcome = app::approximate_tolerance(execution::SequencedExecutor{},
+		strategy, [&](double x) {
+			if (++calls > 8) throw std::runtime_error{"second producer failure"};
+			return std::exp(x);
+		}, *request);
+	REQUIRE(outcome.failure);
+	CHECK(outcome.failure->code == app::FailureCode::construction_failure);
+	CHECK(outcome.stage_count == 2);
+	CHECK(outcome.attempts == 2);
+	CHECK(calls == 9);
+	REQUIRE(outcome.last);
+	REQUIRE(outcome.best);
+	auto const& last = std::get<app::ChebyshevApproximation<double>>(*outcome.last);
+	auto const& best = std::get<app::ChebyshevApproximation<double>>(*outcome.best);
+	CHECK(&last.polynomial() == &best.polynomial());
+	CHECK(last.method() == "interpolation_extrema_fft");
+	CHECK(outcome.history.size() == 1);
+	CHECK_FALSE(last.error().uniform_upper_bound);
+}
 #else
 TEST_CASE("Installed FFT interpolation preserves fixed and bounded search contracts",
           "[unit][interpolation][installed_interpolation]") {

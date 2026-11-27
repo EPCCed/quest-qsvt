@@ -52,7 +52,8 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_approximation_interpolation interpolation_tests.cpp)
+add_executable(unit_tests_approximation_interpolation
+	interpolation_tests.cpp interpolation_synthesis_tests.cpp)
 target_link_libraries(unit_tests_approximation_interpolation PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 	Catch2::Catch2WithMain quest_qsvt::qsp_solver quest_qsvt::qsp_utils)
