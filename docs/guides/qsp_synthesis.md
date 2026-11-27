@@ -117,11 +117,6 @@ exercise this boundary under both supported executors.
 
 ## Standalone fixed-degree approximation
 
-The installed [analytic filter strategies](analytic_filters.md) provide explicit
-sign, central-pass window, and isolated-peak constructors for this interface.
-The [reciprocal strategies](reciprocal_approximation.md) add an explicit odd
-inverse and a windowed inverse for physical spectra separated from zero.
-
 Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
 target to construct and inspect an approximation independently. In namespace
 `qsp_tools::approximation`, `FixedDegreeRequest<Real>::create()` validates
@@ -130,9 +125,27 @@ contractivity margin. `approximate(executor, CertifiedRemez<Real>{}, function,
 request)` explicitly selects the existing certified Remez constructor. A fixed
 degree selects an approximation space; it does not promise application accuracy.
 
-The installed [FFT Chebyshev interpolation strategies](fft_interpolation.md)
-provide explicit extrema-grid and root-grid alternatives for point callables,
-including the same bounded search and synthesis composition paths.
+Choose a concrete constructor explicitly. All headers below are exported by
+`quest_qsvt::qsp_utils`, and all methods return the same immutable
+`ChebyshevApproximation<Real>` at their native scalar type. The linked method
+pages describe supported requests, numerical limits, and focused implementation
+evidence. These choices leave the existing `make_function_phase_request()`
+Remez route unchanged.
+
+| Static constructor | Installed header | Target | Construction evidence |
+|---|---|---|---|
+| [`CertifiedRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md#remez-approximation) | `qsp_approximation.hpp` | Interval and interval-autodiff callable; whole physical interval, unrestricted parity. | Uniform fitting bound and minimax evidence when established; optimizer termination is recorded separately. |
+| [`FftChebyshev<InterpolationGrid::extrema, Real>` / `FftChebyshev<InterpolationGrid::roots, Real>`](fft_interpolation.md) | `qsp_approximation_interpolation.hpp` | Point callable on the whole physical interval. | No fixed-degree fitting-error claim; explicit search can add sampled acceptance. |
+| [`BarycentricRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md#explicit-numerical-barycentric-construction) | `qsp_approximation_barycentric.hpp` | Point callable; whole physical interval, unrestricted parity. | Sampled fitting error and numerical optimizer stopping; no uniform or minimax certificate. |
+| [`ConstrainedMinimax<ConstrainedMethod::simplex>` / `ConstrainedMinimax<ConstrainedMethod::active_set>`](#explicit-constrained-construction) | `qsp_approximation_constrained.hpp` | Point callable on declared physical fitting pieces; binary64. | Sampled fitting error and numerical stopping, with separate sampled global constraints; no contractivity evidence. |
+| [`ErfSign<Real>`, `GaussianSign<Real>`, `ErfWindow<Real>`, `GaussianWindow<Real>`, `LinTongIsolated<Real>`](analytic_filters.md) | `qsp_approximation_filters.hpp` | `SignTarget<Real>`, `WindowTarget<Real>`, or `IsolatedTarget<Real>`. | Formula-based numerical coefficients; source bounds do not certify rounded coefficients. |
+| [`SunderhaufReciprocal<Real>` / `WindowedInverse<Real>`](reciprocal_approximation.md) | `qsp_approximation_reciprocal.hpp` | `ReciprocalTarget<Real>` on a physical spectrum separated from zero. | No construction fitting bound, minimax gap, or sampled error; explicit search can add sampled acceptance. |
+| [`JacobiAnger<Real>`](../development/hamiltonian_comparison.md#installed-construction-and-synthesis) | `qsp_approximation_hamiltonian.hpp` | `HamiltonianCosine<Real>` or `HamiltonianSine<Real>` with signed physical time. | Numerical truncated-series coefficients; no uniform fitting bound. |
+
+The Jacobi–Anger factorial and Kapteyn degree selectors concern an **unscaled
+exact-series tail estimate**. Their selected degree does not certify the rounded
+stored coefficients or the later synthesis response. Subsequent synthesis
+still uses ordinary admission of its actual prepared target.
 
 `ChebyshevApproximation` keeps stable Chebyshev coefficients and evaluates them
 using the recorded physical-to-standard affine map. Its fitting set is in
@@ -315,7 +328,12 @@ float attempt followed by a native double attempt. Each entry runs its declared
 degree schedule. The first accepted candidate stops the strategy; numerical
 `nonconvergence` or exhaustion of that schedule permits the next entry. Other
 typed failures, including work or memory exhaustion, stop immediately. The
-single-constructor overload continues to invoke only the selected method.
+single-constructor overload accepts `CertifiedRemez<Real>`; other supported
+methods use a tuple, including a one-element tuple when no retry is wanted.
+For example, `std::tuple{BarycentricRemez<double>{},
+FftChebyshev<InterpolationGrid::extrema, double>{}}` explicitly permits a
+barycentric-to-FFT retry on a target supported by both methods. No method is
+chosen implicitly.
 
 All entries consume the original `SearchLimits`. Previously charged work is
 not reset, and memory admission includes retained candidates, optional history,
@@ -336,7 +354,10 @@ entry's target. A callable used at several precisions must represent the same
 mathematical function at each precision.
 
 `StrategyResult::result`, `last`, and `best` contain native candidate variants;
-inspect the selected alternative with `std::visit` or `std::get_if`.
+inspect the selected alternative with `std::visit` or `std::get_if`. Methods
+using the same native scalar type share one candidate alternative; the variant
+does not add an alternative per method. Observations and history likewise
+deduplicate repeated native types.
 `producing_precision()` and `stored_precision()` identify the actual native
 representation, while `method()` identifies its constructor. The strategy does
 not convert candidate coefficients or transfer evidence to a rounded
