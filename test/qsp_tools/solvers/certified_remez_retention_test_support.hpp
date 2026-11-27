@@ -36,6 +36,11 @@ void check_retention(Executor const& executor) {
 	REQUIRE(request);
 	auto calls = std::atomic_size_t{};
 	auto target = CountedQuadratic{calls};
+	auto candidate = method.construct_candidate(executor, target, *request);
+	REQUIRE(candidate);
+	REQUIRE(candidate->termination() == remez::RemezTermination::StationaryIsolationIncomplete);
+	CHECK(std::abs(candidate->polynomial().evaluate(0) - 0.25) < 1e-12);
+	calls.store(0);
 	auto options = solvers::ApproximationSynthesisOptions<double>{};
 	options.retain_approximation_on_failure = true;
 	// If synthesis were incorrectly started, this independent inverse limit
@@ -62,6 +67,9 @@ void check_retention(Executor const& executor) {
 		CHECK_FALSE(retained->minimax_proof_kind());
 		REQUIRE(retained->error().uniform_upper_bound);
 		CHECK(retained->error().uniform_upper_bound->value > 0.2);
+		CHECK(retained->error().uniform_upper_bound->value == candidate->upper_bound());
+		REQUIRE(retained->error().minimax_gap);
+		CHECK(retained->error().minimax_gap->upper_bound == candidate->gap());
 		CHECK_FALSE(retained->error().sampled_maximum);
 		REQUIRE(retained->completion_failure());
 		CHECK(retained->completion_failure()->code == app::FailureCode::nonconvergence);

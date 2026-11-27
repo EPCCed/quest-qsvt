@@ -17,7 +17,8 @@ qsp_limit_template_test_compilation(qsp_barycentric_mapping_outputs)
 
 add_executable(unit_tests_approximation_retention
 	certified_remez_retention_sequenced_tests.cpp
-	certified_remez_retention_scheduled_tests.cpp)
+	certified_remez_retention_scheduled_tests.cpp
+	operator_only_composition_tests.cpp)
 target_link_libraries(unit_tests_approximation_retention
 	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain qsp_solver qsp_utils)
