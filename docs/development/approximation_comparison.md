@@ -8,6 +8,11 @@ versioned input and result contracts live under
 with ordinary CTest; `tooling.approximation_campaign_contract` checks protocol
 behavior without running numerical benchmarks.
 
+The separate [FFT interpolation experiment](interpolation_experiment.md)
+documents its point-callable adapters, sampled acceptance, explicit resource
+model and versioned comparison manifest. It does not change the frozen baseline
+or select an approximation default.
+
 ## Frozen problems and comparisons
 
 `baseline-v1.json` contains nineteen primary cases: geometric and catalog

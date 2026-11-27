@@ -890,8 +890,22 @@ template <typename Executor,
 				outcome.failure = Failure{.code = FailureCode::unsupported_request};
 			} else {
 				previous_precision = record.precision;
-				detail::run_native_search(executor, method, function, request, allocate,
-				                          outcome, *count.value);
+				if constexpr (requires { method.make_session(); }) {
+					// Nonallocating per-stage state is included in each plan.
+					// Destroy it before a retry or another top-level invocation.
+					auto session = method.make_session();
+					using Session = decltype(session);
+					static_assert(std::same_as<typename Session::real_type, Native>);
+					static_assert(Session::name == Method::name);
+					static_assert(
+							ResourcePlannedConstructor<
+									Session, Executor, std::remove_cvref_t<Function>, Native>);
+					detail::run_native_search(executor, session, function, request,
+					                          allocate, outcome, *count.value);
+				} else {
+					detail::run_native_search(executor, method, function, request,
+					                          allocate, outcome, *count.value);
+				}
 			}
 		} catch (std::bad_alloc const&) {
 			outcome.failure = Failure{.code = FailureCode::allocation_failure};
@@ -954,6 +968,9 @@ template <typename Executor,
  * A plan is an expected value with size_t work_units and peak_bytes, or Failure;
  * it must cover all producer work and simultaneously live producer payload.
  * CertifiedRemez uses the built-in audited resource plan.
+ * An optional nonallocating make_session() returns a constructor with the same
+ * real_type and name for this stage only. Its plan includes its retained state;
+ * that state is destroyed before another method or top-level invocation starts.
  *
  * Only numerical nonconvergence or exhaustion of a method's degree schedule
  * permits the next method. All other typed failures stop the strategy. Every
