@@ -46,6 +46,7 @@ target_sources(
 				 include/qsp_approximation.hpp
 				 include/qsp_approximation_constrained.hpp
 				 include/qsp_approximation_search.hpp
+				 include/qsp_approximation_interpolation.hpp
 				 include/critical_points.hpp
 				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
@@ -55,6 +56,7 @@ target_sources(
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
 				 include/detail/graph_execution.hpp
+				 include/detail/chebyshev_interpolation.hpp
 				 include/detail/remez_resources.hpp
 				 include/detail/shared_owner_allocator.hpp
 				 include/detail/graph_publication.hpp
