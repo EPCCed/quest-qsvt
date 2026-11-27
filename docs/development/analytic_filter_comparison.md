@@ -17,10 +17,10 @@ the soft peak-error objective in `baseline-v1.json`.
 Stored coefficients use `y=(x-map_center)/map_radius` and the full coefficient
 of `T_0=1`. A shifted analytic family uses
 
-\[
+\f[
 z=\frac{x-\text{center}}{r},\qquad
 r=\text{map_radius}+|\text{map_center}-\text{center}|.
-\]
+\f]
 
 This contains the full physical domain within the family's real interval.
 Widths and gaps in the request are physical quantities; the formulas below use
@@ -34,18 +34,18 @@ bound does not establish contractivity of a generalized analytic lift.
 
 For odd degree N, the Rule sign polynomial has coefficients
 
-\[
+\f[
 c_j=\frac{4(-1)^{(j-1)/2}}{\pi j}
        e^{-j^2/(4k^2)}\quad(j\text{ odd}),
-\]
+\f]
 
 and zero even coefficients. For an even central-pass window,
 
-\[
+\f[
 c_0=\frac{2\arcsin a}{\pi},\qquad
 c_j=-\frac{4\sin(j\arccos a)}{\pi j}
        e^{-j^2/(4k^2)}\quad(j>0\text{ even}).
-\]
+\f]
 
 The window is the complement of Rule's exterior-pass step, so both the
 constant and the nonconstant signs matter. The definitions follow
@@ -53,12 +53,12 @@ constant and the nonconstant signs matter. The definitions follow
 
 The established integrated-Gaussian comparison uses the odd polynomial
 
-\[
+\f[
 E_m(k;z)=\frac{2k e^{-\beta}}{\sqrt\pi}
 \left[I_0(\beta)z+\sum_{j=1}^{m}(-1)^j I_j(\beta)
 \left(\frac{T_{2j+1}(z)}{2j+1}-\frac{T_{2j-1}(z)}{2j-1}\right)\right],
 \qquad \beta=k^2/2.
-\]
+\f]
 
 Its degree is `2m+1`. A degree-N even window takes the half difference of a
 degree-N+1 odd polynomial at `(z+a)/(1+a)` and `(z-a)/(1+a)`, using internal
@@ -72,11 +72,11 @@ correction.
 
 The Lin–Tong polynomial of degree `2*l` is
 
-\[
+\f[
 R_l(z;\delta)=
 \frac{T_l((2z^2-1-\delta^2)/(1-\delta^2))}
      {T_l(-(1+\delta^2)/(1-\delta^2))}.
-\]
+\f]
 
 Its exact raw peak is one, and its exact stopband norm is
 `sech(2*l*atanh(delta))`. The implementation uses a normalized Chebyshev
