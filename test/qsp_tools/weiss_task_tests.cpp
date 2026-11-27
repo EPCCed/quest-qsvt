@@ -680,3 +680,47 @@ TEMPLATE_TEST_CASE(
 	check_report_exact(*actual, *expected);
 	CHECK(std::fegetround() == FE_DOWNWARD);
 }
+
+TEST_CASE("Explicit Weiss block policies preserve public reports and fenv",
+          "[unit][weiss][block-policy][runtime][fenv]") {
+	using Dispatch = qsp_tools::execution::BlockDispatch;
+	auto environment_owner = FloatingEnvironmentOwner{};
+	REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
+	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+	REQUIRE(std::feraiseexcept(FE_INEXACT) == 0);
+	auto const caller_environment = observe_fenv();
+	Polynomial const b{{Scalar{0.125, 0.0}, Scalar{0.25, 0.0}}, 0};
+	auto const baseline = qsp_tools::weiss::complete(b, 1e-10);
+	REQUIRE(baseline.has_value());
+	CHECK(qsp_tools::weiss::Options{}.block_execution.dispatch ==
+	      Dispatch::individual);
+
+	auto check = [&](auto executor) {
+		for (auto dispatch : {Dispatch::individual, Dispatch::bulk,
+		                      Dispatch::chunked}) {
+			auto options = qsp_tools::weiss::Options{};
+			options.block_execution = {.dispatch = dispatch, .blocks_per_chunk = 3};
+			auto actual = qsp_tools::weiss::complete(executor, Polynomial{b},
+			                                         1e-10, options).get();
+			REQUIRE(actual.has_value());
+			check_report_exact(*actual, *baseline);
+			CHECK(observe_fenv() == caller_environment);
+		}
+	};
+	check(hpx::execution::sequenced_executor{});
+	REQUIRE(hpx::get_runtime_ptr() == nullptr);
+	{
+		auto runtime = RuntimeOwner{};
+		REQUIRE(runtime.started());
+		auto executor = hpx::run_as_hpx_thread([] {
+			return graph::make_scheduled_executor(
+					hpx::resource::get_thread_pool("default"));
+		});
+		auto const worker_environment =
+				hpx::async(executor, establish_worker_fenv).get();
+		check(executor);
+		CHECK(hpx::async(executor, observe_fenv).get() == worker_environment);
+		CHECK(hpx::get_runtime_ptr() != nullptr);
+	}
+	CHECK(hpx::get_runtime_ptr() == nullptr);
+}
