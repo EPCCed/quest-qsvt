@@ -15,7 +15,7 @@
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <unsupported/Eigen/FFT>
 
 #include "dct.hpp"

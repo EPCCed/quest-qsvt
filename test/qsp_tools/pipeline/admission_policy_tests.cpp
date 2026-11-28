@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -72,7 +73,7 @@ TEST_CASE(
 					execution::SequencedExecutor{},
 					qsp_tools::solvers::detail::AdmissionRequest{std::move(*request)},
 					graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-					NormWork{work})
+					qsp_pipeline_test::CallbackObserver::make(NormWork{work}))
 					.get();
 	REQUIRE(admitted);
 	REQUIRE(admitted->norm_enclosure().work().adaptive_work_units() > 0);

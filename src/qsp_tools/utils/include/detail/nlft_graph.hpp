@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nlft.hpp"
+#include "qsp_utils_export.hpp"
 
 #include "detail/graph_execution.hpp"
 #include "detail/graph_publication.hpp"
@@ -177,7 +178,7 @@ struct InverseProblem final {
 
 /** Conjugate-reflect an exclusively owned Laurent polynomial in place. */
 template <NlftFftScalar Scalar>
-[[nodiscard]] auto conjugate_owned(Laurent<Scalar> value)
+[[nodiscard]] QSP_UTILS_EXPORT auto conjugate_owned(Laurent<Scalar> value)
 		-> std::expected<Laurent<Scalar>, Error> {
 	if (value.size() <= 0) {
 		return std::unexpected(Error::InvalidInput);
@@ -207,8 +208,8 @@ template <NlftFftScalar Scalar>
 }
 
 template <NlftFftScalar Scalar>
-[[nodiscard]] auto make_inverse_problem(Laurent<Scalar> a_star,
-                                        Laurent<Scalar> b)
+[[nodiscard]] QSP_UTILS_EXPORT auto make_inverse_problem(Laurent<Scalar> a_star,
+                                                         Laurent<Scalar> b)
 		-> std::expected<InverseProblem<Scalar>, Error> {
 	if (a_star.size() <= 0 || a_star.size() != b.size() ||
 	    !a_star.params().template compatible_with<polynomial::Basis::Laurent>(
@@ -236,8 +237,9 @@ template <NlftFftScalar Scalar>
 }
 
 template <NlftFftScalar Scalar>
-[[nodiscard]] auto borrow_inverse_problem_rebased(Laurent<Scalar> const& a_star,
-                                                  Laurent<Scalar> const& b)
+[[nodiscard]] QSP_UTILS_EXPORT auto borrow_inverse_problem_rebased(
+		Laurent<Scalar> const& a_star,
+		Laurent<Scalar> const& b)
 		-> std::expected<InverseProblem<Scalar>, Error> {
 	auto first = LaurentCoefficientView<Scalar>::borrowed_rebased(a_star, 0);
 	auto second = LaurentCoefficientView<Scalar>::borrowed_rebased(b, 0);
@@ -465,10 +467,7 @@ concept ExpectedResult = requires {
 	return Error::MultiplyFailed;
 }
 
-[[nodiscard]] inline auto map_current_exception() noexcept -> Error {
-	return map_infrastructure_failure(
-			graph::implementation::classify_current_exception().kind);
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto map_current_exception() noexcept -> Error;
 
 template <typename Result, typename Operation>
 [[nodiscard]] auto protect_async_root(Operation&& operation)
@@ -512,45 +511,16 @@ class PlanNodeIndex final {
 		PlanNode const* terminal{};
 	};
 
-	[[nodiscard]] static auto create(std::span<PlanNode const> nodes)
-			-> PlanNodeIndex {
-		auto entries = Entries{};
-		entries.reserve(nodes.size());
-		std::ranges::for_each(nodes, [&entries](PlanNode node) {
-			entries.emplace(Key{.kind = node.kind,
-			                    .begin = node.coefficients.begin,
-			                    .count = node.coefficients.count},
-			                node);
-		});
-		return PlanNodeIndex{std::move(entries)};
-	}
+	[[nodiscard]] QSP_UTILS_EXPORT static auto create(
+			std::span<PlanNode const> nodes) -> PlanNodeIndex;
 
-	[[nodiscard]] auto find(NodeKind kind,
-	                        std::size_t begin,
-	                        std::size_t count) const noexcept -> PlanNode const* {
-		auto const found =
-				entries_.find(Key{.kind = kind, .begin = begin, .count = count});
-		return found == entries_.end() ? nullptr : &found->second;
-	}
+	[[nodiscard]] QSP_UTILS_EXPORT auto find(
+			NodeKind kind, std::size_t begin, std::size_t count) const noexcept
+			-> PlanNode const*;
 
-	[[nodiscard]] auto full_inverse_endpoints(std::size_t begin,
-	                                          std::size_t count) const noexcept
-			-> std::optional<FullInverseEndpoints> {
-		if (auto const* serial = find(NodeKind::InverseSerial, begin, count);
-		    serial != nullptr) {
-			return FullInverseEndpoints{.entry = serial, .terminal = serial};
-		}
-		if (count < 2U) {
-			return std::nullopt;
-		}
-		auto const upper_count = count - count / 2U;
-		auto const upper = full_inverse_endpoints(begin, upper_count);
-		auto const* output = find(NodeKind::InverseOutput, begin, count);
-		if (!upper || output == nullptr) {
-			return std::nullopt;
-		}
-		return FullInverseEndpoints{.entry = upper->entry, .terminal = output};
-	}
+	[[nodiscard]] QSP_UTILS_EXPORT auto full_inverse_endpoints(
+			std::size_t begin, std::size_t count) const noexcept
+			-> std::optional<FullInverseEndpoints>;
 
  private:
 	explicit PlanNodeIndex(Entries entries) : entries_{std::move(entries)} {}
@@ -567,19 +537,10 @@ class PlanNodePlacement final {
 	PlanNodePlacement(PlanNodePlacement&&) noexcept = default;
 	auto operator=(PlanNodePlacement&&) noexcept -> PlanNodePlacement& = default;
 
-	[[nodiscard]] static auto create(
+	[[nodiscard]] QSP_UTILS_EXPORT static auto create(
 			NlftPlan const& plan,
 			graph::StageId stage = graph::StageId::inverse_nlft,
-			std::size_t base = 0) -> std::expected<PlanNodePlacement, Error> {
-		if (plan.nodes().empty()) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		auto const maximum = std::ranges::max(plan.nodes(), {}, &PlanNode::ordinal);
-		if (maximum.ordinal > std::numeric_limits<std::size_t>::max() - base) {
-			return std::unexpected(Error::ResourceLimit);
-		}
-		return PlanNodePlacement{stage, base, maximum.ordinal};
-	}
+			std::size_t base = 0) -> std::expected<PlanNodePlacement, Error>;
 
 	[[nodiscard]] constexpr auto admits(NlftPlan const& plan) const noexcept
 			-> bool {
@@ -628,34 +589,11 @@ template <typename Value>
 										graph::IndexedFailure<Error>{node, error})})};
 }
 
-[[nodiscard]] inline auto required_transform_lengths(std::size_t maximum)
-		-> std::vector<std::size_t> {
-	auto result = std::vector<std::size_t>{};
-	if (maximum < 2U) {
-		return result;
-	}
-	result.reserve(static_cast<std::size_t>(std::bit_width(maximum) - 1));
-	for (auto length = std::size_t{2}; length <= maximum; length <<= 1U) {
-		result.push_back(length);
-		if (length == maximum) {
-			break;
-		}
-	}
-	return result;
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto required_transform_lengths(
+		std::size_t maximum) -> std::vector<std::size_t>;
 
-[[nodiscard]] inline auto lane_request(PlanNode const& node)
-		-> NlftLaneRequest {
-	auto const serial = node.kind == NodeKind::ForwardSerial ||
-	                    node.kind == NodeKind::InverseSerial ||
-	                    node.kind == NodeKind::GammaSerial;
-	return {.maximum_transform_length = node.fft_length,
-	        .required_transform_lengths =
-	            serial ? required_transform_lengths(node.fft_length)
-	            : node.fft_length == 0
-	                ? std::vector<std::size_t>{}
-	                : std::vector<std::size_t>{node.fft_length}};
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto lane_request(PlanNode const& node)
+		-> NlftLaneRequest;
 
 template <NlftFftScalar Scalar>
 [[nodiscard]] auto maximum_lane_bytes(NlftPlan const& plan)
@@ -1624,7 +1562,7 @@ template <NlftFftScalar Scalar, typename Lane>
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_subtree(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_subtree(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		PlanNodeIndex const& index,
@@ -1783,7 +1721,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_subtree(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_subtree(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		std::shared_ptr<PlanNodeIndex const> const& index,
@@ -2226,7 +2164,7 @@ struct InverseGraphSubmission final {
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		std::shared_ptr<std::vector<Scalar> const> reflection_coefficients,
@@ -2265,7 +2203,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		std::shared_ptr<std::vector<Scalar> const> reflection_coefficients,
@@ -2283,7 +2221,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		std::vector<Scalar> reflection_coefficients,
@@ -2300,7 +2238,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		std::vector<Scalar> reflection_coefficients,
@@ -2317,7 +2255,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		InverseProblem<Scalar> problem,
@@ -2372,7 +2310,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		InverseProblem<Scalar> problem,
@@ -2389,7 +2327,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		Laurent<Scalar> a,
@@ -2420,7 +2358,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_graph(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		Laurent<Scalar> a,
@@ -2450,19 +2388,117 @@ template <graph::GraphExecutor Executor>
 }  // namespace qsp_tools::nlft::details
 /** @endcond */
 
-namespace qsp_tools::nlft {
+/** @cond INTERNAL */
+#define QUEST_QSVT_NLFT_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_NLFT_DEFINING_KERNELS
+#define QUEST_QSVT_NLFT_KERNELS(Scalar)                                       \
+	extern template auto conjugate_owned<Scalar>(Laurent<Scalar>)               \
+			-> std::expected<Laurent<Scalar>, Error>;                               \
+	extern template auto make_inverse_problem<Scalar>(Laurent<Scalar>,          \
+	                                                  Laurent<Scalar>)          \
+			-> std::expected<InverseProblem<Scalar>, Error>;                        \
+	extern template auto borrow_inverse_problem_rebased<Scalar>(                \
+			Laurent<Scalar> const&, Laurent<Scalar> const&)                         \
+			-> std::expected<InverseProblem<Scalar>, Error>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_SUBTREE_FWD
+#define QUEST_QSVT_NLFT_SUBTREE_FWD(Exec, Obs, Scalar)                        \
+	extern template auto submit_forward_subtree<Exec, Obs, Scalar>(             \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::shared_ptr<NlftWorkspace<Scalar>> const&,                          \
+			PlanNodeIndex const&,                                                   \
+			std::shared_ptr<ForwardCoefficientSource<Scalar> const> const&,         \
+			std::size_t,                                                            \
+			std::size_t,                                                            \
+			PlanNodePlacement const&,                                               \
+			std::optional<int>)                                                     \
+			-> graph::IndexedNodeTask<ResidentValue<Scalar, ScatteringPair<Scalar>>, \
+			                          Error>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_SUBTREE_INV
+#define QUEST_QSVT_NLFT_SUBTREE_INV(Exec, Obs, Scalar)                        \
+	extern template auto submit_inverse_subtree<Exec, Obs, Scalar>(             \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::shared_ptr<NlftWorkspace<Scalar>> const&,                          \
+			std::shared_ptr<PlanNodeIndex const> const&,                            \
+			std::shared_ptr<std::vector<Scalar>> const&,                            \
+			InverseProblem<Scalar>,                                                 \
+			std::size_t,                                                            \
+			bool,                                                                   \
+			graph::SemanticNode,                                                    \
+			PlanNodePlacement const&)                                               \
+			-> graph::IndexedNodeTask<ResidentInverseAuxiliary<Scalar>, Error>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_GRAPH_FWD
+#define QUEST_QSVT_NLFT_GRAPH_FWD(Exec, Obs, Scalar)                          \
+	extern template auto submit_forward_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			std::shared_ptr<std::vector<Scalar> const>,                             \
+			std::size_t,                                                            \
+			int,                                                                    \
+			PlanNodePlacement) -> std::expected<ForwardGraphSubmission<Scalar>, Error>; \
+	extern template auto submit_forward_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			std::shared_ptr<std::vector<Scalar> const>,                             \
+			std::size_t,                                                            \
+			int) -> std::expected<ForwardGraphSubmission<Scalar>, Error>;           \
+	extern template auto submit_forward_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			std::vector<Scalar>,                                                    \
+			int,                                                                    \
+			PlanNodePlacement) -> std::expected<ForwardGraphSubmission<Scalar>, Error>; \
+	extern template auto submit_forward_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			std::vector<Scalar>,                                                    \
+			int) -> std::expected<ForwardGraphSubmission<Scalar>, Error>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_GRAPH_INV
+#define QUEST_QSVT_NLFT_GRAPH_INV(Exec, Obs, Scalar)                          \
+	extern template auto submit_inverse_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			InverseProblem<Scalar>,                                                 \
+			bool,                                                                   \
+			PlanNodePlacement) -> std::expected<InverseGraphSubmission<Scalar>, Error>; \
+	extern template auto submit_inverse_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			InverseProblem<Scalar>,                                                 \
+			bool) -> std::expected<InverseGraphSubmission<Scalar>, Error>;          \
+	extern template auto submit_inverse_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			Laurent<Scalar>,                                                        \
+			Laurent<Scalar>,                                                        \
+			bool,                                                                   \
+			PlanNodePlacement) -> std::expected<InverseGraphSubmission<Scalar>, Error>; \
+	extern template auto submit_inverse_graph<Exec, Obs, Scalar>(               \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			NlftPlan,                                                               \
+			Laurent<Scalar>,                                                        \
+			Laurent<Scalar>,                                                        \
+			bool) -> std::expected<InverseGraphSubmission<Scalar>, Error>;
+#endif
+#include "detail/nlft_instantiations.inc"
+#undef QUEST_QSVT_NLFT_DECLARE_ALIASES
+#undef QUEST_QSVT_NLFT_KERNELS
+#undef QUEST_QSVT_NLFT_SUBTREE_FWD
+#undef QUEST_QSVT_NLFT_SUBTREE_INV
+#undef QUEST_QSVT_NLFT_GRAPH_FWD
+#undef QUEST_QSVT_NLFT_GRAPH_INV
+/** @endcond */
 
-/** Deterministic logical-work and known-resident limits for one NLFT graph. */
-struct Options final {
-	std::size_t max_work{std::numeric_limits<std::size_t>::max()};
-	std::size_t max_resident_bytes{std::numeric_limits<std::size_t>::max()};
-};
+namespace qsp_tools::nlft {
 
 /** @cond INTERNAL */
 namespace details::nlft_graph_implementation {
 
 template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
-[[nodiscard]] auto submit_planned_forward_root(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_planned_forward_root(
 		Executor executor,
 		NlftPlan plan,
 		std::shared_ptr<std::vector<Scalar> const> reflection_coefficients,
@@ -2506,9 +2542,10 @@ template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
 }
 
 template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
-[[nodiscard]] auto submit_planned_inverse_root(Executor executor,
-                                               NlftPlan plan,
-                                               InverseProblem<Scalar> problem)
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_planned_inverse_root(
+		Executor executor,
+		NlftPlan plan,
+		InverseProblem<Scalar> problem)
 		-> hpx::future<InverseResult<Scalar>> {
 	using Result = InverseResult<Scalar>;
 	auto const root = graph::RootDescriptor{
@@ -2557,7 +2594,7 @@ template <graph::GraphExecutor Executor, NlftFftScalar Scalar>
  * A scheduled executor must remain valid until the returned future is ready.
  */
 template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
-[[nodiscard]] auto submit_forward_transform(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_forward_transform(
 		Executor executor,
 		std::vector<Scalar> reflection_coefficients,
 		int offset = 0,
@@ -2600,10 +2637,11 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
  * A scheduled executor must remain valid until the returned future is ready.
  */
 template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
-[[nodiscard]] auto submit_inverse_transform(Executor executor,
-                                            Laurent<Scalar> a,
-                                            Laurent<Scalar> b,
-                                            Options options = {})
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_inverse_transform(
+		Executor executor,
+		Laurent<Scalar> a,
+		Laurent<Scalar> b,
+		Options options = {})
 		-> hpx::future<InverseResult<Scalar>> {
 	using namespace details::nlft_graph_implementation;
 	using Result = InverseResult<Scalar>;
@@ -2643,7 +2681,7 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
 }
 
 template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
-[[nodiscard]] auto forward_transform(
+[[nodiscard]] QSP_UTILS_EXPORT auto forward_transform(
 		Executor executor,
 		std::vector<Scalar> reflection_coefficients,
 		int offset = 0,
@@ -2653,17 +2691,17 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
 }
 
 template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
-[[nodiscard]] auto inverse_transform(Executor executor,
-                                     Laurent<Scalar> a,
-                                     Laurent<Scalar> b,
-                                     Options options = {})
+[[nodiscard]] QSP_UTILS_EXPORT auto inverse_transform(Executor executor,
+                                                      Laurent<Scalar> a,
+                                                      Laurent<Scalar> b,
+                                                      Options options = {})
 		-> hpx::future<InverseResult<Scalar>> {
 	return submit_inverse_transform(std::move(executor), std::move(a),
 	                                std::move(b), options);
 }
 
 template <details::NlftFftScalar Scalar>
-[[nodiscard]] auto forward_transform(
+[[nodiscard]] QSP_UTILS_EXPORT auto forward_transform(
 		std::vector<Scalar> const& reflection_coefficients,
 		int offset = 0) -> ForwardResult<Scalar> {
 	return details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
@@ -2693,8 +2731,8 @@ template <details::NlftFftScalar Scalar>
 }
 
 template <details::NlftFftScalar Scalar>
-[[nodiscard]] auto inverse_transform(Laurent<Scalar> const& a,
-                                     Laurent<Scalar> const& b)
+[[nodiscard]] QSP_UTILS_EXPORT auto inverse_transform(Laurent<Scalar> const& a,
+                                                      Laurent<Scalar> const& b)
 		-> InverseResult<Scalar> {
 	return details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
 		using namespace details::nlft_graph_implementation;
@@ -2727,3 +2765,53 @@ template <details::NlftFftScalar Scalar>
 }
 
 }  // namespace qsp_tools::nlft
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_NLFT_DEFINING_ENTRY_FWD
+#define QUEST_QSVT_NLFT_ROOT_FWD(Exec, Scalar)                                \
+	extern template auto submit_planned_forward_root<Exec, Scalar>(             \
+			Exec,                                                                   \
+			NlftPlan,                                                               \
+			std::shared_ptr<std::vector<Scalar> const>,                             \
+			std::size_t,                                                            \
+			int) -> hpx::future<ForwardResult<Scalar>>;
+#define QUEST_QSVT_NLFT_ENTRY_FWD(Exec, Scalar)                               \
+	extern template auto submit_forward_transform<Exec, Scalar>(                \
+			Exec, std::vector<Scalar>, int, Options)                                \
+			-> hpx::future<ForwardResult<Scalar>>;                                  \
+	extern template auto forward_transform<Exec, Scalar>(                       \
+			Exec, std::vector<Scalar>, int, Options)                                \
+			-> hpx::future<ForwardResult<Scalar>>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_ENTRY_INV
+#define QUEST_QSVT_NLFT_ROOT_INV(Exec, Scalar)                                \
+	extern template auto submit_planned_inverse_root<Exec, Scalar>(             \
+			Exec, NlftPlan, InverseProblem<Scalar>)                                 \
+			-> hpx::future<InverseResult<Scalar>>;
+#define QUEST_QSVT_NLFT_ENTRY_INV(Exec, Scalar)                               \
+	extern template auto submit_inverse_transform<Exec, Scalar>(                \
+			Exec, Laurent<Scalar>, Laurent<Scalar>, Options)                        \
+			-> hpx::future<InverseResult<Scalar>>;                                  \
+	extern template auto inverse_transform<Exec, Scalar>(                       \
+			Exec, Laurent<Scalar>, Laurent<Scalar>, Options)                        \
+			-> hpx::future<InverseResult<Scalar>>;
+#endif
+#include "detail/nlft_instantiations.inc"
+#undef QUEST_QSVT_NLFT_ROOT_FWD
+#undef QUEST_QSVT_NLFT_ENTRY_FWD
+#undef QUEST_QSVT_NLFT_ROOT_INV
+#undef QUEST_QSVT_NLFT_ENTRY_INV
+namespace qsp_tools::nlft {
+#ifndef QUEST_QSVT_NLFT_DEFINING_ENTRY_FWD
+extern template auto forward_transform<details::instantiations::ComplexDouble>(
+		std::vector<details::instantiations::ComplexDouble> const&, int)
+		-> ForwardResult<details::instantiations::ComplexDouble>;
+#endif
+#ifndef QUEST_QSVT_NLFT_DEFINING_ENTRY_INV
+extern template auto inverse_transform<details::instantiations::ComplexDouble>(
+		Laurent<details::instantiations::ComplexDouble> const&,
+		Laurent<details::instantiations::ComplexDouble> const&)
+		-> InverseResult<details::instantiations::ComplexDouble>;
+#endif
+}  // namespace qsp_tools::nlft
+/** @endcond */

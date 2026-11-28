@@ -1,11 +1,6 @@
 add_library(hadamard_driver OBJECT)
 add_library(quest_qsvt::hadamard_driver ALIAS hadamard_driver)
 
-if(quest_qsvt_REDUCE_GCC_DRIVER_MEMORY)
-	set_property(SOURCE src/hadamard_driver.cpp APPEND PROPERTY COMPILE_OPTIONS
-		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
-endif()
-
 target_sources(
 	hadamard_driver
 	PRIVATE src/hadamard_driver.cpp
@@ -55,6 +50,12 @@ target_link_libraries(
 					CLI11::CLI11
 					spdlog::spdlog
 )
+
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		SOURCE src/hadamard_driver.cpp
+		PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+endif()
 
 if(MPI_FOUND)
 	target_link_libraries(hadamard_driver PUBLIC MPI::MPI_CXX)

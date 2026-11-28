@@ -5,7 +5,7 @@
 #include "config/eigen.hpp"
 
 #include <concepts>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 /**
  * @file base.hpp

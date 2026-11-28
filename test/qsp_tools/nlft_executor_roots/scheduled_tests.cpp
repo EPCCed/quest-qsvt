@@ -93,20 +93,16 @@ struct FenvEventState final {
 	std::vector<FenvEventRecord> records;
 };
 
-class FenvRecordingObserver final {
- public:
-	explicit FenvRecordingObserver(std::shared_ptr<FenvEventState> state) noexcept
-			: state_{std::move(state)} {}
-
-	auto operator()(graph::GraphEvent event) noexcept -> void {
-		auto const environment = observe_fenv();
-		auto lock = std::scoped_lock{state_->mutex};
-		state_->records.push_back({event, environment});
-	}
-
- private:
-	std::shared_ptr<FenvEventState> state_;
-};
+[[nodiscard]] auto make_fenv_recording_observer(
+		std::shared_ptr<FenvEventState> state)
+		-> nlft_executor_root_test::CallbackObserver {
+	return nlft_executor_root_test::CallbackObserver::make(
+			[state = std::move(state)](graph::GraphEvent event) {
+				auto const environment = observe_fenv();
+				auto lock = std::scoped_lock{state->mutex};
+				state->records.push_back({event, environment});
+			});
+}
 
 [[nodiscard]] auto snapshot(std::shared_ptr<FenvEventState> const& state)
 		-> std::vector<FenvEventRecord> {
@@ -215,11 +211,12 @@ TEST_CASE("Gamma root readiness releases singleton coefficient ownership",
 			graph::RootDescriptor{.domain = 0x47524cU, .instance = count},
 			workers, workers,
 			graph::GraphOptions{.transient_workspace_capacity = 0},
-			[gate = allow_start.get_future().share()](graph::GraphEvent event) noexcept {
-				if (event.kind == graph::GraphEventKind::task_start) {
-					gate.wait();
-				}
-			});
+			nlft_executor_root_test::CallbackObserver::make(
+					[gate = allow_start.get_future().share()](graph::GraphEvent event) {
+						if (event.kind == graph::GraphEventKind::task_start) {
+							gate.wait();
+						}
+					}));
 	REQUIRE(context.has_value());
 	auto submitted = nlft_graph::submit_inverse_graph(
 			*context, std::move(*plan),
@@ -389,7 +386,7 @@ TEST_CASE("Caller-owned HPX execution is deterministic and restores full fenv",
 		                           .requested_workers = workers,
 		                           .effective_workers = workers},
 				graph::GraphOptions{.transient_workspace_capacity = 0},
-				FenvRecordingObserver{observations});
+				make_fenv_recording_observer(observations));
 		REQUIRE(context.has_value());
 		auto submitted = nlft_graph::submit_forward_graph(
 				*context, std::move(*plan), input(2049), 0);

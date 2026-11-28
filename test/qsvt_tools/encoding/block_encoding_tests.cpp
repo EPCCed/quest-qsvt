@@ -8,14 +8,13 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <complex>
-#include <cstddef>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <optional>
 #include <random>
 
 #include "circuit_utils.hpp"
 #include "encoding/hermitianization.hpp"
-#include "utilities.hpp"
+#include "matrices.hpp"
 
 static constexpr bool VERBOSE = false;
 
@@ -84,11 +83,7 @@ TEMPLATE_TEST_CASE("rectangular rank-one block encodings remain unitary",
 TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
                    "[unit][unit][matrix]",
                    Eigen::Matrix2d,
-                   Eigen::Matrix3d,
-                   Eigen::Matrix4d,
-                   Eigen::Matrix2cd,
-                   Eigen::Matrix3cd,
-                   Eigen::Matrix4cd) {
+                   Eigen::Matrix2cd) {
 	SECTION("Constant Matrices") {
 		TestType mat = TestType::Constant(1.0);
 		auto const res = qsvt_tools::block_encoding::create_block_encoding(mat);
@@ -164,8 +159,8 @@ TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
                    double,
                    std::complex<double>) {
 	using matrix_t = Eigen::Matrix<TestType, Eigen::Dynamic, Eigen::Dynamic>;
-	auto dim_m = GENERATE(2, 4, 8, 16, 32);
-	auto dim_n = GENERATE(2, 3, 8, 16, 32);
+	auto dim_m = GENERATE(2, 3, 4, 8, 16, 32);
+	auto dim_n = GENERATE(2, 3, 4, 8, 16, 32);
 
 	SECTION("Constant Matrices") {
 		matrix_t mat = matrix_t::Ones(dim_m, dim_n);

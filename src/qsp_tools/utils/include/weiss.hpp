@@ -27,70 +27,18 @@
 #include <vector>
 
 #include <spdlog/spdlog.h>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <intervals.hpp>
 #include <unsupported/Eigen/FFT>
 
 #include "detail/graph_execution.hpp"
+#include "detail/weiss_types.hpp"
 #include "fft_lifecycle.hpp"
 #include "formatter.hpp"
 #include "polynomial.hpp"
+#include "qsp_utils_export.hpp"
 
 namespace qsp_tools::weiss {
-
-/** @brief Typed failures reported by Weiss interpolation and completion. */
-enum class Error : std::uint8_t {
-	InvalidConfiguration,
-	InvalidInterpolationInput,
-	NonFiniteInput,
-	NonAnalyticPolynomial,
-	InvalidPolynomial,
-	SupNormFailure,
-	InsufficientContractivityMargin,
-	DirectedRoundingFailure,
-	OutwardArithmeticFailure,
-	GridLimit,
-	WorkspaceLimit,
-	WorkLimit,
-	ResourceOverflow,
-	AllocationFailure,
-	NumericalInstability,
-	NotConverged,
-};
-
-/** @brief Resource units for a stopped completion attempt. */
-enum class CompletionResourceKind : std::uint8_t {
-	grid_size,
-	logical_work,
-	workspace_bytes,
-	iterations,
-};
-
-/** @brief Requested and available resource counts in the named units. */
-struct CompletionResource final {
-	CompletionResourceKind kind{};
-	std::size_t requested{};
-	std::size_t available{};
-};
-
-/** @brief Compact stopping facts; no unfinished factor or iteration history. */
-template <std::floating_point Real>
-struct CompletionProgress final {
-	/** Last established residual; absent until its reduction completes. */
-	std::optional<Real> residual_upper_bound{};
-	/** Completed iteration count associated with the residual; exact constant is
-	 * zero. */
-	std::optional<std::size_t> completed_iteration{};
-	/** Grid associated with the residual; exact constant is zero. */
-	std::optional<std::size_t> completed_grid_size{};
-	/** Admitted logical work, including work whose execution may not finish. */
-	std::size_t charged_logical_work{};
-	/** Last computed workspace model, including a rejected reservation. */
-	std::optional<std::size_t> modeled_workspace_bytes{};
-	/** Peak admitted workspace model, not measured resident memory. */
-	std::size_t peak_admitted_workspace_bytes{};
-	std::optional<CompletionResource> resource{};
-};
 
 namespace details {
 
@@ -248,39 +196,12 @@ template <typename Expected, typename Operation, typename OnFailure>
 	}
 }
 
-[[nodiscard]] inline auto balanced_blocks(std::size_t count,
-                                          std::size_t block_count)
-		-> std::vector<graph::BlockSpec> {
-	if (count == 0 || block_count == 0) {
-		return {};
-	}
-	block_count = std::min(count, block_count);
-	auto blocks = std::vector<graph::BlockSpec>{};
-	blocks.reserve(block_count);
-	auto const quotient = count / block_count;
-	auto const remainder = count % block_count;
-	auto begin = std::size_t{};
-	for (auto index = std::size_t{}; index < block_count; ++index) {
-		auto const length = quotient + static_cast<std::size_t>(index < remainder);
-		blocks.push_back({.begin = begin, .end = begin + length});
-		begin += length;
-	}
-	return blocks;
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto balanced_blocks(std::size_t count,
+                                                std::size_t block_count)
+		-> std::vector<graph::BlockSpec>;
 
-[[nodiscard]] inline auto pointwise_blocks(std::size_t count)
-		-> std::vector<graph::BlockSpec> {
-	if (count == 0) {
-		return {};
-	}
-	if (count < pointwise_task_cutoff) {
-		return {{.begin = 0, .end = count}};
-	}
-	auto const requested =
-			count / pointwise_block_grain +
-			static_cast<std::size_t>(count % pointwise_block_grain != 0);
-	return balanced_blocks(count, std::min(maximum_coarse_blocks, requested));
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto pointwise_blocks(std::size_t count)
+		-> std::vector<graph::BlockSpec>;
 
 [[nodiscard]] constexpr auto residual_pair_weight(std::size_t index,
                                                   std::size_t radius,
@@ -292,49 +213,12 @@ template <typename Expected, typename Operation, typename OnFailure>
 	       (lag < b_size ? b_size - lag : std::size_t{});
 }
 
-[[nodiscard]] inline auto residual_blocks(std::size_t coefficient_count,
-                                          std::size_t radius,
-                                          std::size_t a_size,
-                                          std::size_t b_size,
-                                          std::size_t pair_operations)
-		-> std::vector<graph::BlockSpec> {
-	if (coefficient_count == 0) {
-		return {};
-	}
-	if (pair_operations < residual_pair_task_cutoff) {
-		return {{.begin = 0, .end = coefficient_count}};
-	}
-	auto const requested = pair_operations / residual_pair_task_cutoff +
-	                       static_cast<std::size_t>(
-														 pair_operations % residual_pair_task_cutoff != 0);
-	auto const block_count =
-			std::min({maximum_coarse_blocks, coefficient_count, requested});
-	auto blocks = std::vector<graph::BlockSpec>{};
-	blocks.reserve(block_count);
-	auto begin = std::size_t{};
-	auto consumed = std::size_t{};
-	for (auto block_index = std::size_t{}; block_index + 1 < block_count;
-	     ++block_index) {
-		auto const target_count = block_index + 1;
-		auto const target =
-				(pair_operations / block_count) * target_count +
-				((pair_operations % block_count) * target_count) / block_count;
-		auto end = begin;
-		while (end < coefficient_count - (block_count - block_index - 1) &&
-		       consumed < target) {
-			consumed += residual_pair_weight(end, radius, a_size, b_size);
-			++end;
-		}
-		if (end == begin) {
-			consumed += residual_pair_weight(end, radius, a_size, b_size);
-			++end;
-		}
-		blocks.push_back({.begin = begin, .end = end});
-		begin = end;
-	}
-	blocks.push_back({.begin = begin, .end = coefficient_count});
-	return blocks;
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto residual_blocks(
+		std::size_t coefficient_count,
+		std::size_t radius,
+		std::size_t a_size,
+		std::size_t b_size,
+		std::size_t pair_operations) -> std::vector<graph::BlockSpec>;
 
 template <typename Value,
           graph::GraphExecutor Executor,
@@ -454,7 +338,7 @@ struct InterpolationState final {
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
-[[nodiscard]] auto submit_interpolation_validation(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_interpolation_validation(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		std::shared_ptr<InterpolationState<Scalar>> state)
@@ -500,7 +384,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
-[[nodiscard]] auto submit_interpolation_demodulation(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_interpolation_demodulation(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		std::shared_ptr<InterpolationState<Scalar>> state)
@@ -579,7 +463,7 @@ template <graph::GraphExecutor Executor,
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
-[[nodiscard]] auto submit_interpolate_laurent(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_interpolate_laurent(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		Eigen::VectorX<Scalar> points,
@@ -672,10 +556,11 @@ template <graph::GraphExecutor Executor,
 }  // namespace details
 
 template <details::graph::GraphExecutor Executor, complex_number Scalar>
-[[nodiscard]] auto interpolate_laurent(Executor executor,
-                                       Eigen::VectorX<Scalar> points,
-                                       real_t<Scalar> rho = real_t<Scalar>{1},
-                                       real_t<Scalar> theta0 = real_t<Scalar>{})
+[[nodiscard]] QSP_UTILS_EXPORT auto interpolate_laurent(
+		Executor executor,
+		Eigen::VectorX<Scalar> points,
+		real_t<Scalar> rho = real_t<Scalar>{1},
+		real_t<Scalar> theta0 = real_t<Scalar>{})
 		-> hpx::future<std::expected<polynomial::Laurent<Scalar>, Error>> {
 	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
 	return details::protect_async_root<Result>(
@@ -726,9 +611,10 @@ template <complex_number Scalar>
  * @return Laurent polynomial f with offset −⌊N/2⌋ and N coefficients,
  * or a typed failure for invalid or non-finite sampling data.
  */
-auto interpolate_laurent(Eigen::VectorX<Scalar> const& points,
-                         real_t<Scalar> const& rho = real_t<Scalar>{1},
-                         real_t<Scalar> const& theta0 = real_t<Scalar>{})
+QSP_UTILS_EXPORT auto interpolate_laurent(
+		Eigen::VectorX<Scalar> const& points,
+		real_t<Scalar> const& rho = real_t<Scalar>{1},
+		real_t<Scalar> const& theta0 = real_t<Scalar>{})
 		-> std::expected<polynomial::Laurent<Scalar>, Error> {
 	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
 	return details::translate_resource_exceptions([&]() -> Result {
@@ -738,35 +624,55 @@ auto interpolate_laurent(Eigen::VectorX<Scalar> const& points,
 	});
 }
 
-/** @brief Why a successful Weiss completion stopped. */
-enum class Termination : std::uint8_t {
-	ExactConstant,
-	CertifiedResidual,
-};
+}  // namespace qsp_tools::weiss
 
-/**
- * @brief Deterministic resource limits for norm admission and factorization.
- *
- * Grid, workspace, and work are independent per-stage caps: certified norm
- * admission and Weiss spectral factorization each receive the full configured
- * limit. They are not aggregate budgets shared across the two stages.
- */
-struct Options {
-	/** Maximum number of Weiss spectral-factorization attempts. */
-	std::size_t max_iterations = 10;
-	/** Emit progress logs through spdlog when true. */
-	bool verbose = false;
-	std::size_t max_grid_size = std::size_t{1} << 20U;
-	/**
-	 * Maximum deterministic explicit-buffer workspace. The model excludes
-	 * allocator metadata and backend-private FFT scratch and is not an RSS cap.
-	 */
-	std::size_t max_workspace_bytes = std::size_t{1} << 30U;
-	/** Maximum per-stage deterministic logical arithmetic work. */
-	std::size_t max_work = std::size_t{1} << 33U;
-	/** Explicit dispatch of independent Weiss blocks; arithmetic is unchanged. */
-	execution::BlockExecution block_execution{};
-};
+/** @cond INTERNAL */
+#define QUEST_QSVT_WEISS_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_WEISS_DEFINING_INTERP_HELPERS
+#define QUEST_QSVT_WEISS_STAGE_INTERP_HELPERS(Exec, Obs, Scalar)              \
+	extern template auto submit_interpolation_validation<Exec, Obs, Scalar>(    \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			std::shared_ptr<InterpolationState<Scalar>>)                            \
+			-> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<Scalar>>,  \
+			                          Error>;                                       \
+	extern template auto submit_interpolation_demodulation<Exec, Obs, Scalar>(  \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			std::shared_ptr<InterpolationState<Scalar>>)                            \
+			-> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<Scalar>>,  \
+			                          Error>;                                       \
+	extern template auto submit_interpolate_laurent<Exec, Obs, Scalar>(         \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			Eigen::VectorX<Scalar>,                                                 \
+			real_t<Scalar>,                                                         \
+			real_t<Scalar>)                                                         \
+			-> graph::IndexedNodeTask<polynomial::Laurent<Scalar>, Error>;
+#endif
+#ifndef QUEST_QSVT_WEISS_DEFINING_INTERP
+#define QUEST_QSVT_WEISS_ENTRY_INTERP(Exec, Scalar)                           \
+	extern template auto interpolate_laurent<Exec, Scalar>(                     \
+			Exec, Eigen::VectorX<Scalar>, real_t<Scalar>, real_t<Scalar>)           \
+			-> hpx::future<std::expected<polynomial::Laurent<Scalar>, Error>>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_DECLARE_ALIASES
+#undef QUEST_QSVT_WEISS_STAGE_INTERP_HELPERS
+#undef QUEST_QSVT_WEISS_ENTRY_INTERP
+#ifndef QUEST_QSVT_WEISS_DEFINING_INTERP
+namespace qsp_tools::weiss {
+extern template auto interpolate_laurent<details::instantiations::ComplexDouble>(
+		Eigen::VectorX<details::instantiations::ComplexDouble> const&,
+		double const&,
+		double const&)
+		-> std::expected<polynomial::Laurent<details::instantiations::ComplexDouble>,
+		                 Error>;
+}  // namespace qsp_tools::weiss
+#endif
+/** @endcond */
+
+namespace qsp_tools::weiss {
 
 namespace details {
 /** @cond INTERNAL */
@@ -786,172 +692,6 @@ struct NormOptions final {
 }
 /** @endcond */
 }  // namespace details
-
-namespace details {
-/** @cond INTERNAL */
-class CompletionReportFactory;
-/** @endcond */
-}  // namespace details
-
-/** @brief Immutable completed factor together with its admission evidence. */
-template <complex_number Scalar>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-class CompletionReport final {
- public:
-	using scalar_type = Scalar;
-	using real_type = real_t<Scalar>;
-	using polynomial_type = polynomial::Laurent<Scalar>;
-
-	class Admission final {
-		friend class CompletionReport;
-
-		Admission(polynomial::SupNormEnclosure<real_type> norm_enclosure,
-		          real_type gap_lower_bound)
-				: norm_enclosure_{std::move(norm_enclosure)},
-					gap_lower_bound_{gap_lower_bound} {}
-
-	 public:
-		Admission(Admission const&) = default;
-		Admission(Admission&&) noexcept = default;
-		auto operator=(Admission const&) -> Admission& = delete;
-		auto operator=(Admission&&) noexcept -> Admission& = delete;
-
-		[[nodiscard]] auto norm_enclosure() const noexcept
-				-> polynomial::SupNormEnclosure<real_type> const& {
-			return norm_enclosure_;
-		}
-		[[nodiscard]] auto gap_lower_bound() const noexcept -> real_type {
-			return gap_lower_bound_;
-		}
-
-	 private:
-		polynomial::SupNormEnclosure<real_type> norm_enclosure_;
-		real_type gap_lower_bound_{};
-	};
-
-	class Residual final {
-		friend class CompletionReport;
-
-		explicit Residual(real_type upper_bound) : upper_bound_{upper_bound} {}
-
-	 public:
-		Residual(Residual const&) = default;
-		Residual(Residual&&) noexcept = default;
-		auto operator=(Residual const&) -> Residual& = delete;
-		auto operator=(Residual&&) noexcept -> Residual& = delete;
-
-		[[nodiscard]] auto upper_bound() const noexcept -> real_type {
-			return upper_bound_;
-		}
-
-	 private:
-		real_type upper_bound_{};
-	};
-
-	class Resources final {
-		friend class CompletionReport;
-
-		Resources(std::size_t iterations,
-		          std::size_t final_grid_size,
-		          std::size_t peak_grid_size,
-		          std::size_t final_workspace_bytes,
-		          std::size_t peak_workspace_bytes,
-		          std::size_t work)
-				: iterations_{iterations},
-					final_grid_size_{final_grid_size},
-					peak_grid_size_{peak_grid_size},
-					final_workspace_bytes_{final_workspace_bytes},
-					peak_workspace_bytes_{peak_workspace_bytes},
-					work_{work} {}
-
-	 public:
-		Resources(Resources const&) = default;
-		Resources(Resources&&) noexcept = default;
-		auto operator=(Resources const&) -> Resources& = delete;
-		auto operator=(Resources&&) noexcept -> Resources& = delete;
-
-		[[nodiscard]] auto iterations() const noexcept -> std::size_t {
-			return iterations_;
-		}
-		[[nodiscard]] auto final_grid_size() const noexcept -> std::size_t {
-			return final_grid_size_;
-		}
-		[[nodiscard]] auto peak_grid_size() const noexcept -> std::size_t {
-			return peak_grid_size_;
-		}
-		[[nodiscard]] auto final_workspace_bytes() const noexcept -> std::size_t {
-			return final_workspace_bytes_;
-		}
-		[[nodiscard]] auto peak_workspace_bytes() const noexcept -> std::size_t {
-			return peak_workspace_bytes_;
-		}
-		[[nodiscard]] auto work() const noexcept -> std::size_t { return work_; }
-
-	 private:
-		std::size_t iterations_{};
-		std::size_t final_grid_size_{};
-		std::size_t peak_grid_size_{};
-		std::size_t final_workspace_bytes_{};
-		std::size_t peak_workspace_bytes_{};
-		std::size_t work_{};
-	};
-
-	CompletionReport(CompletionReport const&) = default;
-	CompletionReport(CompletionReport&&) noexcept = default;
-	auto operator=(CompletionReport const&) -> CompletionReport& = delete;
-	auto operator=(CompletionReport&&) noexcept -> CompletionReport& = delete;
-	~CompletionReport() = default;
-
-	[[nodiscard]] auto factor() const noexcept -> polynomial_type const& {
-		return factor_;
-	}
-	[[nodiscard]] auto admission() const noexcept -> Admission const& {
-		return admission_;
-	}
-	[[nodiscard]] auto residual() const noexcept -> Residual const& {
-		return residual_;
-	}
-	[[nodiscard]] auto resources() const noexcept -> Resources const& {
-		return resources_;
-	}
-	[[nodiscard]] auto termination() const noexcept -> Termination {
-		return termination_;
-	}
-
- private:
-	/** @cond INTERNAL */
-	friend class details::CompletionReportFactory;
-	/** @endcond */
-
-	CompletionReport(polynomial_type factor,
-	                 polynomial::SupNormEnclosure<real_type> norm_enclosure,
-	                 real_type gap_lower_bound,
-	                 real_type residual_upper_bound,
-	                 Termination termination,
-	                 std::size_t iterations,
-	                 std::size_t final_grid_size,
-	                 std::size_t peak_grid_size,
-	                 std::size_t final_workspace_bytes,
-	                 std::size_t peak_workspace_bytes,
-	                 std::size_t work)
-			: factor_{std::move(factor)},
-				admission_{std::move(norm_enclosure), gap_lower_bound},
-				residual_{residual_upper_bound},
-				resources_{iterations,           final_grid_size,
-				           peak_grid_size,       final_workspace_bytes,
-				           peak_workspace_bytes, work},
-				termination_{termination} {}
-
-	polynomial_type factor_;
-	Admission admission_;
-	Residual residual_;
-	Resources resources_;
-	Termination termination_{};
-};
-
-template <complex_number Scalar>
-	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-using CompletionResult = std::expected<CompletionReport<Scalar>, Error>;
 
 namespace details {
 
@@ -992,8 +732,9 @@ inline constexpr auto exact_constant_work = std::size_t{16};
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto exact_constant_residual_upper_bound(Scalar a, Scalar b)
-		-> std::expected<real_t<Scalar>, Error> {
+[[nodiscard]] QSP_UTILS_EXPORT auto exact_constant_residual_upper_bound(
+		Scalar a,
+		Scalar b) -> std::expected<real_t<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using interval_type = quest_qsvt::intervals::interval<real_type>;
 
@@ -1019,7 +760,7 @@ template <complex_number Scalar>
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto coefficient_l1_residual_upper_bound_impl(
+[[nodiscard]] QSP_UTILS_EXPORT auto coefficient_l1_residual_upper_bound_impl(
 		polynomial::Laurent<Scalar> const& a,
 		polynomial::Laurent<Scalar> const& b)
 		-> std::expected<real_t<Scalar>, Error> {
@@ -1120,7 +861,7 @@ template <complex_number Scalar>
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto coefficient_l1_residual_upper_bound(
+[[nodiscard]] QSP_UTILS_EXPORT auto coefficient_l1_residual_upper_bound(
 		polynomial::Laurent<Scalar> const& a,
 		polynomial::Laurent<Scalar> const& b)
 		-> std::expected<real_t<Scalar>, Error> {
@@ -1128,7 +869,7 @@ template <complex_number Scalar>
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
-[[nodiscard]] auto contractivity_gap_lower_bound(
+[[nodiscard]] QSP_UTILS_EXPORT auto contractivity_gap_lower_bound(
 		polynomial::SupNormEnclosure<Real> const& enclosure)
 		-> std::expected<Real, Error> {
 	using interval_type = quest_qsvt::intervals::interval<Real>;
@@ -1330,7 +1071,7 @@ using completion_state_pointer = std::shared_ptr<CompletionGraphState<Scalar>>;
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto validate_completion_request(
+[[nodiscard]] QSP_UTILS_EXPORT auto validate_completion_request(
 		polynomial::Laurent<Scalar> poly_b,
 		real_t<Scalar> tol,
 		Options config,
@@ -1419,7 +1160,7 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_completion_norm(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_completion_norm(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		completion_state_pointer<Scalar> state)
@@ -1455,6 +1196,25 @@ template <graph::GraphExecutor Executor,
 	return {attach_node, std::move(attached)};
 }
 
+}  // namespace details
+}  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_NORM
+#define QUEST_QSVT_WEISS_STAGE_NORM(Exec, Obs, Scalar)                        \
+	extern template auto submit_completion_norm<Exec, Obs, Scalar>(             \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			completion_state_pointer<Scalar>)                                       \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_STAGE_NORM
+/** @endcond */
+
+namespace qsp_tools::weiss {
+namespace details {
+
 struct IgnoreCompletionAdmission final {
 	template <typename Enclosure, typename Real>
 	constexpr auto operator()(Enclosure const&, Real) const noexcept -> void {}
@@ -1474,7 +1234,7 @@ template <complex_number Scalar,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto check_completion_gap(
+[[nodiscard]] QSP_UTILS_EXPORT auto check_completion_gap(
 		completion_state_pointer<Scalar> state,
 		AdmissionSink const& admission_sink = {},
 		ProgressSink const& progress_sink = {})
@@ -1551,7 +1311,7 @@ template <complex_number Scalar,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto complete_exact_constant(
+[[nodiscard]] QSP_UTILS_EXPORT auto complete_exact_constant(
 		completion_state_pointer<Scalar> state,
 		ProgressSink const& progress_sink = {}) -> CompletionResult<Scalar> {
 	using real_type = real_t<Scalar>;
@@ -1617,7 +1377,7 @@ template <complex_number Scalar,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto preflight_completion_iteration(
+[[nodiscard]] QSP_UTILS_EXPORT auto preflight_completion_iteration(
 		completion_state_pointer<Scalar> state,
 		ProgressSink const& progress_sink = {})
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
@@ -1667,7 +1427,7 @@ template <complex_number Scalar,
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto evaluate_completion_grid(
+[[nodiscard]] QSP_UTILS_EXPORT auto evaluate_completion_grid(
 		completion_state_pointer<Scalar> state)
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	auto evaluated = [&] {
@@ -1689,7 +1449,7 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_completion_logarithms(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_completion_logarithms(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
 		completion_state_pointer<Scalar> state)
@@ -1747,7 +1507,7 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_first_completion_interpolation(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_first_completion_interpolation(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
 		completion_state_pointer<Scalar> state)
@@ -1774,7 +1534,7 @@ template <graph::GraphExecutor Executor,
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto evaluate_analytic_completion_factor(
+[[nodiscard]] QSP_UTILS_EXPORT auto evaluate_analytic_completion_factor(
 		completion_state_pointer<Scalar> state)
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	auto analytic_log = state->interpolated->schwarz_transform();
@@ -1798,7 +1558,7 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_completion_exponentials(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_completion_exponentials(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
 		completion_state_pointer<Scalar> state)
@@ -1847,7 +1607,7 @@ template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_second_completion_interpolation(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_second_completion_interpolation(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
 		completion_state_pointer<Scalar> state)
@@ -1872,9 +1632,45 @@ template <graph::GraphExecutor Executor,
 	return {attach_node, std::move(attached)};
 }
 
+}  // namespace details
+}  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_POINTWISE
+#define QUEST_QSVT_WEISS_STAGE_POINTWISE(Exec, Obs, Scalar)                   \
+	extern template auto submit_completion_logarithms<Exec, Obs, Scalar>(       \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::size_t,                                                            \
+			completion_state_pointer<Scalar>)                                       \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;     \
+	extern template auto                                                        \
+	submit_first_completion_interpolation<Exec, Obs, Scalar>(                   \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::size_t,                                                            \
+			completion_state_pointer<Scalar>)                                       \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;     \
+	extern template auto submit_completion_exponentials<Exec, Obs, Scalar>(     \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::size_t,                                                            \
+			completion_state_pointer<Scalar>)                                       \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;     \
+	extern template auto                                                        \
+	submit_second_completion_interpolation<Exec, Obs, Scalar>(                  \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::size_t,                                                            \
+			completion_state_pointer<Scalar>)                                       \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_STAGE_POINTWISE
+/** @endcond */
+
+namespace qsp_tools::weiss {
+namespace details {
+
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto prepare_completion_residual(
+[[nodiscard]] QSP_UTILS_EXPORT auto prepare_completion_residual(
 		completion_state_pointer<Scalar> state)
 		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	state->a.emplace(
@@ -1929,7 +1725,7 @@ template <complex_number Scalar>
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto completion_residual_coefficient(
+[[nodiscard]] QSP_UTILS_EXPORT auto completion_residual_coefficient(
 		completion_state_pointer<Scalar> const& state,
 		std::size_t index) -> residual_coefficient_result<real_t<Scalar>> {
 	using real_type = real_t<Scalar>;
@@ -1976,7 +1772,7 @@ template <graph::GraphExecutor Executor,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto submit_completion_residual(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_completion_residual(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::size_t attempt_base,
 		completion_state_pointer<Scalar> state,
@@ -2066,6 +1862,27 @@ template <graph::GraphExecutor Executor,
 	return {reduce_node, std::move(reduced)};
 }
 
+}  // namespace details
+}  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_RESIDUAL
+#define QUEST_QSVT_WEISS_STAGE_RESIDUAL(Exec, Obs, Scalar)                    \
+	extern template auto                                                        \
+	submit_completion_residual<Exec, Obs, Scalar, IgnoreCompletionProgress>(    \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::size_t,                                                            \
+			completion_state_pointer<Scalar>,                                       \
+			IgnoreCompletionProgress)                                               \
+			-> graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_STAGE_RESIDUAL
+/** @endcond */
+
+namespace qsp_tools::weiss {
+namespace details {
+
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 using completion_decision =
@@ -2078,7 +1895,7 @@ template <complex_number Scalar,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto decide_completion_iteration(
+[[nodiscard]] QSP_UTILS_EXPORT auto decide_completion_iteration(
 		completion_state_pointer<Scalar> state,
 		ProgressSink const& progress_sink = {})
 		-> std::expected<completion_decision<Scalar>, Error> {
@@ -2128,6 +1945,71 @@ template <complex_number Scalar,
 	return completion_decision<Scalar>{std::in_place_index<1>, std::move(state)};
 }
 
+}  // namespace details
+}  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_KERNELS
+#define QUEST_QSVT_WEISS_KERNEL(Scalar)                                       \
+	extern template auto exact_constant_residual_upper_bound<Scalar>(Scalar,    \
+	                                                                 Scalar)    \
+			-> std::expected<real_t<Scalar>, Error>;                                \
+	extern template auto coefficient_l1_residual_upper_bound_impl<Scalar>(      \
+			polynomial::Laurent<Scalar> const&, polynomial::Laurent<Scalar> const&) \
+			-> std::expected<real_t<Scalar>, Error>;                                \
+	extern template auto coefficient_l1_residual_upper_bound<Scalar>(           \
+			polynomial::Laurent<Scalar> const&, polynomial::Laurent<Scalar> const&) \
+			-> std::expected<real_t<Scalar>, Error>;                                \
+	extern template auto contractivity_gap_lower_bound<real_t<Scalar>>(         \
+			polynomial::SupNormEnclosure<real_t<Scalar>> const&)                    \
+			-> std::expected<real_t<Scalar>, Error>;                                \
+	extern template auto validate_completion_request<Scalar>(                   \
+			polynomial::Laurent<Scalar>,                                            \
+			real_t<Scalar>,                                                         \
+			Options,                                                                \
+			NormOptions,                                                            \
+			std::optional<real_t<Scalar>>,                                          \
+			std::optional<polynomial::SupNormEnclosure<real_t<Scalar>>>)            \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto check_completion_gap<                                  \
+			Scalar,                                                                 \
+			IgnoreCompletionAdmission,                                              \
+			IgnoreCompletionProgress>(completion_state_pointer<Scalar>,             \
+	                              IgnoreCompletionAdmission const&,             \
+	                              IgnoreCompletionProgress const&)              \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto                                                        \
+	complete_exact_constant<Scalar, IgnoreCompletionProgress>(                  \
+			completion_state_pointer<Scalar>, IgnoreCompletionProgress const&)      \
+			-> CompletionResult<Scalar>;                                            \
+	extern template auto                                                        \
+	preflight_completion_iteration<Scalar, IgnoreCompletionProgress>(           \
+			completion_state_pointer<Scalar>, IgnoreCompletionProgress const&)      \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto evaluate_completion_grid<Scalar>(                      \
+			completion_state_pointer<Scalar>)                                       \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto evaluate_analytic_completion_factor<Scalar>(           \
+			completion_state_pointer<Scalar>)                                       \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto prepare_completion_residual<Scalar>(                   \
+			completion_state_pointer<Scalar>)                                       \
+			-> std::expected<completion_state_pointer<Scalar>, Error>;              \
+	extern template auto completion_residual_coefficient<Scalar>(               \
+			completion_state_pointer<Scalar> const&, std::size_t)                   \
+			-> residual_coefficient_result<real_t<Scalar>>;                         \
+	extern template auto                                                        \
+	decide_completion_iteration<Scalar, IgnoreCompletionProgress>(              \
+			completion_state_pointer<Scalar>, IgnoreCompletionProgress const&)      \
+			-> std::expected<completion_decision<Scalar>, Error>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_KERNEL
+/** @endcond */
+
+namespace qsp_tools::weiss {
+namespace details {
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar,
@@ -2145,7 +2027,7 @@ template <graph::GraphExecutor Executor,
           complex_number Scalar,
           typename ProgressSink>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto submit_completion_iteration(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_completion_iteration(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		completion_state_pointer<Scalar> state,
@@ -2304,6 +2186,27 @@ template <graph::GraphExecutor Executor,
 	return {continuation_node, std::move(continued)};
 }
 
+}  // namespace details
+}  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_ITERATION
+#define QUEST_QSVT_WEISS_STAGE_ITERATION(Exec, Obs, Scalar)                   \
+	extern template auto                                                        \
+	submit_completion_iteration<Exec, Obs, Scalar, IgnoreCompletionProgress>(   \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			completion_state_pointer<Scalar>,                                       \
+			IgnoreCompletionProgress)                                               \
+			-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_STAGE_ITERATION
+/** @endcond */
+
+namespace qsp_tools::weiss {
+namespace details {
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           complex_number Scalar,
@@ -2314,7 +2217,7 @@ template <graph::GraphExecutor Executor,
 	         std::is_nothrow_invocable_v<
 							 ProgressSink const&,
 							 CompletionProgress<real_t<Scalar>> const&>
-[[nodiscard]] auto submit_complete(
+[[nodiscard]] QSP_UTILS_EXPORT auto submit_complete(
 		graph::GraphContext<Executor, Observer> const& context,
 		graph::NodeId root_node,
 		polynomial::Laurent<Scalar> poly_b,
@@ -2412,10 +2315,10 @@ template <graph::GraphExecutor Executor,
  */
 template <details::graph::GraphExecutor Executor, complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto complete(Executor executor,
-                            polynomial::Laurent<Scalar> poly_b,
-                            real_t<Scalar> tol,
-                            Options config = {})
+[[nodiscard]] QSP_UTILS_EXPORT auto complete(Executor executor,
+                                             polynomial::Laurent<Scalar> poly_b,
+                                             real_t<Scalar> tol,
+                                             Options config = {})
 		-> hpx::future<CompletionResult<Scalar>> {
 	using Result = CompletionResult<Scalar>;
 	return details::protect_async_root<Result>(
@@ -2453,7 +2356,7 @@ template <details::graph::GraphExecutor Executor, complex_number Scalar>
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto complete(
+[[nodiscard]] QSP_UTILS_EXPORT auto complete(
 		polynomial::Laurent<Scalar> const& poly_b,
 		real_t<Scalar> tol = polynomial::machine_threshold<Scalar>(),
 		Options const& config = {}) -> CompletionResult<Scalar> {
@@ -2467,3 +2370,41 @@ template <complex_number Scalar>
 }
 
 }  // namespace qsp_tools::weiss
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_WEISS_DEFINING_COMPLETE
+#define QUEST_QSVT_WEISS_STAGE_COMPLETE(Exec, Obs, Scalar)                    \
+	extern template auto submit_complete<                                       \
+			Exec,                                                                   \
+			Obs,                                                                    \
+			Scalar,                                                                 \
+			IgnoreCompletionAdmission,                                              \
+			IgnoreCompletionProgress>(                                              \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::NodeId,                                                          \
+			polynomial::Laurent<Scalar>,                                            \
+			real_t<Scalar>,                                                         \
+			Options,                                                                \
+			NormOptions,                                                            \
+			IgnoreCompletionAdmission,                                              \
+			std::optional<real_t<Scalar>>,                                          \
+			std::optional<polynomial::SupNormEnclosure<real_t<Scalar>>>,            \
+			IgnoreCompletionProgress)                                               \
+			-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error>;
+#define QUEST_QSVT_WEISS_ENTRY_COMPLETE(Exec, Scalar)                         \
+	extern template auto complete<Exec, Scalar>(                                \
+			Exec, polynomial::Laurent<Scalar>, real_t<Scalar>, Options)             \
+			-> hpx::future<CompletionResult<Scalar>>;
+#endif
+#include "detail/weiss_instantiations.inc"
+#undef QUEST_QSVT_WEISS_STAGE_COMPLETE
+#undef QUEST_QSVT_WEISS_ENTRY_COMPLETE
+#ifndef QUEST_QSVT_WEISS_DEFINING_COMPLETE
+namespace qsp_tools::weiss {
+extern template auto complete<details::instantiations::ComplexDouble>(
+		polynomial::Laurent<details::instantiations::ComplexDouble> const&,
+		double,
+		Options const&) -> CompletionResult<details::instantiations::ComplexDouble>;
+}  // namespace qsp_tools::weiss
+#endif
+/** @endcond */

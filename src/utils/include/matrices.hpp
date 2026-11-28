@@ -7,7 +7,7 @@
 
 #include <bit>
 #include <cstdint>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <type_traits>
 
 namespace utils::matrix {

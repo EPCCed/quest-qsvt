@@ -8,6 +8,7 @@
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <circuit/payloads.hpp>
+#include <encoding/block_encoding.hpp>
 #include <gates/gates.hpp>
 #include <gqsvt.hpp>
 #include <qsvt.hpp>

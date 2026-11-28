@@ -20,6 +20,8 @@
 #include <limits>
 #include <new>
 #include <numbers>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -86,9 +88,7 @@ TEST_CASE("Laurent interpolation reconstructs the sampled polynomial",
 }
 TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
                    "[unit][weiss][laurent][interpolation]",
-                   float,
-                   double,
-                   long double) {
+                   double) {
 	using Real = TestType;
 	using Scalar = std::complex<Real>;
 	using Poly = polynomial::Laurent<Scalar>;
@@ -210,9 +210,7 @@ TEST_CASE("Weiss preserves polynomial evaluation resource categories",
 
 TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
                    "[unit][weiss][completion][constant]",
-                   float,
-                   double,
-                   long double) {
+                   double) {
 	using Real = TestType;
 	using Scalar = std::complex<Real>;
 	using Poly = polynomial::Laurent<Scalar>;

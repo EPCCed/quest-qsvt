@@ -1,6 +1,7 @@
 #pragma once
 
 #include "admission_qualification_summary.hpp"
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -155,7 +156,7 @@ auto check_admission(Executor executor) -> std::vector<Summary> {
 						graph::RootDescriptor{.domain = 7,
 						                      .attempt = 0,
 						                      .route = static_cast<std::uint64_t>(Route)},
-						1, 1, ObserveAdmission{counts})
+						1, 1, CallbackObserver::make(ObserveAdmission{counts}))
 						.get();
 		CHECK(counts->norm.load() == 1);
 		CHECK(counts->later.load() == 0);

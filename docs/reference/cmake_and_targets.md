@@ -14,8 +14,9 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_QUEST` | `ON` | Build QuEST execution, diagnostics, Hadamard workflows, and drivers. |
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
-| `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
-| `TEMPLATE_TEST_COMPILE_JOBS` | `1` | Maximum concurrent Ninja compile jobs in the template-heavy QSP test pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
+| `REDUCE_DEBUG_INFO` | `OFF` | Use minimal line-table debug info (`-g1` on GCC, `-gline-tables-only` on Clang) for tests and generated explicit-instantiation translation units in `Debug` and `RelWithDebInfo` builds. |
+| `ENABLE_SPLIT_DWARF` | `OFF` | Emit split DWARF (`.dwo`) debug info (`-gsplit-dwarf`) on non-Apple GNU and Clang `Debug` and `RelWithDebInfo` builds. |
+| `TEMPLATE_TEST_COMPILE_JOBS` | `4` | Maximum concurrent Ninja compile jobs in the shared template-heavy QSP pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_CAMPAIGN_TESTS` | `OFF` | Include the three native campaign targets and legacy NLFT benchmark fixtures in the default build and register campaign contract tests; backend neutral and defined only when the top-level test tree is enabled. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
@@ -42,30 +43,27 @@ Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
 
-`quest_qsvt_REDUCE_GCC_DRIVER_MEMORY=ON` adds
-`--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768` only to the two large
-driver translation units. These GCC garbage-collection settings leave the
-optimization, debug-information, and floating-point flags unchanged; they do
-not propagate to installed consumers. They are not a memory limit. On hosts
-with limited memory, also build serially and set `TMPDIR` to a directory on
-disk so compiler assembly intermediates do not consume a RAM-backed temporary
-filesystem.
-
-GNU builds also apply these settings privately to `unit_tests_weiss_tasks`,
-whose translation unit instantiates the certified task graph. This test-specific
-setting is independent of the driver option and does not change consumer flags.
+`quest_qsvt_REDUCE_DEBUG_INFO=ON` switches test translation units and generated
+explicit-instantiation translation units to minimal line-table debug
+information (`-g1` on GCC; `-gline-tables-only` on Clang and AppleClang) in
+`Debug` and `RelWithDebInfo` configurations. `quest_qsvt_ENABLE_SPLIT_DWARF=ON`
+adds `-gsplit-dwarf` on non-Apple GNU and Clang `Debug` and `RelWithDebInfo`
+builds so debug info stays in `.dwo` sidecars instead of object archives and
+linkers. Both options are opt-in developer build flags and do not propagate to
+installed consumers.
 
 `quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS` controls the shared Ninja compile pool
-for the existing template-heavy QSP test and harness targets, including Remez.
-The default `1` keeps these translation units serial even when the overall
-build allows more jobs. On a builder with enough memory, configure with
-`-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=4` and build with `--parallel 4` to
-allow up to four pool jobs. The overall build parallelism remains an upper
-bound. Choose the value to fit the builder's available memory; this setting is
-not a memory limit. It applies only when the top-level test tree is enabled
-with a Ninja generator; other generators retain their normal scheduling.
-Zero, negative, fractional, malformed, and out-of-range values fail at
-configuration. Compiler flags and installed consumer targets are unaffected.
+(`quest_qsp_template_tests`) covering explicit-instantiation translation units,
+heavy driver translation units, and (when tests are enabled) template-heavy QSP
+test, example, and harness targets, including Remez. The default `4` bounds
+concurrency in that pool while allowing multi-job builds under moderate host
+memory; set `-Dquest_qsvt_TEMPLATE_TEST_COMPILE_JOBS=1` on memory-constrained
+builders, or raise it when building with higher `--parallel` counts. The
+overall build parallelism remains an upper bound, and this setting is not a
+hard memory limit. It applies when using a Ninja generator; other generators
+retain their normal scheduling. Zero, negative, fractional, malformed, and
+out-of-range values fail at configuration. Compiler flags and installed
+consumer targets are unaffected.
 
 Dependencies must already be installed and discoverable. Configuration never
 downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected

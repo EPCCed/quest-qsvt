@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -51,7 +52,7 @@ auto check_reused_bound(Executor executor) -> void {
 		return pipeline::submit_qsp_observed(
 							 executor, std::move(*request),
 							 graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1,
-							 1, NormStarts{starts})
+							 1, CallbackObserver::make(NormStarts{starts}))
 		    .get();
 	};
 	// Discover the actual cumulative source, target and completed-bound

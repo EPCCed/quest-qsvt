@@ -4,6 +4,8 @@ target_sources(
 	PRIVATE diagnostic_tests.cpp
 			inverse_tests.cpp
 			public_transform_tests.cpp
+			public_transform_float_tests.cpp
+			public_transform_long_double_tests.cpp
 			test_support.hpp
 )
 if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)

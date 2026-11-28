@@ -221,8 +221,7 @@
     {
       "name": "build-gcc-common",
       "description": "Build CMake settings that apply to all gcc configurations",
-      "hidden": true,
-      "jobs": 1
+      "hidden": true
     },
     {
       "name": "build-unix-gcc-debug",

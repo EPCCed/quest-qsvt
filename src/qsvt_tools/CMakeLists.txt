@@ -194,6 +194,7 @@ target_sources(
 				 include/transform.hpp
 	PRIVATE src/base.cpp
 				src/circuit_utils.cpp
+				src/encoding/block_encoding.cpp
 				src/pauli_decomposer.cpp
 				src/transforms/layout.cpp
 				src/transforms/projected_unitary_encoding.cpp
@@ -202,6 +203,14 @@ target_sources(
 				src/transforms/gqsvt_multiplication.cpp
 				src/transforms/standard_qsvt.cpp
 )
+if(quest_qsvt_REDUCE_DEBUG_INFO)
+	set_property(
+		SOURCE src/encoding/block_encoding.cpp
+		APPEND PROPERTY COMPILE_OPTIONS
+			"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,GNU>>:-g1>"
+			"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>>:-gline-tables-only>"
+	)
+endif()
 
 if(quest_qsvt_ENABLE_QUEST)
 	target_link_libraries(qsvt_quest_executor PUBLIC qsvt_transforms)

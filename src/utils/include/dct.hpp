@@ -7,9 +7,11 @@
 #include "fft_lifecycle.hpp"
 
 #include <complex>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <numbers>
-#include <range/v3/all.hpp>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/iota.hpp>
+#include <range/v3/view/transform.hpp>
 #include <unsupported/Eigen/FFT>
 #include <vector>
 

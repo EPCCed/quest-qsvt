@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "detail/nlft_types.hpp"
 #include "function_info.hpp"
 #include "polynomial.hpp"
 
@@ -43,42 +44,6 @@ using polynomial::schwarz_transform;
  * `std::complex<long double>`, the scalar set implemented by both supported
  * Eigen FFT backends.
  */
-
-/** @brief Error codes for NLFT operations. */
-enum class Error : std::uint8_t {
-	InvalidInput,
-	MultiplyFailed,
-	SizeMismatch,
-	FftDomain,
-	ResourceLimit,
-};
-
-/** @brief Forward transform output state holding Laurent polynomials a and b.
- */
-template <complex_number Scalar>
-struct ScatteringPair {
-	Laurent<Scalar> a;
-	Laurent<Scalar> b;
-};
-
-template <complex_number Scalar>
-using ForwardResult = std::expected<ScatteringPair<Scalar>, Error>;
-
-/**
- * @brief Inverse transform output with reflection coefficients and auxiliaries.
- *
- * `xi` and `eta` are the complete degree-n factors produced by the standalone
- * inverse transform.
- */
-template <complex_number Scalar>
-struct Factorization {
-	std::vector<Scalar> reflection_coefficients;
-	Laurent<Scalar> xi;
-	Laurent<Scalar> eta;
-};
-
-template <complex_number Scalar>
-using InverseResult = std::expected<Factorization<Scalar>, Error>;
 
 /** @cond INTERNAL */
 namespace details {

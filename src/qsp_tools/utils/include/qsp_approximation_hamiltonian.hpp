@@ -1,10 +1,8 @@
 #pragma once
 
 #include "qsp_approximation_search.hpp"
+#include "qsp_utils_export.hpp"
 
-#include <boost/math/policies/error_handling.hpp>
-#include <boost/math/policies/policy.hpp>
-#include <boost/math/special_functions/bessel.hpp>
 #include <type_traits>
 
 namespace qsp_tools::approximation {
@@ -50,20 +48,12 @@ struct JacobiAngerOptions final {
 
 /** @cond INTERNAL */
 namespace detail {
-// Independent integer-order calls use Boost's stable recurrence selection.
-// Disable hidden native-precision promotion and all implicit precision retries.
-using JacobiAngerBesselPolicy = boost::math::policies::policy<
-		boost::math::policies::promote_float<false>,
-		boost::math::policies::promote_double<false>,
-		boost::math::policies::max_series_iterations<100000>,
-		boost::math::policies::evaluation_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::overflow_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::domain_error<boost::math::policies::throw_on_error>,
-		boost::math::policies::underflow_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::denorm_error<boost::math::policies::throw_on_error>>;
+template <critical_point::interval_real Real>
+[[nodiscard]] QSP_UTILS_EXPORT auto jacobi_anger_coefficients(
+		int degree,
+		bool cosine,
+		Real tau,
+		Real output_scale) -> std::expected<Eigen::VectorX<Real>, Failure>;
 }  // namespace detail
 /** @endcond */
 
@@ -170,59 +160,16 @@ struct JacobiAnger final {
 								     (time != Real{} && tau == Real{}))
 									 return std::unexpected(
 											 Failure{.code = FailureCode::nonconvergence});
-								 auto result = NumericalConstruction<Real>{
-										 .coefficients = Eigen::VectorX<Real>::Zero(
-												 static_cast<Eigen::Index>(request.degree()) + 1)};
-								 if (tau == Real{}) {
-									 if constexpr (cosine)
-										 result.coefficients[0] = request.output_scale();
-								 } else {
-									 try {
-										 for (std::size_t n = cosine ? 0U : 1U;
-										      n <
-										      static_cast<std::size_t>(result.coefficients.size());
-										      n += 2U) {
-											 auto const bessel = boost::math::cyl_bessel_j(
-													 static_cast<int>(n), std::abs(tau),
-													 detail::JacobiAngerBesselPolicy{});
-											 auto const sign =
-													 ((n / 2) % 2 == 0 ? Real{1} : Real{-1}) *
-													 (!cosine && tau < Real{} ? Real{-1} : Real{1});
-											 // Form the bounded Bessel coefficient first: doubling
-											 // the output scale may overflow before it is reduced.
-											 auto const coefficient =
-													 (n == 0 ? Real{1} : Real{2}) * sign * bessel;
-											 auto const value = request.output_scale() * coefficient;
-											 if (!std::isfinite(value) || bessel == Real{} ||
-											     value == Real{} ||
-											     std::fpclassify(value) == FP_SUBNORMAL)
-												 return std::unexpected(
-														 Failure{.code = FailureCode::nonconvergence});
-											 result.coefficients[static_cast<Eigen::Index>(n)] =
-													 value;
-										 }
-									 } catch (std::bad_alloc const&) {
-										 return std::unexpected(
-												 Failure{.code = FailureCode::allocation_failure});
-									 } catch (std::underflow_error const&) {
-										 return std::unexpected(
-												 Failure{.code = FailureCode::nonconvergence});
-									 } catch (std::overflow_error const&) {
-										 return std::unexpected(
-												 Failure{.code = FailureCode::nonconvergence});
-									 } catch (boost::math::evaluation_error const&) {
-										 return std::unexpected(
-												 Failure{.code = FailureCode::nonconvergence});
-									 } catch (std::exception const&) {
-										 return std::unexpected(
-												 Failure{.code = FailureCode::construction_failure});
-									 }
-								 }
+								 auto coefficients = detail::jacobi_anger_coefficients<Real>(
+										 request.degree(), cosine, tau, request.output_scale());
 								 if (auto restored = rounding->restore(); !restored)
 									 return std::unexpected(
 											 Failure{.code = FailureCode::construction_failure,
 											         .remez_cause = restored.error()});
-								 return result;
+								 if (!coefficients)
+									 return std::unexpected(coefficients.error());
+								 return NumericalConstruction<Real>{
+										 .coefficients = std::move(*coefficients)};
 							 })
 		    .get();
 	}

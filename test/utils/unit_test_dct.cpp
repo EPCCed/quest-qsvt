@@ -12,7 +12,9 @@
 #include <Eigen/Dense>
 #include <numbers>
 #include <random>
-#include <range/v3/all.hpp>
+#include <range/v3/algorithm/for_each.hpp>
+#include <range/v3/algorithm/generate.hpp>
+#include <range/v3/view/tail.hpp>
 #include <vector>
 
 #include <spdlog/spdlog.h>

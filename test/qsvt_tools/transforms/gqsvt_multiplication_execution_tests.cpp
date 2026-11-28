@@ -1,4 +1,5 @@
 #include <backend/quest_transforms.hpp>
+#include <encoding/block_encoding.hpp>
 #include <qsvt.hpp>
 
 #include <catch2/catch_test_macros.hpp>

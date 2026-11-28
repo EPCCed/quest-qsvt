@@ -5,7 +5,7 @@
 
 #include <spdlog/spdlog.h>
 #include <complex>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 #include "formatter.hpp"
 #include "polynomial.hpp"

@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -68,7 +69,7 @@ auto check_retained_target(Options options) -> void {
 				pipeline::submit_qsp_observed(
 						execution::SequencedExecutor{}, std::move(*request),
 						graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-						NormStarts{starts})
+						qsp_pipeline_test::CallbackObserver::make(NormStarts{starts}))
 						.get();
 		REQUIRE_FALSE(result);
 		CHECK(result.error().location().stage == PipelineStage::completion);
@@ -99,7 +100,7 @@ auto check_retention_admission(Options options) -> void {
 			return pipeline::submit_qsp_observed(
 								 execution::SequencedExecutor{}, std::move(*request),
 								 graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1},
-								 1, 1, NormStarts{starts})
+								 1, 1, qsp_pipeline_test::CallbackObserver::make(NormStarts{starts}))
 			    .get();
 		};
 		// Source, prepared target, completed-bound owner, admitted-target owner.

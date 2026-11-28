@@ -2,6 +2,13 @@
 
 #include "poly_base.hpp"
 
+#include <range/v3/iterator/operations.hpp>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/concat.hpp>
+#include <range/v3/view/drop.hpp>
+#include <range/v3/view/reverse.hpp>
+#include <range/v3/view/take_while.hpp>
+
 namespace qsp_tools::polynomial {
 
 namespace detail {

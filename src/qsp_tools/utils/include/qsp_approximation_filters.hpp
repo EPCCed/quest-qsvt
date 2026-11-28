@@ -1,9 +1,7 @@
 #pragma once
 
 #include "qsp_approximation_search.hpp"
-
-#include <boost/math/policies/policy.hpp>
-#include <boost/math/special_functions/bessel.hpp>
+#include "qsp_utils_export.hpp"
 
 #include <algorithm>
 #include <cfenv>
@@ -96,110 +94,21 @@ template <FilterFormula Formula>
 	return "lin_tong_isolated";
 }
 
-// Boost must preserve the producing scalar precision. Exceptions from this
-// bounded special-function boundary become typed construction failures.
-using FilterBesselPolicy = boost::math::policies::policy<
-		boost::math::policies::promote_float<false>,
-		boost::math::policies::promote_double<false>,
-		boost::math::policies::max_series_iterations<100000>,
-		boost::math::policies::evaluation_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::overflow_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::domain_error<boost::math::policies::throw_on_error>,
-		boost::math::policies::underflow_error<
-				boost::math::policies::throw_on_error>,
-		boost::math::policies::denorm_error<boost::math::policies::throw_on_error>>;
+template <typename Real>
+[[nodiscard]] QSP_UTILS_EXPORT auto filter_affine(std::vector<Real> const& input,
+                                                  Real slope,
+                                                  Real offset)
+		-> std::vector<Real>;
 
 template <typename Real>
-[[nodiscard]] auto filter_affine(std::vector<Real> const& input,
-                                 Real slope,
-                                 Real offset) -> std::vector<Real> {
-	auto previous = std::vector<Real>(input.size(), Real{});
-	auto current = previous, next = previous, output = previous;
-	previous[0] = Real{1};
-	output[0] = input[0];
-	if (input.size() == 1)
-		return output;
-	current[0] = offset;
-	current[1] = slope;
-	for (std::size_t j = 1; j < input.size(); ++j) {
-		for (std::size_t k = 0; k <= j; ++k)
-			output[k] += input[j] * current[k];
-		if (j + 1 == input.size())
-			break;
-		std::ranges::fill(next, Real{});
-		for (std::size_t k = 0; k <= j; ++k) {
-			next[k] += Real{2} * offset * current[k] - previous[k];
-			// 2y T_k(y) = T_(k+1)(y) + T_|k-1|(y), also at k=0.
-			next[k + 1] += slope * current[k];
-			next[k == 0 ? 1 : k - 1] += slope * current[k];
-		}
-		previous.swap(current);
-		current.swap(next);
-	}
-	return output;
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto filter_erf_coefficients(int degree,
+                                                            Real smoothing)
+		-> std::vector<Real>;
 
 template <typename Real>
-[[nodiscard]] auto filter_erf_coefficients(int degree, Real smoothing)
-		-> std::vector<Real> {
-	auto result = std::vector<Real>(static_cast<std::size_t>(degree) + 1, Real{});
-	auto const beta = Real{0.5} * smoothing * smoothing;
-	auto const damping = std::exp(-beta);
-	auto const prefactor =
-			Real{2} * smoothing / std::sqrt(std::numbers::pi_v<Real>);
-	auto scaled_bessel = [&](int order) -> Real {
-		return damping *
-		       boost::math::cyl_bessel_i(order, beta, FilterBesselPolicy{});
-	};
-	result[1] = prefactor * scaled_bessel(0);
-	for (int j = 1; j <= (degree - 1) / 2; ++j) {
-		auto const weight =
-				prefactor * (j % 2 == 0 ? Real{1} : Real{-1}) * scaled_bessel(j);
-		result[static_cast<std::size_t>(2 * j + 1)] +=
-				weight / static_cast<Real>(2 * j + 1);
-		result[static_cast<std::size_t>(2 * j - 1)] -=
-				weight / static_cast<Real>(2 * j - 1);
-	}
-	return result;
-}
-
-template <typename Real>
-[[nodiscard]] auto filter_isolated_coefficients(int degree, Real gap)
-		-> std::vector<Real> {
-	auto const count = static_cast<std::size_t>(degree) + 1;
-	auto previous = std::vector<Real>(count, Real{});
-	auto current = previous, next = previous;
-	previous[0] = Real{1};
-	auto const square = gap * gap;
-	current[0] = square / (Real{1} + square);
-	current[2] = -Real{1} / (Real{1} + square);
-	// D_l = cosh(2l atanh(gap)); use ratios without ever forming D_l.
-	auto const q = (Real{1} - gap) / (Real{1} + gap);
-	auto const q2 = q * q;
-	auto power = q2;
-	auto old_ratio = Real{2} * q / (Real{1} + q2);
-	for (int ell = 2; ell <= degree / 2; ++ell) {
-		auto const new_power = power * q2;
-		auto const ratio = q * (Real{1} + power) / (Real{1} + new_power);
-		auto const factor = Real{2} / ((Real{1} + gap) * (Real{1} + gap)) *
-		                    (Real{1} + power) / (Real{1} + new_power);
-		std::ranges::fill(next, Real{});
-		for (std::size_t j = 0; j <= static_cast<std::size_t>(2 * (ell - 1));
-		     j += 2) {
-			next[j] += factor * square * current[j] - ratio * old_ratio * previous[j];
-			// T_2 T_j = (T_(j+2) + T_|j-2|)/2, also at j=0.
-			next[j + 2] -= Real{0.5} * factor * current[j];
-			next[j > 2 ? j - 2 : 2 - j] -= Real{0.5} * factor * current[j];
-		}
-		previous.swap(current);
-		current.swap(next);
-		power = new_power;
-		old_ratio = ratio;
-	}
-	return current;
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto filter_isolated_coefficients(int degree,
+                                                                 Real gap)
+		-> std::vector<Real>;
 
 template <typename Real>
 struct FilterMapping final {

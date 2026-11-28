@@ -117,6 +117,109 @@ set(
 	unit_tests_qsp_pipeline_reuse
 	unit_tests_qsp_admission_work
 )
+
+set(qsp_pipeline_observer_stage_sources "")
+foreach(_exec_spec IN ITEMS
+		"seq|qsp_tools::execution::SequencedExecutor"
+		"sched|qsp_tools::execution::ScheduledExecutor")
+	string(REPLACE "|" ";" _exec_parts "${_exec_spec}")
+	list(GET _exec_parts 0 _exec_id)
+	list(GET _exec_parts 1 _exec_type)
+	foreach(_stage_id IN ITEMS "admission" "completion" "gamma" "analysis" "tail")
+		string(TOUPPER "${_stage_id}" _stage_upper)
+		set(QSP_OBSERVER_STAGE_SUPPRESS_MACRO
+			"QUEST_QSVT_TEST_DEFINING_OBSERVER_STAGE_${_stage_upper}"
+		)
+		set(QSP_OBSERVER_STAGE_INSTANTIATION_BODY "")
+		if(_stage_id STREQUAL "admission")
+			foreach(_route_val IN ITEMS "phases" "controls")
+				string(APPEND QSP_OBSERVER_STAGE_INSTANTIATION_BODY
+					"template auto submit_target_admission<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineRoute::${_route_val}>(\n"
+					"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+					"\t\tgraph::IndexedNodeTask<PreparedPipelineTarget<double>, PipelineStageFailure<double>>)\n"
+					"\t\t-> graph::IndexedNodeTask<PreparedPipelineTarget<double>, PipelineStageFailure<double>>;\n"
+					"template auto submit_prepared_admission<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineRoute::${_route_val}>(\n"
+					"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+					"\t\tgraph::IndexedNodeTask<PreparedPipelineTarget<double>, PipelineStageFailure<double>>)\n"
+					"\t\t-> PipelineNodeTask<double, AdmittedSynthesisTarget<double>>;\n\n"
+				)
+			endforeach()
+		elseif(_stage_id STREQUAL "completion")
+			string(APPEND QSP_OBSERVER_STAGE_INSTANTIATION_BODY
+				"template auto submit_completion_graph<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineRetentionAllocator>(\n"
+				"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+				"\t\tPreparedPipelineTarget<double>,\n"
+				"\t\tgraph::NodeId,\n"
+				"\t\tPipelineRetentionAllocator)\n"
+				"\t\t-> graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<double>>, PipelineStageFailure<double>>;\n"
+			)
+		elseif(_stage_id STREQUAL "gamma")
+			string(APPEND QSP_OBSERVER_STAGE_INSTANTIATION_BODY
+				"template auto submit_gamma_graph<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineInverseSubmission, PipelineRetentionAllocator>(\n"
+				"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+				"\t\tstd::shared_ptr<ReflectionInput<double>>,\n"
+				"\t\tstd::size_t,\n"
+				"\t\tPipelineInverseSubmission,\n"
+				"\t\tPipelineRetentionAllocator const&)\n"
+				"\t\t-> graph::IndexedNodeTask<ReflectionReady<double>, PipelineStageFailure<double>>;\n"
+			)
+		elseif(_stage_id STREQUAL "analysis")
+			foreach(_route_val IN ITEMS "phases" "controls")
+				string(APPEND QSP_OBSERVER_STAGE_INSTANTIATION_BODY
+					"template auto submit_optional_analysis<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineRoute::${_route_val}>(\n"
+					"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+					"\t\tPipelineNumericalState<double, PipelineRoute::${_route_val}>)\n"
+					"\t\t-> PipelineNodeTask<double, PipelineNumericalState<double, PipelineRoute::${_route_val}>>;\n\n"
+				)
+			endforeach()
+		elseif(_stage_id STREQUAL "tail")
+			foreach(_route_val IN ITEMS "phases" "controls")
+				string(APPEND QSP_OBSERVER_STAGE_INSTANTIATION_BODY
+					"template auto submit_prepared_tail<${_exec_type}, qsp_pipeline_test::CallbackObserver, double, PipelineRoute::${_route_val}>(\n"
+					"\t\tgraph::GraphContext<${_exec_type}, qsp_pipeline_test::CallbackObserver> const&,\n"
+					"\t\tgraph::IndexedNodeTask<PreparedPipelineTarget<double>, PipelineStageFailure<double>>,\n"
+					"\t\tgraph::NodeId)\n"
+					"\t\t-> PipelineNodeTask<double, PipelineSynthesisValue<double, PipelineRoute::${_route_val}>>;\n\n"
+				)
+			endforeach()
+		endif()
+		set(_obs_stage_cpp "${CMAKE_CURRENT_BINARY_DIR}/observer_stages/observer_stage_${_stage_id}_${_exec_id}.cpp")
+		configure_file(
+			"${CMAKE_CURRENT_SOURCE_DIR}/observer_stage_instantiate.cpp.in"
+			"${_obs_stage_cpp}"
+			@ONLY
+		)
+		list(APPEND qsp_pipeline_observer_stage_sources "${_obs_stage_cpp}")
+	endforeach()
+endforeach()
+
+add_library(qsp_pipeline_test_observer_stages STATIC
+	${qsp_pipeline_observer_stage_sources}
+)
+qsp_add_test_headers(
+	qsp_pipeline_test_observer_stages
+	qsp_pipeline_observer_test_headers
+	graph_observer_test_support.hpp
+	test_support.hpp
+)
+target_link_libraries(
+	qsp_pipeline_test_observer_stages
+	PRIVATE HPX::hpx
+			quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Eigen3::Eigen
+			fmt::fmt-header-only
+			spdlog::spdlog_header_only
+			range-v3::range-v3
+			quest_qsvt::qsvt_config
+			quest_qsvt::utilities
+			quest_qsvt::qsp_tools
+	PUBLIC qsp_common_test_observer
+			qsp_weiss_test_observer_stages
+			qsp_nlft_test_observer_stages
+)
+qsp_limit_template_test_compilation(qsp_pipeline_test_observer_stages)
+
 add_custom_target(unit_tests_qsp_pipeline DEPENDS ${pipeline_test_targets})
 
 foreach(pipeline_test_target IN LISTS pipeline_test_targets)
@@ -133,6 +236,7 @@ foreach(pipeline_test_target IN LISTS pipeline_test_targets)
 				quest_qsvt::qsvt_config
 				quest_qsvt::utilities
 				quest_qsvt::qsp_tools
+				qsp_pipeline_test_observer_stages
 	)
 	qsp_limit_template_test_compilation(${pipeline_test_target})
 	set_target_properties(

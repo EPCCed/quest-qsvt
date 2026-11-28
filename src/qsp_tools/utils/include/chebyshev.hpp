@@ -6,7 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <limits>
 #include <numbers>
 #include <type_traits>

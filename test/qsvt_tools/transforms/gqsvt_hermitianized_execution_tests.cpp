@@ -4,6 +4,7 @@
 #include <backend/quest_executor.hpp>
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
+#include <encoding/block_encoding.hpp>
 #include <gates/gates.hpp>
 #include <qsvt.hpp>
 

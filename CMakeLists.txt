@@ -34,6 +34,21 @@ quest_qsvt_global_options()
 quest_qsvt_local_options()
 quest_qsvt_find_dependencies()
 
+# Limit concurrent compilation of template-heavy QSP pipeline and test TUs.
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		GLOBAL APPEND PROPERTY JOB_POOLS
+			"quest_qsp_template_tests=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
+	)
+endif()
+
+if(quest_qsvt_ENABLE_SPLIT_DWARF AND NOT APPLE)
+	add_compile_options(
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>>:-gsplit-dwarf>"
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:C,GNU,Clang>>:-gsplit-dwarf>"
+	)
+endif()
+
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 

@@ -4,6 +4,7 @@
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <circuit/recording.hpp>
+#include <encoding/block_encoding.hpp>
 #include <gates/gates.hpp>
 #include <qsvt.hpp>
 

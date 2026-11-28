@@ -236,3 +236,31 @@ template <execution::QSPExecutor Executor,
 }
 
 }  // namespace qsp_tools::solvers
+
+/** @cond INTERNAL */
+#define QUEST_QSVT_QSP_APPROX_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_APPROX_ENTRY_TEMPLATES
+#define QUEST_QSVT_QSP_APPROX_ENTRY_ADMIT(Exec, Req)                        \
+	extern template auto admit_qsp<Exec, Req>(Exec, Req)                       \
+			-> std::expected<AdmittedSynthesisTarget<typename Req::real_type>,     \
+			                 PipelineFailure<typename Req::real_type>>;
+#define QUEST_QSVT_QSP_APPROX_ENTRY_SUBMIT(Exec, Req)                       \
+	extern template auto submit_qsp<Exec, Req>(Exec, Req)                      \
+			-> hpx::future<                                                        \
+					PipelineResult<typename Req::real_type, Req::route>>;
+#define QUEST_QSVT_QSP_APPROX_ENTRY_RUN(Exec, Req)                          \
+	extern template auto run_qsp<Exec, Req>(Exec, Req)                         \
+			-> PipelineResult<typename Req::real_type, Req::route>;
+#define QUEST_QSVT_QSP_APPROX_ENTRY_SYNTH(Exec, Real)                       \
+	extern template auto run_approximation_qsp<Exec, Real>(                     \
+			Exec, approximation::ChebyshevApproximation<Real> const&,              \
+			ApproximationSynthesisOptions<Real>)                                   \
+			-> ApproximationSynthesisResult<Real>;
+#endif
+#include "detail/qsp_approximation_instantiations.inc"
+#undef QUEST_QSVT_QSP_APPROX_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_APPROX_ENTRY_ADMIT
+#undef QUEST_QSVT_QSP_APPROX_ENTRY_SUBMIT
+#undef QUEST_QSVT_QSP_APPROX_ENTRY_RUN
+#undef QUEST_QSVT_QSP_APPROX_ENTRY_SYNTH
+/** @endcond */

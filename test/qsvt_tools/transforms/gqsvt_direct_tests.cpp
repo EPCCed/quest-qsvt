@@ -3,6 +3,7 @@
 #include <circuit/expression.hpp>
 #include <circuit/recording.hpp>
 #include <circuit/stats.hpp>
+#include <encoding/block_encoding.hpp>
 #include <gates/gates.hpp>
 #include <qsp_solver.hpp>
 #include <transforms/projected_encoding_factory_access.hpp>

@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -33,7 +34,7 @@ auto check_reuse(Target const& target) -> void {
 				qsp_tools::solvers::detail::submit_qsp_observed(
 						execution::SequencedExecutor{}, std::move(*request),
 						graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-						NormStarts{starts})
+						qsp_pipeline_test::CallbackObserver::make(NormStarts{starts}))
 						.get();
 		REQUIRE(report);
 		CHECK(starts->load() == 0);
