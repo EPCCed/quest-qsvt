@@ -17,7 +17,7 @@ All options use the `quest_qsvt_` prefix.
 | `REDUCE_GCC_DRIVER_MEMORY` | `OFF` | Use more frequent GCC compiler garbage collection for `controls.cpp` and `hadamard_driver.cpp`; requires GCC. |
 | `TEMPLATE_TEST_COMPILE_JOBS` | `1` | Maximum concurrent Ninja compile jobs in the template-heavy QSP test pool; accepts decimal integers from `1` to `2147483647`, without leading zeros. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
-| `ENABLE_CAMPAIGN_TESTS` | `OFF` | Include the three native campaign targets in the default build and register campaign contract tests; backend neutral and defined only when the top-level test tree is enabled. |
+| `ENABLE_CAMPAIGN_TESTS` | `OFF` | Include the three native campaign targets and legacy NLFT benchmark fixtures in the default build and register campaign contract tests; backend neutral and defined only when the top-level test tree is enabled. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
 | `ENABLE_DOCS` | `OFF` | Add warning-fatal Doxygen generation; when the top-level test tree is enabled, also add rendered-output verification. |
@@ -265,6 +265,11 @@ contracts `tooling.nlft_dependency_provenance`,
 `tooling.approximation_campaign_contract`. Timing campaigns are never registered
 with CTest. The option does not gate the explicit approximation output or
 Hamiltonian action tools.
+
+The campaign option also gates the legacy benchmark fixtures in
+`unit_tests_nlft`: seven ordinary fixture cases and four hidden benchmark cases
+are available with `ON`. The production NLFT tests remain available with either
+setting.
 
 The `test/install/circuit_core_consumer`,
 `test/install/quest_executor_consumer`, `test/install/qsp_graph_consumer`, and
