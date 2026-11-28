@@ -1,12 +1,14 @@
 add_executable(unit_tests_nlft)
 target_sources(
 	unit_tests_nlft
-	PRIVATE benchmark_fixture_tests.cpp
-			diagnostic_tests.cpp
+	PRIVATE diagnostic_tests.cpp
 			inverse_tests.cpp
 			public_transform_tests.cpp
 			test_support.hpp
 )
+if(quest_qsvt_ENABLE_CAMPAIGN_TESTS)
+	target_sources(unit_tests_nlft PRIVATE benchmark_fixture_tests.cpp)
+endif()
 target_sources(
 	unit_tests_nlft
 	PRIVATE
