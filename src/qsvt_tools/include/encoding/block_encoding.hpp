@@ -7,7 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <complex>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <optional>
 #include <range/v3/algorithm/any_of.hpp>
 #include <range/v3/core.hpp>
@@ -496,5 +496,28 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	return result;
 }
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_DEFINING_BLOCK_ENCODING
+extern template auto spectral_norm<Eigen::MatrixXd>(
+		Eigen::MatrixBase<Eigen::MatrixXd> const&, double) -> std::optional<double>;
+extern template auto spectral_norm<Eigen::MatrixXcd>(
+		Eigen::MatrixBase<Eigen::MatrixXcd> const&, double) -> std::optional<double>;
+
+extern template auto matrix_sqrt<Eigen::MatrixXd>(
+		Eigen::EigenBase<Eigen::MatrixXd> const&, double)
+		-> std::optional<Eigen::MatrixXd>;
+extern template auto matrix_sqrt<Eigen::MatrixXcd>(
+		Eigen::EigenBase<Eigen::MatrixXcd> const&, double)
+		-> std::optional<Eigen::MatrixXcd>;
+
+extern template auto create_block_encoding<Eigen::MatrixXd>(
+		Eigen::EigenBase<Eigen::MatrixXd> const&)
+		-> block_encoding_return_t<Eigen::MatrixXd>;
+extern template auto create_block_encoding<Eigen::MatrixXcd>(
+		Eigen::EigenBase<Eigen::MatrixXcd> const&)
+		-> block_encoding_return_t<Eigen::MatrixXcd>;
+#endif
+/** @endcond */
 
 }  // namespace qsvt_tools::block_encoding

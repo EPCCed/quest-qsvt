@@ -2,6 +2,7 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 namespace qsp_pipeline_test::numerical_default {
 namespace graph = qsp_tools::detail::graph_execution;
@@ -50,7 +51,8 @@ auto check(Executor executor) -> void {
 	auto result =
 			detail::submit_qsp_observed(std::move(executor), std::move(*request),
 			                            graph::RootDescriptor{.domain = 8}, 1, 1,
-			                            ObserveNumericalDefault{counts})
+			                            CallbackObserver::make(
+			                                ObserveNumericalDefault{counts}))
 					.get();
 	REQUIRE(result);
 	REQUIRE(result->numerical);

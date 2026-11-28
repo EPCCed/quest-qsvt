@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <hpx/modules/executors.hpp>
 
 #include "formatter.hpp"

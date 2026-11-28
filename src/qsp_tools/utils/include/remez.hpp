@@ -24,7 +24,7 @@
 
 #include <spdlog/spdlog.h>
 #include <autodiff/forward/dual.hpp>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 #include "chebyshev.hpp"
 #include "critical_points/root_isolation.hpp"

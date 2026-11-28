@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <unsupported/Eigen/FFT>
 
 #include <Eigen/src/Core/Matrix.h>

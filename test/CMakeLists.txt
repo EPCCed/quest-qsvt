@@ -31,6 +31,13 @@ option(
 	OFF
 )
 
+if(quest_qsvt_REDUCE_DEBUG_INFO)
+	add_compile_options(
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,GNU>>:-g1>"
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>>:-gline-tables-only>"
+	)
+endif()
+
 find_package(
 	Python3 3.12
 	COMPONENTS Interpreter

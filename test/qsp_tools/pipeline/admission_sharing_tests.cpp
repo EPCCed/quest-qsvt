@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "late_inverse_test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -87,7 +88,7 @@ TEST_CASE("Ordinary synthesis shares cheap admission before completion",
 				pipeline::submit_qsp_observed(
 						executor, std::move(*request),
 						graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-						ObserveNorm{counts})
+						qsp_pipeline_test::CallbackObserver::make(ObserveNorm{counts}))
 						.get();
 		CHECK(counts->starts.load() == 1);
 		CHECK(counts->work.load() ==
@@ -118,7 +119,7 @@ TEST_CASE("Reused admission propagates selected bounds without norm work",
 				pipeline::submit_qsp_observed(
 						executor, std::move(*request),
 						graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-						ObserveNorm{counts})
+						qsp_pipeline_test::CallbackObserver::make(ObserveNorm{counts}))
 						.get();
 		CHECK(counts->starts.load() == 0);
 		CHECK(counts->work.load() == 0);

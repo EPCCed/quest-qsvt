@@ -26,10 +26,6 @@ target_sources(
 
 target_sources(qsp_tools PRIVATE qsp.cpp)
 
-if(MPI_FOUND)
-	target_link_libraries(qsp_tools PUBLIC MPI::MPI_CXX)
-endif()
-
 if(BLAS_FOUND)
 	target_link_libraries(qsp_tools PUBLIC BLAS::BLAS)
 endif()

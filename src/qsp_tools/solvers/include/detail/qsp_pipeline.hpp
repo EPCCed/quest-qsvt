@@ -1,10 +1,16 @@
 #pragma once
 
+#include "config/eigen.hpp"
+
+#include "detail/nlft_types.hpp"
+#include "detail/weiss_types.hpp"
+#include "interval_derivative.hpp"
+#include "polynomial.hpp"
 #include "qsp_control_sequence.hpp"
 #include "qsp_direct_certificate.hpp"
 #include "qsp_executor.hpp"
 #include "qsp_phase_convention.hpp"
-#include "qsp_utils.hpp"
+#include "remez.hpp"
 
 #include <hpx/modules/executors.hpp>
 #include <hpx/modules/futures.hpp>
@@ -1335,6 +1341,17 @@ concept QSPPipelineRequest = requires(Request const& request) {
 	} -> std::same_as<PipelineOptions<typename Request::real_type> const&>;
 };
 
+/** Prepare and admit a polynomial without completion or response analysis. */
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
+	requires requires(Request const& request) {
+		typename Request::polynomial_type;
+		request.polynomial();
+	}
+[[nodiscard]] auto admit_qsp(Executor executor, Request request)
+		-> std::expected<AdmittedSynthesisTarget<typename Request::real_type>,
+		                 PipelineFailure<typename Request::real_type>>;
+
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto submit_qsp(Executor executor, Request request)
@@ -1346,3 +1363,25 @@ template <qsp_tools::execution::QSPExecutor Executor,
 		-> PipelineResult<typename Request::real_type, Request::route>;
 
 }  // namespace qsp_tools::solvers
+
+/** @cond INTERNAL */
+#define QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_ENTRY_TEMPLATES
+#define QUEST_QSVT_QSP_ENTRY_ADMIT(Exec, Req)                               \
+	extern template auto admit_qsp<Exec, Req>(Exec, Req)                       \
+			-> std::expected<AdmittedSynthesisTarget<typename Req::real_type>,     \
+			                 PipelineFailure<typename Req::real_type>>;
+#define QUEST_QSVT_QSP_ENTRY_SUBMIT(Exec, Req)                              \
+	extern template auto submit_qsp<Exec, Req>(Exec, Req)                      \
+			-> hpx::future<                                                        \
+					PipelineResult<typename Req::real_type, Req::route>>;
+#define QUEST_QSVT_QSP_ENTRY_RUN(Exec, Req)                                 \
+	extern template auto run_qsp<Exec, Req>(Exec, Req)                         \
+			-> PipelineResult<typename Req::real_type, Req::route>;
+#endif
+#include "detail/qsp_pipeline_instantiations.inc"
+#undef QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_ENTRY_ADMIT
+#undef QUEST_QSVT_QSP_ENTRY_SUBMIT
+#undef QUEST_QSVT_QSP_ENTRY_RUN
+/** @endcond */

@@ -4,5 +4,5 @@
 #include "qsp.hpp"
 
 #include <spdlog/spdlog.h>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include "utilities.hpp"

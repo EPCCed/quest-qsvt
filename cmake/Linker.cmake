@@ -1,5 +1,5 @@
 macro(quest_qsvt_configure_linker project_name)
-	include(CheckCXXCompilerFlag)
+	include(CheckLinkerFlag)
 
 	set(USER_LINKER_OPTION
 			"lld"
@@ -32,8 +32,8 @@ macro(quest_qsvt_configure_linker project_name)
 
 	set(LINKER_FLAG "-fuse-ld=${USER_LINKER_OPTION}")
 
-	check_cxx_compiler_flag(${LINKER_FLAG} CXX_SUPPORTS_USER_LINKER)
+	check_linker_flag(CXX "${LINKER_FLAG}" CXX_SUPPORTS_USER_LINKER)
 	if(CXX_SUPPORTS_USER_LINKER)
-		target_compile_options(${project_name} INTERFACE ${LINKER_FLAG})
+		target_link_options(${project_name} INTERFACE "$<BUILD_INTERFACE:${LINKER_FLAG}>")
 	endif()
 endmacro()

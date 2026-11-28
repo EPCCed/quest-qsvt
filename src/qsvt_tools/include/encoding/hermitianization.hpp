@@ -5,7 +5,7 @@
 #include "config/eigen.hpp"
 
 #include <spdlog/spdlog.h>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 #include "base.hpp"
 #include "encoding/block_encoding.hpp"

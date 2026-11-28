@@ -4,12 +4,15 @@
 
 #include <cfenv>
 #include <complex>
+#include <concepts>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -17,6 +20,7 @@
 #include <xmmintrin.h>
 #endif
 
+#include "common_callback_observer.hpp"
 #include "detail/graph_execution.hpp"
 #include "detail/nlft_plan.hpp"
 #include "nlft.hpp"
@@ -34,19 +38,8 @@ struct ObserverState final {
 	std::vector<graph::GraphEvent> events;
 };
 
-class RecordingObserver final {
- public:
-	explicit RecordingObserver(std::shared_ptr<ObserverState> state) noexcept
-			: state_{std::move(state)} {}
-
-	auto operator()(graph::GraphEvent event) noexcept -> void {
-		auto lock = std::scoped_lock{state_->mutex};
-		state_->events.push_back(event);
-	}
-
- private:
-	std::shared_ptr<ObserverState> state_;
-};
+using CallbackObserver = qsp_test_observer::CallbackObserver;
+using RecordingObserver = CallbackObserver;
 
 [[nodiscard]] inline auto snapshot(
 		std::shared_ptr<ObserverState> const& state)
@@ -150,3 +143,236 @@ class FloatingEnvironmentOwner final {
 };
 
 }  // namespace nlft_executor_root_test
+
+namespace qsp_tools::nlft::details::nlft_graph_implementation {
+
+using NlftObsSeqExec = hpx::execution::sequenced_executor;
+using NlftObsSchedExec = graph::ScheduledExecutor;
+using NlftObs = nlft_executor_root_test::CallbackObserver;
+using NlftObsScalar = nlft_executor_root_test::Scalar;
+
+#ifndef QUEST_QSVT_TEST_DEFINING_NLFT_OBS_SUBTREE_FWD
+extern template auto submit_forward_subtree<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		std::shared_ptr<NlftWorkspace<NlftObsScalar>> const&,
+		PlanNodeIndex const&,
+		std::shared_ptr<ForwardCoefficientSource<NlftObsScalar> const> const&,
+		std::size_t,
+		std::size_t,
+		PlanNodePlacement const&,
+		std::optional<int>)
+		-> graph::IndexedNodeTask<
+				ResidentValue<NlftObsScalar, ScatteringPair<NlftObsScalar>>,
+				Error>;
+extern template auto submit_forward_subtree<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		std::shared_ptr<NlftWorkspace<NlftObsScalar>> const&,
+		PlanNodeIndex const&,
+		std::shared_ptr<ForwardCoefficientSource<NlftObsScalar> const> const&,
+		std::size_t,
+		std::size_t,
+		PlanNodePlacement const&,
+		std::optional<int>)
+		-> graph::IndexedNodeTask<
+				ResidentValue<NlftObsScalar, ScatteringPair<NlftObsScalar>>,
+				Error>;
+#endif
+
+#ifndef QUEST_QSVT_TEST_DEFINING_NLFT_OBS_SUBTREE_INV
+extern template auto submit_inverse_subtree<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		std::shared_ptr<NlftWorkspace<NlftObsScalar>> const&,
+		std::shared_ptr<PlanNodeIndex const> const&,
+		std::shared_ptr<std::vector<NlftObsScalar>> const&,
+		InverseProblem<NlftObsScalar>,
+		std::size_t,
+		bool,
+		graph::SemanticNode,
+		PlanNodePlacement const&)
+		-> graph::IndexedNodeTask<ResidentInverseAuxiliary<NlftObsScalar>, Error>;
+extern template auto submit_inverse_subtree<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		std::shared_ptr<NlftWorkspace<NlftObsScalar>> const&,
+		std::shared_ptr<PlanNodeIndex const> const&,
+		std::shared_ptr<std::vector<NlftObsScalar>> const&,
+		InverseProblem<NlftObsScalar>,
+		std::size_t,
+		bool,
+		graph::SemanticNode,
+		PlanNodePlacement const&)
+		-> graph::IndexedNodeTask<ResidentInverseAuxiliary<NlftObsScalar>, Error>;
+#endif
+
+#ifndef QUEST_QSVT_TEST_DEFINING_NLFT_OBS_GRAPH_FWD
+extern template auto submit_forward_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		std::shared_ptr<std::vector<NlftObsScalar> const>,
+		std::size_t,
+		int,
+		PlanNodePlacement)
+		-> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		std::shared_ptr<std::vector<NlftObsScalar> const>,
+		std::size_t,
+		int) -> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		std::vector<NlftObsScalar>,
+		int,
+		PlanNodePlacement)
+		-> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		std::vector<NlftObsScalar>,
+		int) -> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+
+extern template auto submit_forward_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		std::shared_ptr<std::vector<NlftObsScalar> const>,
+		std::size_t,
+		int,
+		PlanNodePlacement)
+		-> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		std::shared_ptr<std::vector<NlftObsScalar> const>,
+		std::size_t,
+		int) -> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		std::vector<NlftObsScalar>,
+		int,
+		PlanNodePlacement)
+		-> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_forward_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		std::vector<NlftObsScalar>,
+		int) -> std::expected<ForwardGraphSubmission<NlftObsScalar>, Error>;
+#endif
+
+#ifndef QUEST_QSVT_TEST_DEFINING_NLFT_OBS_GRAPH_INV
+extern template auto submit_inverse_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		InverseProblem<NlftObsScalar>,
+		bool,
+		PlanNodePlacement)
+		-> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		InverseProblem<NlftObsScalar>,
+		bool) -> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		Laurent<NlftObsScalar>,
+		Laurent<NlftObsScalar>,
+		bool,
+		PlanNodePlacement)
+		-> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSeqExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSeqExec, NlftObs> const&,
+		NlftPlan,
+		Laurent<NlftObsScalar>,
+		Laurent<NlftObsScalar>,
+		bool) -> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+
+extern template auto submit_inverse_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		InverseProblem<NlftObsScalar>,
+		bool,
+		PlanNodePlacement)
+		-> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		InverseProblem<NlftObsScalar>,
+		bool) -> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		Laurent<NlftObsScalar>,
+		Laurent<NlftObsScalar>,
+		bool,
+		PlanNodePlacement)
+		-> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+extern template auto submit_inverse_graph<
+		NlftObsSchedExec,
+		NlftObs,
+		NlftObsScalar>(
+		graph::GraphContext<NlftObsSchedExec, NlftObs> const&,
+		NlftPlan,
+		Laurent<NlftObsScalar>,
+		Laurent<NlftObsScalar>,
+		bool) -> std::expected<InverseGraphSubmission<NlftObsScalar>, Error>;
+#endif
+
+}  // namespace qsp_tools::nlft::details::nlft_graph_implementation

@@ -1,4 +1,5 @@
 #include "admission_work_test_support.hpp"
+#include "graph_observer_test_support.hpp"
 #include "late_inverse_test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -132,7 +133,7 @@ TEST_CASE("Rising norm witnesses share the admission refinement budget",
 				pipeline::submit_qsp_observed(
 						executor, pipeline::AdmissionRequest{std::move(*request)},
 						graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1}, 1, 1,
-						NormWork{work})
+						qsp_pipeline_test::CallbackObserver::make(NormWork{work}))
 						.get();
 		REQUIRE(admitted);
 		CHECK(admitted->covers_margin(margin));

@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -129,7 +130,7 @@ auto check_preproducer_retention(Options options) -> void {
 								 execution::SequencedExecutor{},
 								 pipeline::AdmissionRequest{std::move(*request)},
 								 graph::RootDescriptor{.domain = 7, .attempt = 0, .route = 1},
-								 1, 1, NormProducers{starts})
+								 1, 1, qsp_pipeline_test::CallbackObserver::make(NormProducers{starts}))
 			    .get();
 		};
 		for (auto const stage : {PipelineStage::materialization,

@@ -34,6 +34,7 @@
 #include "fft_lifecycle.hpp"
 #include "function_info.hpp"
 #include "polynomial/basis.hpp"
+#include "qsp_utils_export.hpp"
 
 /** @cond INTERNAL */
 namespace qsp_tools::nlft::details {
@@ -154,18 +155,8 @@ namespace nlft_workspace_implementation {
 // alignment class, so one representative establishes both directional plans.
 inline constexpr auto warmup_buffers_per_plan = std::size_t{1};
 
-[[nodiscard]] inline auto classify_current_exception() noexcept
-		-> NlftWorkspaceFailureKind {
-	try {
-		throw;
-	} catch (std::bad_alloc const&) {
-		return NlftWorkspaceFailureKind::AllocationFailure;
-	} catch (std::length_error const&) {
-		return NlftWorkspaceFailureKind::ResourceOverflow;
-	} catch (...) {
-		return NlftWorkspaceFailureKind::BackendFailure;
-	}
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto classify_current_exception() noexcept
+		-> NlftWorkspaceFailureKind;
 
 template <typename Function>
 decltype(auto) with_fft_lifecycle_lock(

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 #include "dct.hpp"
 #include "nlft.hpp"

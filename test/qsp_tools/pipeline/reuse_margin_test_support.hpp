@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -82,7 +83,7 @@ auto check_margins(Executor executor) -> void {
 							graph::RootDescriptor{.domain = 7,
 							                      .attempt = 0,
 							                      .route = static_cast<std::uint64_t>(Route)},
-							1, 1, ObserveReuse{counts})
+							1, 1, CallbackObserver::make(ObserveReuse{counts}))
 							.get();
 			REQUIRE_FALSE(result);
 			CHECK(result.error().location().stage == PipelineStage::completion);

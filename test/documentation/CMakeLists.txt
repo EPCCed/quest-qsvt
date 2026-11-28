@@ -181,7 +181,6 @@ target_link_libraries(
 	documentation_example_qsp_tolerance_search
 	PRIVATE qsp_utils
 )
-
 add_executable(
 	documentation_example_qsp_analytic_filters
 	"${CMAKE_SOURCE_DIR}/docs/examples/qsp_analytic_filters.cpp"
@@ -194,6 +193,16 @@ target_link_libraries(
 add_executable(documentation_example_qsp_reciprocals
 	"${CMAKE_SOURCE_DIR}/docs/examples/qsp_reciprocals.cpp")
 target_link_libraries(documentation_example_qsp_reciprocals PRIVATE qsp_solver)
+
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		TARGET documentation_example_qsp_synthesis
+			   documentation_example_qsp_tolerance_search
+			   documentation_example_qsp_analytic_filters
+			   documentation_example_qsp_reciprocals
+		PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests
+	)
+endif()
 
 if(quest_qsvt_ENABLE_QUEST)
 	add_executable(

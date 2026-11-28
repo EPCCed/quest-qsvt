@@ -16,6 +16,11 @@ target_link_libraries(
 		quest_qsvt::utilities
 )
 qsvt_test_pin_runtime_output(unit_tests_matrix_sqrt)
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		TARGET unit_tests_matrix_sqrt PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests
+	)
+endif()
 catch_discover_tests(
 	unit_tests_matrix_sqrt
 	TEST_PREFIX "unittests.matrix_sqrt."
@@ -44,10 +49,12 @@ target_link_libraries(
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 )
-if(MPI_FOUND)
-	target_link_libraries(unit_tests_encoding PRIVATE MPI::MPI_CXX)
-endif()
 qsvt_test_pin_runtime_output(unit_tests_encoding)
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		TARGET unit_tests_encoding PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests
+	)
+endif()
 catch_discover_tests(
 	unit_tests_encoding
 	TEST_PREFIX "unittests.encoding."

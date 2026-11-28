@@ -2,13 +2,8 @@ find_package(CLI11 2.6.2 CONFIG REQUIRED)
 
 # These tests deliberately instantiate the complete certified solver pipeline.
 # Default to serial compilation; large-memory builders may explicitly raise it.
-if(CMAKE_GENERATOR MATCHES "Ninja")
-	set_property(
-		GLOBAL APPEND PROPERTY JOB_POOLS
-			"quest_qsp_template_tests=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
-	)
-endif()
-
+# The Ninja job pool itself is defined at the top level so qsp_solver can
+# share it even when BUILD_TESTING=OFF.
 function(qsp_limit_template_test_compilation target)
 	if(CMAKE_GENERATOR MATCHES "Ninja")
 		set_property(
@@ -99,6 +94,7 @@ target_link_libraries(
 					Catch2::Catch2WithMain
 					quest_qsvt::qsp_tools
 )
+qsp_limit_template_test_compilation(unit_tests_fft_backend)
 catch_discover_tests(
 	unit_tests_fft_backend
 	TEST_PREFIX
@@ -358,6 +354,17 @@ catch_discover_tests(
 	.xml
 )
 
+add_library(qsp_common_test_observer INTERFACE)
+target_sources(
+	qsp_common_test_observer
+	INTERFACE
+		FILE_SET qsp_common_observer_headers
+			TYPE HEADERS
+			BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+			FILES "${CMAKE_CURRENT_SOURCE_DIR}/common_callback_observer.hpp"
+)
+target_link_libraries(qsp_common_test_observer INTERFACE qsp_utils)
+
 add_subdirectory(solvers)
 
 add_subdirectory(pipeline)
@@ -560,6 +567,7 @@ target_link_libraries(
 			Catch2::Catch2WithMain
 			qsp_utils
 )
+qsp_limit_template_test_compilation(unit_tests_nlft_large_roundtrip)
 add_custom_target(
 	nlft_large_roundtrip_validate
 	COMMAND
@@ -864,7 +872,12 @@ endif()
 add_subdirectory(benchmarks/campaign)
 
 add_executable(unit_tests_weiss)
-target_sources(unit_tests_weiss PRIVATE unit_tests_weiss.cpp)
+target_sources(
+	unit_tests_weiss
+	PRIVATE unit_tests_weiss.cpp
+			weiss_float_tests.cpp
+			weiss_long_double_tests.cpp
+)
 qsp_add_test_headers(
 	unit_tests_weiss weiss_test_headers random_poly_helpers.hpp
 )
@@ -908,8 +921,95 @@ target_sources(
 			FILES "${CMAKE_CURRENT_SOURCE_DIR}/weiss_task_test_access.hpp"
 )
 
+set(_weiss_obs_exec_pairs
+	"seq|WeissObsSeqExec"
+	"sched|WeissObsSchedExec"
+)
+set(_weiss_obs_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/weiss_observer_stages")
+set(_weiss_obs_stage_sources "")
+
+foreach(_exec_spec IN LISTS _weiss_obs_exec_pairs)
+	string(REPLACE "|" ";" _exec_parts "${_exec_spec}")
+	list(GET _exec_parts 0 _exec_id)
+	list(GET _exec_parts 1 _exec_alias)
+
+	set(QSP_WEISS_OBS_SUPPRESS_MACRO "QUEST_QSVT_TEST_DEFINING_WEISS_OBS_INTERP")
+	string(CONCAT QSP_WEISS_OBS_INSTANTIATION_BODY
+		"template auto submit_interpolation_validation<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, std::shared_ptr<InterpolationState<WeissObsComplex>>) -> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<WeissObsComplex>>, Error>;\n"
+		"template auto submit_interpolation_demodulation<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, std::shared_ptr<InterpolationState<WeissObsComplex>>) -> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<WeissObsComplex>>, Error>;\n"
+		"template auto submit_interpolate_laurent<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, Eigen::VectorX<WeissObsComplex>, double, double) -> graph::IndexedNodeTask<polynomial::Laurent<WeissObsComplex>, Error>;\n"
+	)
+	set(_cpp "${_weiss_obs_generated_dir}/weiss_obs_interp_${_exec_id}.cpp")
+	configure_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/cmake/weiss_observer_stage_instantiate.cpp.in"
+		"${_cpp}"
+		@ONLY
+	)
+	list(APPEND _weiss_obs_stage_sources "${_cpp}")
+
+	set(QSP_WEISS_OBS_SUPPRESS_MACRO "QUEST_QSVT_TEST_DEFINING_WEISS_OBS_NORM")
+	string(CONCAT QSP_WEISS_OBS_INSTANTIATION_BODY
+		"template auto submit_completion_norm<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, completion_state_pointer<WeissObsComplex>) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+	)
+	set(_cpp "${_weiss_obs_generated_dir}/weiss_obs_norm_${_exec_id}.cpp")
+	configure_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/cmake/weiss_observer_stage_instantiate.cpp.in"
+		"${_cpp}"
+		@ONLY
+	)
+	list(APPEND _weiss_obs_stage_sources "${_cpp}")
+
+	set(QSP_WEISS_OBS_SUPPRESS_MACRO "QUEST_QSVT_TEST_DEFINING_WEISS_OBS_POINTWISE")
+	string(CONCAT QSP_WEISS_OBS_INSTANTIATION_BODY
+		"template auto submit_completion_logarithms<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, std::size_t, completion_state_pointer<WeissObsComplex>) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+		"template auto submit_first_completion_interpolation<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, std::size_t, completion_state_pointer<WeissObsComplex>) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+		"template auto submit_completion_exponentials<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, std::size_t, completion_state_pointer<WeissObsComplex>) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+		"template auto submit_second_completion_interpolation<${_exec_alias}, WeissObs, WeissObsComplex>(graph::GraphContext<${_exec_alias}, WeissObs> const&, std::size_t, completion_state_pointer<WeissObsComplex>) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+	)
+	set(_cpp "${_weiss_obs_generated_dir}/weiss_obs_pointwise_${_exec_id}.cpp")
+	configure_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/cmake/weiss_observer_stage_instantiate.cpp.in"
+		"${_cpp}"
+		@ONLY
+	)
+	list(APPEND _weiss_obs_stage_sources "${_cpp}")
+
+	set(QSP_WEISS_OBS_SUPPRESS_MACRO "QUEST_QSVT_TEST_DEFINING_WEISS_OBS_COMPLETE")
+	string(CONCAT QSP_WEISS_OBS_INSTANTIATION_BODY
+		"template auto submit_completion_residual<${_exec_alias}, WeissObs, WeissObsComplex, IgnoreCompletionProgress>(graph::GraphContext<${_exec_alias}, WeissObs> const&, std::size_t, completion_state_pointer<WeissObsComplex>, IgnoreCompletionProgress) -> graph::IndexedNodeTask<completion_state_pointer<WeissObsComplex>, Error>;\n"
+		"template auto submit_completion_iteration<${_exec_alias}, WeissObs, WeissObsComplex, IgnoreCompletionProgress>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, completion_state_pointer<WeissObsComplex>, IgnoreCompletionProgress) -> graph::IndexedNodeTask<CompletionReport<WeissObsComplex>, Error>;\n"
+		"template auto submit_complete<${_exec_alias}, WeissObs, WeissObsComplex, IgnoreCompletionAdmission, IgnoreCompletionProgress>(graph::GraphContext<${_exec_alias}, WeissObs> const&, graph::NodeId, polynomial::Laurent<WeissObsComplex>, double, Options, NormOptions, IgnoreCompletionAdmission, std::optional<double>, std::optional<polynomial::SupNormEnclosure<double>>, IgnoreCompletionProgress) -> graph::IndexedNodeTask<CompletionReport<WeissObsComplex>, Error>;\n"
+	)
+	set(_cpp "${_weiss_obs_generated_dir}/weiss_obs_complete_${_exec_id}.cpp")
+	configure_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/cmake/weiss_observer_stage_instantiate.cpp.in"
+		"${_cpp}"
+		@ONLY
+	)
+	list(APPEND _weiss_obs_stage_sources "${_cpp}")
+endforeach()
+
+add_library(qsp_weiss_test_observer_stages STATIC ${_weiss_obs_stage_sources})
+qsp_add_test_headers(
+	qsp_weiss_test_observer_stages
+	weiss_observer_test_headers
+	weiss_observer_test_support.hpp
+)
+target_link_libraries(
+	qsp_weiss_test_observer_stages
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Eigen3::Eigen
+			qsp_utils
+			qsp_weiss_task_test_access
+	PUBLIC qsp_common_test_observer
+)
+qsp_limit_template_test_compilation(qsp_weiss_test_observer_stages)
+
 add_executable(unit_tests_weiss_tasks)
 target_sources(unit_tests_weiss_tasks PRIVATE weiss_task_tests.cpp
+	weiss_task_float_tests.cpp
+	weiss_task_long_double_tests.cpp
 	completion_progress_tests.cpp
 	completion_progress_later_tests.cpp
 	completion_progress_later_runtime_tests.cpp
@@ -918,6 +1018,8 @@ qsp_add_test_headers(
 	unit_tests_weiss_tasks
 	weiss_task_test_headers
 	disc_norm_report_test_utils.hpp
+	weiss_observer_test_support.hpp
+	weiss_task_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_weiss_tasks
@@ -927,14 +1029,9 @@ target_link_libraries(
 					Eigen3::Eigen
 					qsp_utils
 					qsp_weiss_task_test_access
+					qsp_weiss_test_observer_stages
 )
 qsp_limit_template_test_compilation(unit_tests_weiss_tasks)
-# Collect compiler garbage more often for this large task-graph test TU.
-# Keep full Debug information, optimization and numerical flags unchanged.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(unit_tests_weiss_tasks PRIVATE
-		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
-endif()
 catch_discover_tests(
 	unit_tests_weiss_tasks
 	TEST_PREFIX
@@ -956,10 +1053,6 @@ target_link_libraries(unit_tests_weiss_block_policy PRIVATE
 	quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
 	Catch2::Catch2WithMain qsp_utils)
 qsp_limit_template_test_compilation(unit_tests_weiss_block_policy)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(unit_tests_weiss_block_policy PRIVATE
-		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
-endif()
 catch_discover_tests(unit_tests_weiss_block_policy
 	TEST_PREFIX "unittests.weiss_block_policy."
 	REPORTER XML OUTPUT_DIR .

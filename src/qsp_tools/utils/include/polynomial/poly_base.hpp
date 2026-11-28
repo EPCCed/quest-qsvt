@@ -4,6 +4,8 @@
 #include "fft_lifecycle.hpp"
 
 #include <cstdint>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
 
 namespace qsp_tools::polynomial {
 

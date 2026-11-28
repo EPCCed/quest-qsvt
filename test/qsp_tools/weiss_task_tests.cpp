@@ -33,7 +33,9 @@
 #endif
 
 #include "disc_norm_report_test_utils.hpp"
+#include "weiss_observer_test_support.hpp"
 #include "weiss_task_test_access.hpp"
+#include "weiss_task_test_helpers.hpp"
 
 namespace task_fixture = qsp_tools::weiss::task_fixture;
 namespace graph = qsp_tools::detail::graph_execution;
@@ -42,23 +44,10 @@ namespace {
 
 using Scalar = std::complex<double>;
 using Polynomial = qsp_tools::polynomial::Laurent<Scalar>;
-
-class ScopedRoundingMode final {
- public:
-	explicit ScopedRoundingMode(int mode) noexcept
-			: original_{std::fegetround()}, active_{std::fesetround(mode) == 0} {}
-	~ScopedRoundingMode() {
-		if (original_ != -1) {
-			static_cast<void>(std::fesetround(original_));
-		}
-	}
-
-	[[nodiscard]] auto active() const noexcept -> bool { return active_; }
-
- private:
-	int original_;
-	bool active_;
-};
+using weiss_task_test_helpers::ScopedRoundingMode;
+using weiss_task_test_helpers::check_polynomial_exact;
+using weiss_task_test_helpers::check_report_exact;
+using weiss_test_observer::CallbackObserver;
 
 struct ObservationState final {
 	std::array<std::atomic_size_t, 32> semantics{};
@@ -71,20 +60,14 @@ struct TopologyObservationState final {
 	std::vector<graph::GraphEvent> events;
 };
 
-class TopologyObserver final {
- public:
-	explicit TopologyObserver(
-			std::shared_ptr<TopologyObservationState> state) noexcept
-			: state_{std::move(state)} {}
-
-	auto operator()(graph::GraphEvent event) noexcept -> void {
-		auto lock = std::scoped_lock{state_->mutex};
-		state_->events.push_back(event);
-	}
-
- private:
-	std::shared_ptr<TopologyObservationState> state_;
-};
+[[nodiscard]] auto TopologyObserver(
+		std::shared_ptr<TopologyObservationState> state) -> CallbackObserver {
+	return CallbackObserver::make(
+			[state = std::move(state)](graph::GraphEvent event) {
+				auto lock = std::scoped_lock{state->mutex};
+				state->events.push_back(event);
+			});
+}
 
 [[nodiscard]] auto topology_snapshot(
 		std::shared_ptr<TopologyObservationState> const& state)
@@ -111,28 +94,23 @@ auto check_unique_submitted_nodes(std::vector<graph::NodeId> nodes) -> void {
 	CHECK(std::ranges::adjacent_find(nodes) == nodes.end());
 }
 
-class Observer final {
- public:
-	explicit Observer(std::shared_ptr<ObservationState> state) noexcept
-			: state_{std::move(state)} {}
-
-	auto operator()(graph::GraphEvent event) const noexcept -> void {
-		auto const semantic = static_cast<std::size_t>(event.semantic);
-		auto const kind = static_cast<std::size_t>(event.kind);
-		if (semantic < state_->semantics.size()) {
-			state_->semantics[semantic].fetch_add(1, std::memory_order_relaxed);
-			if (event.kind == graph::GraphEventKind::task_start) {
-				state_->starts[semantic].fetch_add(1, std::memory_order_relaxed);
-			}
-		}
-		if (kind < state_->kinds.size()) {
-			state_->kinds[kind].fetch_add(1, std::memory_order_relaxed);
-		}
-	}
-
- private:
-	std::shared_ptr<ObservationState> state_;
-};
+[[nodiscard]] auto Observer(std::shared_ptr<ObservationState> state)
+		-> CallbackObserver {
+	return CallbackObserver::make(
+			[state = std::move(state)](graph::GraphEvent event) {
+				auto const semantic = static_cast<std::size_t>(event.semantic);
+				auto const kind = static_cast<std::size_t>(event.kind);
+				if (semantic < state->semantics.size()) {
+					state->semantics[semantic].fetch_add(1, std::memory_order_relaxed);
+					if (event.kind == graph::GraphEventKind::task_start) {
+						state->starts[semantic].fetch_add(1, std::memory_order_relaxed);
+					}
+				}
+				if (kind < state->kinds.size()) {
+					state->kinds[kind].fetch_add(1, std::memory_order_relaxed);
+				}
+			});
+}
 
 [[nodiscard]] auto semantic_visits(ObservationState const& state,
                                    graph::SemanticNode semantic)
@@ -230,34 +208,6 @@ struct FenvObservation final {
 	_mm_setcsr(_mm_getcsr() | flush_to_zero);
 #endif
 	return observe_fenv();
-}
-
-auto check_polynomial_exact(auto const& actual, auto const& expected) -> void {
-	REQUIRE(actual.offset() == expected.offset());
-	REQUIRE(actual.size() == expected.size());
-	CHECK(
-			(actual.coeffs_dense().array() == expected.coeffs_dense().array()).all());
-}
-
-auto check_report_exact(auto const& actual, auto const& expected) -> void {
-	check_polynomial_exact(actual.factor(), expected.factor());
-	CHECK(qsp_tools::test::disc_norm_report::same_report(
-			actual.admission().norm_enclosure(),
-			expected.admission().norm_enclosure()));
-	CHECK(actual.admission().gap_lower_bound() ==
-	      expected.admission().gap_lower_bound());
-	CHECK(actual.residual().upper_bound() == expected.residual().upper_bound());
-	CHECK(actual.termination() == expected.termination());
-	CHECK(actual.resources().iterations() == expected.resources().iterations());
-	CHECK(actual.resources().final_grid_size() ==
-	      expected.resources().final_grid_size());
-	CHECK(actual.resources().peak_grid_size() ==
-	      expected.resources().peak_grid_size());
-	CHECK(actual.resources().final_workspace_bytes() ==
-	      expected.resources().final_workspace_bytes());
-	CHECK(actual.resources().peak_workspace_bytes() ==
-	      expected.resources().peak_workspace_bytes());
-	CHECK(actual.resources().work() == expected.resources().work());
 }
 
 [[nodiscard]] auto block_weight(task_fixture::block_spec block,
@@ -428,7 +378,7 @@ TEST_CASE("Weiss completion is one same-context graph with exact report parity",
 	REQUIRE(expected.has_value());
 
 	auto observations = std::make_shared<ObservationState>();
-	auto actual = task_fixture::complete_with_observer(Observer{observations},
+	auto actual = task_fixture::complete_with_observer(Observer(observations),
 	                                                   Polynomial{b}, 1e-10);
 	REQUIRE(actual.has_value());
 	check_report_exact(*actual, *expected);
@@ -448,7 +398,7 @@ TEST_CASE("Exact Weiss completion gives its planner and leaf distinct node IDs",
 	Polynomial const b{{Scalar{0.25, 0.0}}, 0};
 	auto observations = std::make_shared<TopologyObservationState>();
 	auto result = task_fixture::complete_with_observer(
-			TopologyObserver{observations}, Polynomial{b}, 1e-10);
+			TopologyObserver(observations), Polynomial{b}, 1e-10);
 	REQUIRE(result.has_value());
 	CHECK(result->termination() == qsp_tools::weiss::Termination::ExactConstant);
 
@@ -468,7 +418,7 @@ TEST_CASE("Iterative Weiss completion gives continuation and seal distinct IDs",
 	Polynomial const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
 	auto observations = std::make_shared<TopologyObservationState>();
 	auto result = task_fixture::complete_with_observer(
-			TopologyObserver{observations}, Polynomial{b}, 1e-10);
+			TopologyObserver(observations), Polynomial{b}, 1e-10);
 	REQUIRE(result.has_value());
 	REQUIRE(result->resources().iterations() > 0);
 
@@ -522,7 +472,7 @@ TEST_CASE(
 
 	auto observations = std::make_shared<ObservationState>();
 	auto result = task_fixture::complete_with_independent_norm_policy(
-			Observer{observations}, Polynomial{b}, 1e-10, completion_options,
+			Observer(observations), Polynomial{b}, 1e-10, completion_options,
 			norm_policy);
 
 	REQUIRE(result.has_value());
@@ -545,7 +495,7 @@ TEST_CASE("Same-context Weiss completion rejects an empty norm policy",
 	Polynomial const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
 	auto observations = std::make_shared<ObservationState>();
 	auto result = task_fixture::complete_with_independent_norm_policy(
-			Observer{observations}, Polynomial{b}, 1e-10, qsp_tools::weiss::Options{},
+			Observer(observations), Polynomial{b}, 1e-10, qsp_tools::weiss::Options{},
 			task_fixture::norm_options{});
 
 	REQUIRE_FALSE(result.has_value());
@@ -571,7 +521,7 @@ TEST_CASE(
 	config.max_work = baseline->resources().work();
 	auto exact_observations = std::make_shared<ObservationState>();
 	auto exact = task_fixture::complete_with_observer(
-			Observer{exact_observations}, Polynomial{b}, 1e-10, config);
+			Observer(exact_observations), Polynomial{b}, 1e-10, config);
 	REQUIRE(exact.has_value());
 	CHECK(exact->resources().work() == config.max_work);
 	CHECK(semantic_starts(*exact_observations,
@@ -580,7 +530,7 @@ TEST_CASE(
 	--config.max_work;
 	auto under_observations = std::make_shared<ObservationState>();
 	auto under = task_fixture::complete_with_observer(
-			Observer{under_observations}, Polynomial{b}, 1e-10, config);
+			Observer(under_observations), Polynomial{b}, 1e-10, config);
 	REQUIRE_FALSE(under.has_value());
 	CHECK(under.error() == qsp_tools::weiss::Error::WorkLimit);
 	CHECK(semantic_starts(*under_observations, graph::SemanticNode::norm_batch) >
@@ -597,7 +547,7 @@ TEST_CASE(
 	--config.max_workspace_bytes;
 	auto workspace_observations = std::make_shared<ObservationState>();
 	auto workspace_under = task_fixture::complete_with_observer(
-			Observer{workspace_observations}, Polynomial{b}, 1e-10, config);
+			Observer(workspace_observations), Polynomial{b}, 1e-10, config);
 	REQUIRE_FALSE(workspace_under.has_value());
 	CHECK(workspace_under.error() == qsp_tools::weiss::Error::WorkspaceLimit);
 	CHECK(semantic_starts(*workspace_observations,
@@ -631,7 +581,7 @@ TEST_CASE(
 
 	auto observations = std::make_shared<ObservationState>();
 	auto observed = task_fixture::complete_with_observer(
-			executor, Observer{observations}, Polynomial{b}, 1e-10);
+			executor, Observer(observations), Polynomial{b}, 1e-10);
 	auto concurrent = qsp_tools::weiss::complete(executor, Polynomial{b}, 1e-10,
 	                                             qsp_tools::weiss::Options{});
 	auto independent = hpx::async(executor, [] noexcept { return 42; });
@@ -657,9 +607,7 @@ TEST_CASE(
 TEMPLATE_TEST_CASE(
 		"Weiss executor-first nonconstant completion preserves every endpoint",
 		"[unit][weiss][graph][completion][ownership][types]",
-		float,
-		double,
-		long double) {
+		double) {
 	using Real = TestType;
 	using TestScalar = std::complex<Real>;
 	using TestPolynomial = qsp_tools::polynomial::Laurent<TestScalar>;

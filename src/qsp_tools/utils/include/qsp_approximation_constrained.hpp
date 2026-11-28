@@ -1,9 +1,9 @@
 #pragma once
 
 #include "qsp_approximation_search.hpp"
+#include "qsp_utils_export.hpp"
 
 #include <array>
-#include <Eigen/QR>
 #include <numbers>
 
 namespace qsp_tools::approximation {
@@ -79,233 +79,23 @@ struct Budget final {
 		return true;
 	}
 };
-inline auto basis(double y, int degree) -> std::array<double, 129> {
-	auto result = std::array<double, 129>{};
-	result[0] = 1;
-	if (degree > 0)
-		result[1] = y;
-	for (int j = 2; j <= degree; ++j)
-		result[static_cast<std::size_t>(j)] =
-				2 * y * result[static_cast<std::size_t>(j - 1)] -
-				result[static_cast<std::size_t>(j - 2)];
-	return result;
-}
-inline auto evaluate(Eigen::VectorXd const& coefficients, double y) -> double {
-	double first{}, second{};
-	for (Eigen::Index j = coefficients.size(); j-- > 1;) {
-		auto const next = coefficients[j] + 2 * y * first - second;
-		second = first;
-		first = next;
-	}
-	return coefficients[0] + y * first - second;
-}
-inline auto node(double lo, double hi, std::size_t j, std::size_t count)
-		-> double {
-	if (j == 0)
-		return lo;
-	if (j + 1 == count)
-		return hi;
-	auto const fraction =
-			(1 - std::cos(std::numbers::pi * static_cast<double>(j) /
-			              static_cast<double>(count - 1))) /
-			2;
-	return std::lerp(lo, hi, fraction);
-}
-inline auto model(std::vector<Sample> const& samples,
-                  std::span<int const> indices,
-                  int degree,
-                  double beta) -> Model {
-	auto const rows = static_cast<Eigen::Index>(2 * samples.size() + 1);
-	auto const columns = static_cast<Eigen::Index>(indices.size() + 1);
-	auto result = Model{Matrix::Zero(rows, columns), Vector::Zero(rows), 0};
-	for (std::size_t i = 0; i < samples.size(); ++i) {
-		auto const& sample = samples[i];
-		auto const phi = basis(sample.y, degree);
-		auto const row = static_cast<Eigen::Index>(2 * i);
-		for (std::size_t k = 0; k < indices.size(); ++k) {
-			result.a(row, static_cast<Eigen::Index>(k)) =
-					phi[static_cast<std::size_t>(indices[k])];
-			result.a(row + 1, static_cast<Eigen::Index>(k)) =
-					-phi[static_cast<std::size_t>(indices[k])];
-		}
-		if (sample.fitting) {
-			result.a(row, columns - 1) = result.a(row + 1, columns - 1) = -1;
-			result.b[row] = sample.target;
-			result.b[row + 1] = -sample.target;
-			result.initial_error =
-					std::max(result.initial_error, std::abs(sample.target));
-		} else {
-			result.b[row] = result.b[row + 1] = beta;
-		}
-	}
-	result.a(rows - 1, columns - 1) = -1;
-	return result;
-}
-inline auto simplex(Model const& finite, Budget& budget)
-		-> std::optional<Vector> {
-	auto const rows = finite.a.rows(), coefficients = finite.a.cols() - 1;
-	auto const variables = 2 * coefficients + 1;
-	auto const columns = variables + rows + 1;
-	auto tableau = Matrix::Zero(rows + 1, columns).eval();
-	auto basic = std::vector<Eigen::Index>(static_cast<std::size_t>(rows));
-	for (Eigen::Index i = 0; i < rows; ++i) {
-		for (Eigen::Index j = 0; j < coefficients; ++j) {
-			tableau(i, j) = finite.a(i, j);
-			tableau(i, coefficients + j) = -finite.a(i, j);
-		}
-		// Free c=u-v; t=M-z. Restricting t<=M preserves the optimum because
-		// c=0,t=M is feasible. All initial right sides are nonnegative.
-		tableau(i, variables - 1) = -finite.a(i, coefficients);
-		tableau(i, columns - 1) =
-				finite.b[i] - finite.a(i, coefficients) * finite.initial_error;
-		tableau(i, variables + i) = 1;
-		basic[static_cast<std::size_t>(i)] = variables + i;
-	}
-	tableau(rows, variables - 1) = -1;
-	auto const tolerance = budget.options.optimizer_tolerance;
-	while (true) {
-		if (!budget.iteration() ||
-		    !budget.charge(multiply(static_cast<std::size_t>(rows + 1),
-		                            static_cast<std::size_t>(columns))))
-			return {};
-		Eigen::Index entering = -1;
-		// Bland entering and leaving ties are stable in declared row order.
-		for (Eigen::Index j = 0; j + 1 < columns; ++j)
-			if (tableau(rows, j) < -tolerance) {
-				entering = j;
-				break;
-			}
-		if (entering < 0)
-			break;
-		Eigen::Index leaving = -1;
-		double ratio = std::numeric_limits<double>::infinity();
-		for (Eigen::Index i = 0; i < rows; ++i) {
-			if (tableau(i, entering) <= tolerance)
-				continue;
-			auto const candidate = tableau(i, columns - 1) / tableau(i, entering);
-			if (candidate < ratio - tolerance ||
-			    (std::abs(candidate - ratio) <= tolerance &&
-			     (leaving < 0 || basic[static_cast<std::size_t>(i)] <
-			                         basic[static_cast<std::size_t>(leaving)]))) {
-				ratio = candidate;
-				leaving = i;
-			}
-		}
-		if (leaving < 0 || ratio < -tolerance) {
-			budget.stop(FailureCode::nonconvergence);
-			return {};
-		}
-		if (!budget.charge(
-						multiply(2, multiply(static_cast<std::size_t>(rows + 1),
-						                     static_cast<std::size_t>(columns)))))
-			return {};
-		auto const pivot = tableau(leaving, entering);
-		tableau.row(leaving) /= pivot;
-		for (Eigen::Index i = 0; i <= rows; ++i) {
-			if (i == leaving)
-				continue;
-			auto const factor = tableau(i, entering);
-			tableau.row(i) -= factor * tableau.row(leaving);
-			tableau(i, entering) = 0;
-		}
-		basic[static_cast<std::size_t>(leaving)] = entering;
-		if (!tableau.allFinite()) {
-			budget.stop(FailureCode::nonconvergence);
-			return {};
-		}
-	}
-	auto values = Vector::Zero(variables).eval();
-	for (Eigen::Index i = 0; i < rows; ++i)
-		if (basic[static_cast<std::size_t>(i)] < variables)
-			values[basic[static_cast<std::size_t>(i)]] = tableau(i, columns - 1);
-	auto result = Vector(coefficients + 1);
-	result.head(coefficients) =
-			values.head(coefficients) - values.segment(coefficients, coefficients);
-	result[coefficients] = finite.initial_error - values[variables - 1];
-	return result;
-}
-inline auto exchange(Model const& finite, Budget& budget)
-		-> std::optional<Vector> {
-	auto const n = finite.a.cols(), rows = finite.a.rows();
-	auto point = Vector::Zero(n).eval();
-	point[n - 1] = finite.initial_error;
-	auto objective = Vector::Zero(n).eval();
-	objective[n - 1] = 1;
-	auto active = std::vector<Eigen::Index>{};
-	active.reserve(static_cast<std::size_t>(n));
-	auto const tolerance = budget.options.optimizer_tolerance;
-	auto const rank_threshold =
-			64 * std::numeric_limits<double>::epsilon() * static_cast<double>(n);
-	while (true) {
-		if (!budget.iteration() ||
-		    !budget.charge(
-						add(multiply(16, multiply(static_cast<std::size_t>(n),
-						                          multiply(static_cast<std::size_t>(n),
-						                                   static_cast<std::size_t>(n)))),
-						    multiply(4, multiply(static_cast<std::size_t>(rows),
-						                         static_cast<std::size_t>(n))))))
-			return {};
-		auto direction = (-objective).eval();
-		auto multipliers = Vector{};
-		if (!active.empty()) {
-			auto transposed =
-					Eigen::MatrixXd(n, static_cast<Eigen::Index>(active.size()));
-			for (std::size_t j = 0; j < active.size(); ++j)
-				transposed.col(static_cast<Eigen::Index>(j)) =
-						finite.a.row(active[j]).transpose();
-			auto qr = Eigen::ColPivHouseholderQR<Eigen::MatrixXd>{transposed};
-			qr.setThreshold(rank_threshold);
-			if (qr.rank() != static_cast<Eigen::Index>(active.size())) {
-				budget.stop(FailureCode::nonconvergence);
-				return {};
-			}
-			multipliers = qr.solve(-objective);
-			// A*P=Q*R: the first k columns of Q span the k independent
-			// active normals. Project through Q rather than subtracting A times
-			// ill-conditioned least-squares coefficients from the objective.
-			// At full active rank the nullspace coordinates are exactly zero.
-			auto coordinates = (qr.householderQ().adjoint() * direction).eval();
-			coordinates.head(static_cast<Eigen::Index>(active.size())).setZero();
-			direction = qr.householderQ() * coordinates;
-		}
-		if (!multipliers.allFinite() || !direction.allFinite() || !point.allFinite()) {
-			budget.stop(FailureCode::nonconvergence);
-			return {};
-		}
-		if (direction.norm() <= tolerance) {
-			auto remove = active.size();
-			for (std::size_t j = 0; j < active.size(); ++j)
-				if (multipliers[static_cast<Eigen::Index>(j)] < -tolerance &&
-				    (remove == active.size() || active[j] < active[remove]))
-					remove = j;
-			if (remove == active.size())
-				return point;
-			active.erase(active.begin() + static_cast<std::ptrdiff_t>(remove));
-			continue;
-		}
-		double step = std::numeric_limits<double>::infinity();
-		Eigen::Index blocker = -1;
-		for (Eigen::Index i = 0; i < rows; ++i) {
-			if (std::ranges::find(active, i) != active.end())
-				continue;
-			auto const slope = finite.a.row(i).dot(direction);
-			if (slope <= tolerance)
-				continue;
-			auto const distance = (finite.b[i] - finite.a.row(i).dot(point)) / slope;
-			if (distance < step - tolerance) {
-				step = distance;
-				blocker = i;
-			}
-		}
-		if (blocker < 0 || step < -tolerance ||
-		    active.size() >= static_cast<std::size_t>(n)) {
-			budget.stop(FailureCode::nonconvergence);
-			return {};
-		}
-		point += std::max(0.0, step) * direction;
-		active.push_back(blocker);
-	}
-}
+[[nodiscard]] QSP_UTILS_EXPORT auto basis(double y, int degree)
+		-> std::array<double, 129>;
+[[nodiscard]] QSP_UTILS_EXPORT auto evaluate(Eigen::VectorXd const& coefficients,
+                                             double y) -> double;
+[[nodiscard]] QSP_UTILS_EXPORT auto node(double lo,
+                                         double hi,
+                                         std::size_t j,
+                                         std::size_t count) -> double;
+[[nodiscard]] QSP_UTILS_EXPORT auto model(std::vector<Sample> const& samples,
+                                          std::span<int const> indices,
+                                          int degree,
+                                          double beta) -> Model;
+[[nodiscard]] QSP_UTILS_EXPORT auto simplex(Model const& finite, Budget& budget)
+		-> std::optional<Vector>;
+[[nodiscard]] QSP_UTILS_EXPORT auto exchange(Model const& finite,
+                                             Budget& budget)
+		-> std::optional<Vector>;
 
 template <ConstrainedMethod Method>
 auto resources(FixedDegreeRequest<double> const& request,

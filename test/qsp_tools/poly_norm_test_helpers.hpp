@@ -14,10 +14,9 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <Eigen/Dense>
+#include <Eigen/Core>
 #include <numbers>
 #include <random>
-#include <range/v3/all.hpp>
 #include <type_traits>
 #include <vector>
 

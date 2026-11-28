@@ -1,15 +1,11 @@
 add_library(qsvt_driver OBJECT)
 add_library(quest_qsvt::qsvt_driver ALIAS qsvt_driver)
 
-if(quest_qsvt_REDUCE_GCC_DRIVER_MEMORY)
-	set_property(SOURCE src/controls.cpp APPEND PROPERTY COMPILE_OPTIONS
-		--param=ggc-min-expand=5 --param=ggc-min-heapsize=32768)
-endif()
-
 target_sources(
 	qsvt_driver
 	PRIVATE src/build_specs.cpp
 				src/controls.cpp
+				src/controls_classic.cpp
 				src/polynomial.cpp
 				src/run.cpp
 				src/setup.cpp
@@ -57,10 +53,24 @@ target_link_libraries(
 )
 
 if(quest_qsvt_ENABLE_CALIPER_PROFILING)
-	target_sources(qsvt_driver PRIVATE src/controls_profiled.cpp)
+	target_sources(
+		qsvt_driver
+		PRIVATE src/controls_profiled.cpp
+				src/controls_classic_profiled.cpp)
 	target_compile_definitions(
 		qsvt_driver PRIVATE QUEST_QSVT_ENABLE_CALIPER_PROFILING=1)
 	target_link_libraries(qsvt_driver PRIVATE qsp_caliper_profile)
+endif()
+
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		SOURCE src/controls.cpp src/controls_classic.cpp
+		PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+	if(quest_qsvt_ENABLE_CALIPER_PROFILING)
+		set_property(
+			SOURCE src/controls_profiled.cpp src/controls_classic_profiled.cpp
+			PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+	endif()
 endif()
 
 add_executable(qsvt_bin)

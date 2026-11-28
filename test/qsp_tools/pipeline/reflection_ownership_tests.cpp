@@ -1,3 +1,4 @@
+#include "graph_observer_test_support.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -65,7 +66,8 @@ TEST_CASE("Selected reflection ownership capacity rejects before inverse work",
 	auto result =
 			detail::submit_qsp_observed(
 					qsp_tools::execution::SequencedExecutor{}, std::move(*request),
-					graph::RootDescriptor{.domain = 8}, 1, 1, ObserveInverse{starts})
+					graph::RootDescriptor{.domain = 8}, 1, 1,
+					CallbackObserver::make(ObserveInverse{starts}))
 					.get();
 	REQUIRE_FALSE(result);
 	CHECK(starts->load() == 0);

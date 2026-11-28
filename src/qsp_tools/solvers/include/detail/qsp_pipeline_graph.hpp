@@ -2,7 +2,9 @@
 
 #include "detail/graph_publication.hpp"
 #include "detail/remez_resources.hpp"
+#include "nlft.hpp"
 #include "qsp_pipeline_nodes.hpp"
+#include "weiss.hpp"
 
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
@@ -656,6 +658,71 @@ template <PipelineRoute Route, PipelineReal Real>
 	}
 }
 
+template <PipelineReal Real>
+struct PipelineCompletionProgress final {
+	std::shared_ptr<PreparedPipelineTarget<Real>> state;
+
+	auto operator()(weiss::CompletionProgress<Real> const& facts) const noexcept
+			-> void {
+		state->completion_progress = facts;
+		if (state->retention.publication) {
+			state->retention.publication->completion_progress = facts;
+		}
+	}
+};
+
+template <PipelineReal Real>
+struct PipelineCompletionAdmission final {
+	std::shared_ptr<PreparedPipelineTarget<Real>> state;
+
+	template <typename Enclosure>
+	auto operator()(Enclosure const&, Real gap) const noexcept -> void {
+		if (state->retention.evidence) {
+			state->retention.evidence->admitted_gap_lower_bound = gap;
+		}
+	}
+};
+
+}  // namespace qsp_tools::solvers::detail
+
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_COMPLETION_KERNELS
+namespace qsp_tools::weiss::details {
+
+extern template auto check_completion_gap<
+		std::complex<double>,
+		qsp_tools::solvers::detail::PipelineCompletionAdmission<double>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double>>(
+		completion_state_pointer<std::complex<double>>,
+		qsp_tools::solvers::detail::PipelineCompletionAdmission<double> const&,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double> const&)
+		-> std::expected<completion_state_pointer<std::complex<double>>, Error>;
+
+extern template auto complete_exact_constant<
+		std::complex<double>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double>>(
+		completion_state_pointer<std::complex<double>>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double> const&)
+		-> CompletionResult<std::complex<double>>;
+
+extern template auto preflight_completion_iteration<
+		std::complex<double>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double>>(
+		completion_state_pointer<std::complex<double>>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double> const&)
+		-> std::expected<completion_state_pointer<std::complex<double>>, Error>;
+
+extern template auto decide_completion_iteration<
+		std::complex<double>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double>>(
+		completion_state_pointer<std::complex<double>>,
+		qsp_tools::solvers::detail::PipelineCompletionProgress<double> const&)
+		-> std::expected<completion_decision<std::complex<double>>, Error>;
+
+}  // namespace qsp_tools::weiss::details
+#endif
+
+namespace qsp_tools::solvers::detail {
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
@@ -691,21 +758,11 @@ template <graph::GraphExecutor Executor,
 			.max_grid_size = state->options.norm.max_grid_size,
 			.max_workspace_bytes = state->options.norm.max_workspace_bytes,
 			.max_work = state->options.norm.max_work};
-	auto progress =
-			[state](weiss::CompletionProgress<Real> const& facts) noexcept {
-				state->completion_progress = facts;
-				if (state->retention.publication)
-					state->retention.publication->completion_progress = facts;
-			};
+	auto progress = PipelineCompletionProgress<Real>{state};
 	auto submitted = weiss::details::submit_complete(
 			context, completion_root, polynomial::Laurent<Complex>{state->target},
 			state->options.completion_tolerance, state->options.completion,
-			norm_policy,
-			[state](auto const&, Real gap) noexcept {
-				if (state->retention.evidence) {
-					state->retention.evidence->admitted_gap_lower_bound = gap;
-				}
-			},
+			norm_policy, PipelineCompletionAdmission<Real>{state},
 			std::optional<Real>{state->options.required_contractivity_margin},
 			state->admitted ? std::optional{state->admitted->norm_enclosure()}
 			                : std::nullopt,
@@ -1848,6 +1905,59 @@ template <graph::GraphExecutor Executor,
 	return task;
 }
 
+}  // namespace qsp_tools::solvers::detail
+
+#define QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_ADMISSION
+#define QUEST_QSVT_QSP_STAGE_ADMISSION(Exec, Obs, Real, Route)                \
+	extern template auto submit_target_admission<Exec, Obs, Real, Route>(       \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,                    \
+			                       PipelineStageFailure<Real>>)                     \
+			-> graph::IndexedNodeTask<PreparedPipelineTarget<Real>,                 \
+			                          PipelineStageFailure<Real>>;                  \
+	extern template auto submit_prepared_admission<Exec, Obs, Real, Route>(     \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,                    \
+			                       PipelineStageFailure<Real>>)                     \
+			-> PipelineNodeTask<Real, AdmittedSynthesisTarget<Real>>;
+#endif
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_COMPLETION
+#define QUEST_QSVT_QSP_STAGE_COMPLETION(Exec, Obs, Real)                      \
+	extern template auto                                                        \
+	submit_completion_graph<Exec, Obs, Real, PipelineRetentionAllocator>(       \
+			graph::GraphContext<Exec, Obs> const&, PreparedPipelineTarget<Real>,    \
+			graph::NodeId, PipelineRetentionAllocator)                              \
+			-> graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<Real>>,       \
+			                          PipelineStageFailure<Real>>;
+#endif
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_GAMMA
+#define QUEST_QSVT_QSP_STAGE_GAMMA(Exec, Obs, Real)                           \
+	extern template auto                                                        \
+	submit_gamma_graph<Exec, Obs, Real, PipelineInverseSubmission,              \
+	                   PipelineRetentionAllocator>(                             \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			std::shared_ptr<ReflectionInput<Real>>, std::size_t,                    \
+			PipelineInverseSubmission, PipelineRetentionAllocator const&)           \
+			-> graph::IndexedNodeTask<ReflectionReady<Real>,                        \
+			                          PipelineStageFailure<Real>>;
+#endif
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_ANALYSIS
+#define QUEST_QSVT_QSP_STAGE_ANALYSIS(Exec, Obs, Real, Route)                 \
+	extern template auto submit_optional_analysis<Exec, Obs, Real, Route>(      \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			PipelineNumericalState<Real, Route>)                                    \
+			-> PipelineNodeTask<Real, PipelineNumericalState<Real, Route>>;
+#endif
+#include "detail/qsp_pipeline_instantiations.inc"
+#undef QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_STAGE_ADMISSION
+#undef QUEST_QSVT_QSP_STAGE_COMPLETION
+#undef QUEST_QSVT_QSP_STAGE_GAMMA
+#undef QUEST_QSVT_QSP_STAGE_ANALYSIS
+
+namespace qsp_tools::solvers::detail {
+
 template <graph::GraphExecutor Executor,
           graph::GraphObserver Observer,
           PipelineReal Real,
@@ -2011,6 +2121,24 @@ template <graph::GraphExecutor Executor,
 			});
 	return {report_node, std::move(report)};
 }
+
+}  // namespace qsp_tools::solvers::detail
+
+#define QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_STAGE_TAIL
+#define QUEST_QSVT_QSP_STAGE_TAIL(Exec, Obs, Real, Route)                     \
+	extern template auto submit_prepared_tail<Exec, Obs, Real, Route>(          \
+			graph::GraphContext<Exec, Obs> const&,                                  \
+			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,                    \
+			                       PipelineStageFailure<Real>>,                     \
+			graph::NodeId)                                                          \
+			-> PipelineNodeTask<Real, PipelineSynthesisValue<Real, Route>>;
+#endif
+#include "detail/qsp_pipeline_instantiations.inc"
+#undef QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_STAGE_TAIL
+
+namespace qsp_tools::solvers::detail {
 
 template <PipelineReal Real, typename Callable>
 struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
@@ -2437,11 +2565,20 @@ template <graph::GraphExecutor Executor,
 }
 
 }  // namespace qsp_tools::solvers::detail
-/** @endcond */
+
+#define QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_ENTRY_TEMPLATES
+#define QUEST_QSVT_QSP_ENTRY_SUBMIT_OBSERVED(Exec, Obs, Req)                   \
+	extern template auto submit_qsp_observed<Exec, Obs, Req>(                  \
+			Exec, Req, graph::RootDescriptor, std::size_t, std::size_t, Obs)       \
+			-> hpx::future<PipelineOperationResult<Req>>;
+#endif
+#include "detail/qsp_pipeline_instantiations.inc"
+#undef QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_ENTRY_SUBMIT_OBSERVED
 
 namespace qsp_tools::solvers {
 
-/** Prepare and admit a polynomial without completion or response analysis. */
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 	requires requires(Request const& request) {
@@ -2486,3 +2623,4 @@ template <qsp_tools::execution::QSPExecutor Executor,
 }
 
 }  // namespace qsp_tools::solvers
+/** @endcond */

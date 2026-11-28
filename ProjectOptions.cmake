@@ -57,16 +57,18 @@ macro(quest_qsvt_setup_options)
             OFF
     )
     option(
-            quest_qsvt_REDUCE_GCC_DRIVER_MEMORY
-            "Collect GCC compiler garbage more often for the large driver translation units"
+            quest_qsvt_REDUCE_DEBUG_INFO
+            "Use minimal debug info (-g1 / -gline-tables-only) for tests and generated instantiation TUs in Debug/RelWithDebInfo builds"
             OFF
     )
-    if (quest_qsvt_REDUCE_GCC_DRIVER_MEMORY AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        message(FATAL_ERROR "quest_qsvt_REDUCE_GCC_DRIVER_MEMORY requires GCC")
-    endif ()
+    option(
+            quest_qsvt_ENABLE_SPLIT_DWARF
+            "Emit split DWARF (.dwo) debug info (-gsplit-dwarf) for Debug/RelWithDebInfo builds on GNU/Clang"
+            OFF
+    )
     set(
             quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS
-            "1"
+            "4"
             CACHE STRING
             "Maximum concurrent Ninja compile jobs for template-heavy QSP tests"
     )
@@ -184,7 +186,8 @@ macro(quest_qsvt_setup_options)
                 quest_qsvt_ENABLE_COVERAGE
                 quest_qsvt_ENABLE_PCH
                 quest_qsvt_ENABLE_CACHE
-                quest_qsvt_REDUCE_GCC_DRIVER_MEMORY
+                quest_qsvt_REDUCE_DEBUG_INFO
+                quest_qsvt_ENABLE_SPLIT_DWARF
         )
     endif ()
 endmacro()
