@@ -16,7 +16,7 @@ set(CMAKE_C_STANDARD 23)
 # Set the project name and language
 project(
 	quest_qsvt
-	VERSION 0.4.0
+	VERSION 0.5.0
 	DESCRIPTION "QSVT and QSP with QuEST"
 	HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
 	LANGUAGES CXX C
@@ -138,7 +138,7 @@ if(quest_qsvt_ENABLE_INSTALL)
 		)
 	endif()
 	# Pre-1.0 minor releases may contain documented source migrations. Do not
-	# advertise 0.4 as a compatible implementation of a consumer's 0.3 request.
+	# advertise 0.5 as a compatible implementation of a consumer's 0.4 request.
 	quest_qsvt_package_project(
 		TARGETS ${quest_qsvt_package_targets}
 		COMPATIBILITY SameMinorVersion

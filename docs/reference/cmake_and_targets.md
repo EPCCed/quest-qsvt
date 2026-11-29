@@ -132,12 +132,20 @@ compiler, C++ standard library, or QuEST variant.
 
 ## Installed package targets
 
-The 0.x package uses `SameMinorVersion` compatibility. A 0.3 installation does
-not satisfy a consumer that requests 0.4, and a 0.4 installation does not
-satisfy 0.3: the deliberate QSP API migration is source-breaking and has no
-deprecated aliases. A 0.4.1 installation likewise does not satisfy an exact
-0.4.0 request. Within the 0.4 line, a non-`EXACT` request may accept a newer
-patch release; 0.5 begins another incompatible minor line.
+The 0.x package uses `SameMinorVersion` compatibility. A 0.4 installation does
+not satisfy a consumer that requests 0.5, and a 0.5 installation does not
+satisfy 0.4, since minor releases before 1.0 may make documented
+source-breaking changes without deprecated aliases. A 0.5.1 installation
+likewise does not satisfy an exact 0.5.0 request. Within the 0.5 line, a
+non-`EXACT` request may accept a newer patch release; 0.6 begins another
+incompatible minor line.
+
+The library is built with C++ module scanning disabled. A consumer whose
+CMake enables scanning, by default from CMake 3.28 for C++20 and later,
+should set `CMAKE_CXX_SCAN_FOR_MODULES` to `OFF` before creating targets that
+use the package: with scanning, GCC 16 fails with an internal compiler error
+in the HPX and stdexec headers included by the QSP solver.
+`find_package(quest_qsvt)` warns when scanning is enabled.
 
 These targets are always exported by `find_package(quest_qsvt CONFIG)`:
 
