@@ -54,7 +54,7 @@ target_link_libraries(
 if(CMAKE_GENERATOR MATCHES "Ninja")
 	set_property(
 		SOURCE src/hadamard_driver.cpp
-		PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+		PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
 endif()
 
 if(MPI_FOUND)

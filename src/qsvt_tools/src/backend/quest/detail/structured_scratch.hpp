@@ -83,8 +83,6 @@ struct ScratchPlan final {
 [[nodiscard]] auto validate_scratch_plan(ScratchPlan const&)
 		-> std::expected<void, ScratchIssue>;
 
-namespace testing {
-
 struct ScratchLimits final {
 	std::size_t max_native_arity{};
 	std::size_t max_dimension_exponent{};
@@ -104,17 +102,13 @@ struct ScratchLimits final {
 	std::size_t max_actual_workspace_bytes{};
 };
 
-[[nodiscard]] auto plan_structured_scratch(ValidatedLoweredProgram const&,
-                                           ScratchLimits const&)
-		-> std::expected<ScratchPlan, ScratchIssue>;
 [[nodiscard]] auto validate_scratch_plan(ScratchPlan const&,
                                          ScratchLimits const&)
 		-> std::expected<void, ScratchIssue>;
 [[nodiscard]] auto production_scratch_limits() noexcept -> ScratchLimits;
 
-struct ScratchPoolProbe;
+namespace testing {
 struct StructuredStorageProbe;
-
 }  // namespace testing
 
 using ProjectorMatrixView =
@@ -147,15 +141,6 @@ using DecodedProjector =
 [[nodiscard]] auto decode_projector(LoweredProgram const&,
                                     std::size_t instruction) noexcept
 		-> std::expected<DecodedProjector, ScratchIssue>;
-
-namespace testing {
-
-[[nodiscard]] auto decode_projector(LoweredProgram const&,
-                                    std::size_t instruction,
-                                    ScratchLimits const&) noexcept
-		-> std::expected<DecodedProjector, ScratchIssue>;
-
-}  // namespace testing
 
 [[nodiscard]] auto structured_element(DecodedStructuredProjector const&,
                                       std::size_t row,
@@ -225,7 +210,6 @@ class SynchronizedScratchRef final {
 
 	template <NativeCompMatrApi Api>
 	friend class StructuredScratchPool;
-	friend struct testing::ScratchPoolProbe;
 	friend struct testing::StructuredStorageProbe;
 	friend auto bind_scratch_certificate(SynchronizedScratchRef<CompMatr> const&,
 	                                     ProofContext) noexcept
@@ -234,16 +218,6 @@ class SynchronizedScratchRef final {
 
 template <NativeCompMatrApi Api>
 class StructuredScratchPool;
-
-namespace testing {
-
-template <NativeCompMatrApi Api>
-[[nodiscard]] auto prepare_scratch_pool(Api&,
-                                        ScratchPlan const&,
-                                        ScratchLimits const&)
-		-> std::expected<StructuredScratchPool<Api>, ScratchError>;
-
-}  // namespace testing
 
 template <NativeCompMatrApi Api>
 class StructuredScratchPool final {
@@ -297,7 +271,7 @@ class StructuredScratchPool final {
 
 	[[nodiscard]] static auto prepare_with_limits(Api&,
 	                                              ScratchPlan const&,
-	                                              testing::ScratchLimits const&,
+	                                              ScratchLimits const&,
 	                                              ScratchFactoryObserverRef = {})
 			-> std::expected<StructuredScratchPool, ScratchError>;
 
@@ -313,12 +287,6 @@ class StructuredScratchPool final {
 	StructuredScratchStats stats_{};
 	std::unique_ptr<PreparationContentCatalog> direct_catalog_;
 
-	template <NativeCompMatrApi OtherApi>
-	friend auto testing::prepare_scratch_pool(OtherApi&,
-	                                          ScratchPlan const&,
-	                                          testing::ScratchLimits const&)
-			-> std::expected<StructuredScratchPool<OtherApi>, ScratchError>;
-	friend struct testing::ScratchPoolProbe;
 	friend struct testing::StructuredStorageProbe;
 };
 
@@ -440,26 +408,6 @@ template <CoordinateSink Sink>
                                    CoordinateWorkspace&,
                                    Sink&&) -> std::expected<void, ScratchError>;
 
-namespace testing {
-
-struct CoordinateCoverPlanWork final {
-	std::size_t payloads_scanned{};
-	std::size_t content_id_lookups{};
-};
-
-[[nodiscard]] auto plan_coordinate_cover(LoweredProgram const&,
-                                         PreparationContentCatalog&,
-                                         CoordinateCoverPlanWork&)
-		-> std::expected<CoordinateCoverPlan, ScratchIssue>;
-
-[[nodiscard]] auto prepare_coordinate_workspace(ScratchPlan const&,
-                                                ScratchLimits const&)
-		-> std::expected<CoordinateWorkspace, ScratchIssue>;
-[[nodiscard]] auto compile_coordinate_cover(circuit::CoordinateProjector const&)
-		-> std::vector<CoordinateCube>;
-
-}  // namespace testing
-
 class CoordinateWorkspace final {
  public:
 	[[nodiscard]] static auto prepare(ScratchPlan const&)
@@ -488,17 +436,13 @@ class CoordinateWorkspace final {
 				stats_{stats} {}
 
 	[[nodiscard]] static auto prepare_with_limits(ScratchPlan const&,
-	                                              testing::ScratchLimits const&)
+	                                              ScratchLimits const&)
 			-> std::expected<CoordinateWorkspace, ScratchIssue>;
 
 	std::vector<int> controls_;
 	std::vector<int> states_;
 	CoordinateWorkspaceStats stats_{};
 
-	friend auto testing::prepare_coordinate_workspace(
-			ScratchPlan const&,
-			testing::ScratchLimits const&)
-			-> std::expected<CoordinateWorkspace, ScratchIssue>;
 	friend struct testing::StructuredStorageProbe;
 	template <CoordinateSink Sink>
 	friend auto emit_coordinate(DecodedCoordinateProjector const&,
@@ -565,29 +509,6 @@ struct StructuredStorageProbe final {
 		return {.entries = {pool.entries_.data(), pool.entries_.size(),
 		                    pool.entries_.capacity(), sizeof(Entry)}};
 	}
-
-	template <NativeCompMatrApi Api>
-	[[nodiscard]] static auto pristine(
-			StructuredScratchPool<Api> const& pool) noexcept -> bool {
-		return std::ranges::all_of(pool.entries_, [](auto const& entry) {
-			return entry.content_generation == 0U && entry.ready_generation == 0U &&
-			       !entry.ready;
-		});
-	}
-
-	template <NativeCompMatrApi Api>
-	[[nodiscard]] static auto content_catalog_active(
-			StructuredScratchPool<Api> const& pool) noexcept -> bool {
-		return pool.direct_catalog_ != nullptr;
-	}
-
-	template <NativeCompMatrApi Api>
-	[[nodiscard]] static auto content_catalog_backing_blocks(
-			StructuredScratchPool<Api> const& pool) noexcept -> std::size_t {
-		return pool.direct_catalog_ != nullptr
-		           ? ContentCatalogProbe::backing_blocks(*pool.direct_catalog_)
-		           : 0U;
-	}
 };
 
 }  // namespace testing
@@ -632,7 +553,7 @@ auto StructuredScratchPool<Api>::prepare(Api& api,
                                          ScratchPlan const& plan,
                                          ScratchFactoryObserverRef observer)
 		-> std::expected<StructuredScratchPool, ScratchError> {
-	return prepare_with_limits(api, plan, testing::production_scratch_limits(),
+	return prepare_with_limits(api, plan, production_scratch_limits(),
 	                           observer);
 }
 
@@ -640,14 +561,14 @@ template <NativeCompMatrApi Api>
 auto StructuredScratchPool<Api>::prepare_with_limits(
 		Api& api,
 		ScratchPlan const& plan,
-		testing::ScratchLimits const& limits,
+		ScratchLimits const& limits,
 		ScratchFactoryObserverRef observer)
 		-> std::expected<StructuredScratchPool, ScratchError> {
 	auto entries = std::vector<ScratchEntry>{};
 	auto active_limits = limits;
 	active_limits.max_entries =
 			std::min(active_limits.max_entries, entries.max_size());
-	if (auto valid = testing::validate_scratch_plan(plan, active_limits);
+	if (auto valid = validate_scratch_plan(plan, active_limits);
 	    !valid) {
 		return std::unexpected(scratch_detail::scratch_error(valid.error()));
 	}
@@ -816,18 +737,6 @@ auto StructuredScratchPool<Api>::refill_and_sync(
 			application,
 	};
 }
-
-namespace testing {
-
-template <NativeCompMatrApi Api>
-auto prepare_scratch_pool(Api& api,
-                          ScratchPlan const& plan,
-                          ScratchLimits const& limits)
-		-> std::expected<StructuredScratchPool<Api>, ScratchError> {
-	return StructuredScratchPool<Api>::prepare_with_limits(api, plan, limits);
-}
-
-}  // namespace testing
 
 template <CoordinateSink Sink>
 auto emit_coordinate(DecodedCoordinateProjector const& decoded,

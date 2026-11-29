@@ -47,16 +47,15 @@ flowchart TB
     HD --> HB
 
     subgraph Dev["Developer-only seams"]
-        TA["Private test-access targets"]
-        UT["Unit and MPI tests"]
-        OR["QSP oracle validate/regen"]
-        BM["Opt-in benchmarks"]
+        TA["qsvt_test_support<br/>(private headers)"]
+        UT["Unit, CLI, and MPI tests"]
+        OR["Reference-data regeneration"]
         TA --> UT
     end
 
-    C -. "exact private access" .-> TA
-    T -. "exact private access" .-> TA
-    Q -. "exact private access" .-> TA
+    C -. "private access" .-> TA
+    T -. "private access" .-> TA
+    Q -. "private access" .-> TA
 
     classDef installed fill:#eaf6ec,stroke:#377a42,color:#234a28
     classDef build fill:#e8f1fb,stroke:#1f5f99,color:#17324d
@@ -65,4 +64,4 @@ flowchart TB
     class F,C,T,A,G,Q installed
     class QS,IO,CL,QD,HD build
     class QB,HB program
-    class TA,UT,OR,BM dev
+    class TA,UT,OR dev

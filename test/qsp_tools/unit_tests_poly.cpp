@@ -834,21 +834,3 @@ TEST_CASE("Edge cases and error handling",
 		REQUIRE(poly.evaluate_at_roots_of_unity(0).empty());
 	}
 }
-
-TEST_CASE("Performance benchmarks",
-          "[polynomial][roots_of_unity][!benchmark]") {
-	using P = polynomial::Monomial<double>;
-	using namespace std::chrono;
-
-	// High-degree polynomial for stress testing
-	Eigen::VectorXd coeffs = Eigen::VectorXd::Random(256);
-	P poly(coeffs);
-
-	BENCHMARK("Direct evaluation n=512") {
-		return poly.evaluate_at_roots_of_unity(512);
-	};
-
-	BENCHMARK("With roots output n=256") {
-		return poly.roots_of_unity_with_values(256);
-	};
-}

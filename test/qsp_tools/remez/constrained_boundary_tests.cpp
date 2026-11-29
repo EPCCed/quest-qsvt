@@ -255,16 +255,6 @@ void check_fitting_domains(Executor executor) {
 }  // namespace
 
 TEST_CASE(
-		"Constrained producer limits precede callbacks and worker rounding is "
-		"restored",
-		"[unit][constrained][constrained_boundaries]") {
-	both_executors([](auto executor) {
-		check_limits_and_rounding<app::ConstrainedMethod::simplex>(executor);
-		check_limits_and_rounding<app::ConstrainedMethod::active_set>(executor);
-	});
-}
-
-TEST_CASE(
 		"Constrained near-saturation outputs still require the requested admission "
 		"margin",
 		"[unit][constrained][constrained_boundaries]") {

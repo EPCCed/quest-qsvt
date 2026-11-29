@@ -1,6 +1,8 @@
 #include "content_identity.hpp"
 #include "semantic_view.hpp"
-#include "stats_test_fixture.hpp"
+#include "arena.hpp"
+#include "circuit_access.hpp"
+#include "frozen_graph.hpp"
 
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
@@ -24,68 +26,6 @@
 #include <vector>
 
 namespace qsvt_tools::circuit::detail {
-namespace testing {
-namespace {
-
-thread_local auto active_stats_limits = StatsCheckedLimits{};
-
-auto make_malformed_reference(NodeId target) -> UnitaryCircuit {
-	auto segment = SegmentHandle{new ArenaSegment{}};
-	segment->edges.reserve(1U);
-	segment->nodes.reserve(1U);
-	segment->edges.push_back(NodeRef{SegmentSlot{0U}, target});
-	segment->nodes.push_back(NodeRecord{
-			.kind = NodeKind::sequence,
-			.edges = Slice32{.offset = 0U, .count = 1U},
-	});
-	auto graph =
-			std::make_shared<FrozenGraph const>(RegisterShape{0U}, std::move(segment),
-	                                        NodeId{0U}, SemanticSummary{}, false);
-	return CircuitAccess::make<unitary_capabilities>(std::move(graph));
-}
-
-}  // namespace
-
-void set_stats_checked_limits(StatsCheckedLimits limits) noexcept {
-	active_stats_limits = std::move(limits);
-}
-
-void reset_stats_checked_limits() noexcept {
-	active_stats_limits = StatsCheckedLimits{};
-}
-
-auto stats_checked_limits() noexcept -> StatsCheckedLimits const& {
-	return active_stats_limits;
-}
-
-auto make_selected_subroot_circuit() -> UnitaryCircuit {
-	auto base = freeze(
-			sequence(gate(gates::PauliX{Qubit{0U}}), gate(gates::PauliZ{Qubit{1U}})),
-			RegisterShape{2U});
-	if (!base) {
-		std::terminate();
-	}
-	auto const& original = CircuitAccess::graph(*base);
-	auto graph = std::make_shared<FrozenGraph const>(
-			RegisterShape{2U}, original->segment(), NodeId{0U},
-			SemanticSummary{
-					.used_qubits = {Qubit{0U}},
-					.target_qubits = {Qubit{0U}},
-					.root_guards = {},
-			},
-			false);
-	return CircuitAccess::make<unitary_capabilities>(std::move(graph));
-}
-
-auto make_invalid_reference_circuit() -> UnitaryCircuit {
-	return make_malformed_reference(NodeId{1U});
-}
-
-auto make_local_cycle_circuit() -> UnitaryCircuit {
-	return make_malformed_reference(NodeId{0U});
-}
-
-}  // namespace testing
 namespace {
 
 constexpr auto maximum_size = std::numeric_limits<std::size_t>::max();
@@ -111,11 +51,11 @@ class CheckedStats final {
 	void incomplete() noexcept { stats_.complete = false; }
 
 	void add_count(std::size_t& field, std::size_t value) noexcept {
-		add(field, value, testing::stats_checked_limits().count_limit);
+		add(field, value, maximum_size);
 	}
 
 	void add_bytes(std::size_t& field, std::size_t value) noexcept {
-		add(field, value, testing::stats_checked_limits().byte_limit);
+		add(field, value, maximum_size);
 	}
 
 	void add_count_bytes(std::size_t& count_field,
@@ -129,7 +69,7 @@ class CheckedStats final {
 	void add_product(std::size_t& field,
 	                 std::size_t count,
 	                 std::size_t element_size) noexcept {
-		auto const limit = testing::stats_checked_limits().byte_limit;
+		auto const limit = maximum_size;
 		if (element_size != 0U && count > maximum_size / element_size) {
 			overflow(field);
 			return;
@@ -356,7 +296,7 @@ auto checked_logical_add(LogicalMemoCount left,
                          LogicalMemoCount right,
                          LogicalGateCount& result) noexcept
 		-> LogicalMemoCount {
-	auto const limit = testing::stats_checked_limits().logical_gate_limit;
+	auto const limit = maximum_size;
 	if (left.saturated || right.saturated ||
 	    right.value > maximum_size - left.value || left.value > limit ||
 	    right.value > limit - left.value) {
@@ -368,34 +308,6 @@ auto checked_logical_add(LogicalMemoCount left,
 }
 
 }  // namespace
-
-namespace testing {
-
-auto probe_checked_stats_add(std::size_t count_first,
-                             std::size_t count_second,
-                             std::size_t byte_first,
-                             std::size_t byte_second) noexcept
-		-> CheckedStatsAddProbe {
-	auto stats = CircuitStorageStats{};
-	auto checked = CheckedStats{stats};
-	checked.add_count(stats.unique_segment_count, count_first);
-	checked.add_bytes(stats.graph_capacity_bytes, byte_first);
-	checked.add_count(stats.unique_segment_count, count_second);
-	checked.add_bytes(stats.graph_capacity_bytes, byte_second);
-	return CheckedStatsAddProbe{
-			.count_value = stats.unique_segment_count,
-			.byte_value = stats.graph_capacity_bytes,
-			.overflow = stats.overflow,
-			.complete = stats.complete,
-	};
-}
-
-auto probe_checked_stats_add(std::size_t first, std::size_t second) noexcept
-		-> CheckedStatsAddProbe {
-	return probe_checked_stats_add(first, second, first, second);
-}
-
-}  // namespace testing
 
 auto logical_gate_count_checked(FrozenGraph const& graph) -> LogicalGateCount {
 	auto result = LogicalGateCount{};

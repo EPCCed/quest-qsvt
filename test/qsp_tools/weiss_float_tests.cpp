@@ -48,8 +48,9 @@ TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
 	SECTION(
 			"three shifted-radius samples recover exponents minus one through one") {
 		Poly const expected{
-				{Scalar{Real{0.125}, Real{-0.05}}, Scalar{Real{-0.2}, Real{0.1}},
-				 Scalar{Real{0.3}, Real{0.04}}},
+				{Scalar{Real{0.125}, static_cast<Real>(-0.05)},
+				 Scalar{static_cast<Real>(-0.2), static_cast<Real>(0.1)},
+				 Scalar{static_cast<Real>(0.3), static_cast<Real>(0.04)}},
 				-1};
 		Real const rho{0.75};
 		Real const theta0 = Real{37} / Real{100};

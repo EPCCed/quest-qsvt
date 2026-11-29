@@ -93,41 +93,4 @@ template <circuit::CircuitCapabilities Caps>
 	return lower_program(circuit::semantic_view(circuit));
 }
 
-namespace testing {
-
-struct AtomicOperandAppendProbe {
-	std::expected<void, OperandBankOverflow> result;
-	std::array<std::size_t, 4> before{};
-	std::array<std::size_t, 4> after{};
-	std::size_t instructions_before{};
-	std::size_t instructions_after{};
-};
-
-[[nodiscard]] auto retain_traversal_failure(
-		TraversalLoweringError failure) noexcept -> LoweringError;
-[[nodiscard]] auto probe_checked_slice(OperandBank bank,
-                                       std::size_t current_size,
-                                       std::size_t append_count,
-                                       std::size_t limit,
-                                       std::size_t instruction,
-                                       std::string_view gate)
-		-> std::expected<Slice32, OperandBankOverflow>;
-[[nodiscard]] auto probe_atomic_operand_append(OperandBank failing_bank)
-		-> AtomicOperandAppendProbe;
-
-template <circuit::CircuitCapabilities Caps>
-[[nodiscard]] auto lower_program_with_limits(
-		circuit::Circuit<Caps> const& circuit,
-		LoweringLimits limits) -> std::expected<LoweredProgram, LoweringError> {
-	auto const view = circuit::semantic_view(circuit);
-	auto const& graph = circuit::detail::SemanticCircuitViewAccess::graph(view);
-	auto lowered = lower_program_semantic(graph, limits);
-	if (lowered) {
-		lowered->required_qubits = graph.shape().qubits;
-	}
-	return lowered;
-}
-
-}  // namespace testing
-
 }  // namespace qsvt_tools::backend::quest::detail

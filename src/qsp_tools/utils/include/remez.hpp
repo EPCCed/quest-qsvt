@@ -81,11 +81,11 @@ enum struct ErrorSign : std::uint8_t { Negative, Positive, Inconclusive };
 /** @brief Unvalidated construction options for RemezConfig. */
 template <critical_point::interval_real Real>
 struct RemezOptions {
-	Real absolute_tolerance{Real{1e-12}};
-	Real relative_tolerance{Real{1e-12}};
+	Real absolute_tolerance{static_cast<Real>(1e-12)};
+	Real relative_tolerance{static_cast<Real>(1e-12)};
 	std::size_t max_iterations{100};
 	Real qr_rank_tolerance{std::sqrt(std::numeric_limits<Real>::epsilon())};
-	Real solve_residual_tolerance{Real{1e-10}};
+	Real solve_residual_tolerance{static_cast<Real>(1e-10)};
 	std::size_t exchange_grid_size{129};
 	critical_point::RootIsolationConfig<Real> root_isolation{};
 	bool verbose{false};
@@ -1271,7 +1271,7 @@ template <critical_point::interval_real Real>
 		auto endpoints = std::size_t{};
 		for (std::size_t index = begin; index < end; ++index) {
 			minimum = std::min(minimum, collapsed[index].magnitude_lower_bound());
-			endpoints += collapsed[index].endpoint() ? 1 : 0;
+			endpoints += collapsed[index].endpoint() ? 1U : 0U;
 		}
 		if (!best_begin || minimum > best_minimum ||
 		    (minimum == best_minimum && endpoints > best_endpoints)) {

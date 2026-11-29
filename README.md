@@ -2,104 +2,99 @@
 
 QuEST-QSVT is a C++23 implementation of Quantum Signal Processing (QSP),
 standard Quantum Singular Value Transformation (QSVT), and generalized QSVT.
-It provides a backend-neutral immutable circuit and transform layer, optional
-QuEST 4.3 preparation and execution, and repository CLI workflows for linear
-solves, embedded simulations, and Hadamard overlap estimation.
+It provides a backend-neutral immutable circuit and transform layer, QSP phase
+and control synthesis with numerical and certified analysis, optional QuEST 4.3
+preparation and execution, and command-line workflows for linear solves,
+embedded simulations, and Hadamard overlap estimation.
 
-Projectors and postselection belong to transform execution metadata rather
-than the unitary circuit registry.
+## Requirements
 
-## Supported configurations
+- A C++23 compiler with strict directed-rounding support: GCC, Clang, or
+  AppleClang (MSVC is not supported).
+- CMake 3.28 or newer and Ninja.
+- HPX 2.0, Eigen 5, Boost 1.90, fmt, spdlog, range-v3, autodiff, glaze, HDF5,
+  h5pp, and pocketfft (or FFTW); QuEST 4.3 and CLI11 for the QuEST-enabled
+  build; Catch2 for the tests.
 
-- C++23 with GNU, Clang, or AppleClang strict directed-rounding support;
-- backend-neutral core with `quest_qsvt_ENABLE_QUEST=OFF`;
-- QuEST-enabled execution, diagnostics, drivers, and Hadamard workflows with
-  `quest_qsvt_ENABLE_QUEST=ON`; and
-- optional documentation, fixture-backed IO, MPI, and benchmark checks.
-
-The interval target is a required public dependency. Configuring
-`quest_qsvt_ENABLE_INTERVALS=OFF` is rejected. The MSVC presets remain visible
-but are not supported by the current strict directed-rounding target.
-Development dependencies are pinned by Nix and shared between `devenv shell`
-and `nix develop`. The default QuEST package is portable CPU/OpenMP; Linux
-users can opt into the pinned CUDA packages, cuQuantum, MPI, and subcommunicators with
-`nix develop .#gpu` or build that QuEST package with `nix build .#quest-gpu`.
-macOS uses Clang 23 with libc++ and LLVM OpenMP; Linux uses the normal
-GCC/libstdc++ environment. All CMake presets discover already installed
-packages, so HPC builds can use operator-provided dependencies. HPX 2.0 is
-required; the Nix environment supplies its external stdexec headers and
-selects jemalloc.
-
-## Quick start: backend-neutral core
-
-Enter the development environment, then configure the backend-neutral core:
+CMake only discovers installed packages and never downloads dependencies. The
+pinned development environment provides all of them:
 
 ```bash
-devenv shell
-# Alternatively: nix develop
-cmake --preset=system-docs \
-  -B out/build/system-docs-core \
-  -Dquest_qsvt_ENABLE_QUEST=OFF
-cmake --build out/build/system-docs-core \
-  --target documentation_example_circuit_core \
-           documentation_example_qsp_synthesis \
-           public_header_checks
-./out/build/system-docs-core/test/documentation/documentation_example_circuit_core
+devenv shell      # or: nix develop
 ```
 
-The development shell includes a pinned QuEST 4.3 CPU/OpenMP build from
-`eessmann/QuEST`'s `cmake-packaging` branch at commit
-`503552065045eaf89baba85e6cd6aad728525554`. For a QuEST-enabled build, use
-the preset's default `quest_qsvt_ENABLE_QUEST=ON` configuration. On HPC
-systems, supply the site's QuEST package through normal CMake discovery. The
-GPU shell and complete setup, install, and first-program paths are in
-[Getting started](docs/guides/getting_started.md).
+macOS uses Clang with libc++ and LLVM OpenMP; Linux uses GCC and libstdc++.
+The default QuEST package is a portable CPU/OpenMP build. Linux users can opt
+into CUDA, cuQuantum, and MPI with `nix develop .#gpu`; see
+[Getting started](docs/guides/getting_started.md) for GPU, HPC, and
+operator-provided dependency setups.
 
-## Supported installed boundary
+## Build and test
 
-The installed package exports backend-neutral targets for configuration,
-utilities, intervals, QSP conventions and synthesis, circuit construction,
-transforms, analysis, and the `quest_qsvt::qsvt_tools` aggregate. A
-QuEST-enabled install additionally exports `quest_qsvt::quest_executor`,
-`quest_qsvt::quest_diagnostics`, and `quest_qsvt::hadamard`.
+```bash
+cmake --workflow --preset debug
+```
 
-IO readers and driver libraries are build-tree integration targets, not
-installed consumer APIs. See the authoritative
-[target inventory](docs/reference/cmake_and_targets.md) for exact target names
-and availability.
+configures, builds, and runs the test suite in `out/build/debug`. Other presets:
 
-## Executables
+| Preset | Purpose |
+| --- | --- |
+| `release` | Optimized build with debug information |
+| `core-debug` | Backend-neutral core without QuEST |
+| `docs` | Debug build plus Doxygen and the IO reader tests |
+| `gcc-*`, `clang-*` | Force a specific compiler |
+
+Personal settings go in an untracked `CMakeUserPresets.json`; see
+`CMakeUserPresets.json.example`. Options and targets are listed in
+[CMake options, presets, and targets](docs/reference/cmake_and_targets.md),
+and the test layout in [Testing](docs/reference/testing.md).
+
+## Command-line programs
 
 QuEST-enabled builds provide:
 
-- `qsvt_bin solve` for full-rank square linear-system workflows;
+- `qsvt_bin solve` for full-rank square linear systems;
 - `qsvt_bin embedded` for explicit block-encoded register workflows; and
 - `hadamard_test_bin` with `standard`, `matvec`, and `qsvt-inverse`
   subcommands.
 
 ```bash
-./out/build/system-debug/src/driver/qsvt/qsvt_bin --help
-./out/build/system-debug/src/driver/qsvt/qsvt_bin solve --help
-./out/build/system-debug/src/driver/qsvt/qsvt_bin embedded --help
-./out/build/system-debug/src/driver/hadamard/hadamard_test_bin --help
+./out/build/debug/src/driver/qsvt/qsvt_bin --help
+./out/build/debug/src/driver/hadamard/hadamard_test_bin --help
 ```
+
+See the [QSVT CLI guide](docs/guides/qsvt_cli.md) and the
+[Hadamard guide](docs/guides/hadamard.md).
+
+## Using the library
+
+An installation exports a CMake package:
+
+```cmake
+find_package(quest_qsvt CONFIG REQUIRED)
+target_link_libraries(app PRIVATE quest_qsvt::qsvt_tools)
+```
+
+The backend-neutral package exports configuration, utilities, intervals, QSP
+conventions and synthesis, circuit construction, transforms, and analysis
+targets. A QuEST-enabled package additionally exports
+`quest_qsvt::quest_executor`, `quest_qsvt::quest_diagnostics`, and
+`quest_qsvt::hadamard`. Start with the
+[circuit-to-QuEST walkthrough](docs/guides/circuit_to_quest.md) and the
+[C++ API guide](docs/guides/cpp_api.md).
 
 ## Documentation
 
-- [Active theory, architecture, guides, and references](docs/index.md)
-- [Documentation build and validation](docs/development/documentation.md)
-- Generated Doxygen API after a docs build:
-  `out/build/system-docs/docs/html/index.html`
+The manual starts at [docs/index.md](docs/index.md): theory, architecture,
+guides, and references. Build the Doxygen API with the `docs` preset:
 
 ```bash
-cmake --preset=system-docs
-cmake --build --preset=build-system-docs \
-  --target documentation_checks quest-qsvt-docs public_header_checks
+cmake --preset docs
+cmake --build --preset docs --target quest-qsvt-docs
 ```
 
-Historical plans, roadmaps, and dated audits are archived separately and are
-excluded from the active manual and generated API.
+The entry page is `out/build/docs/docs/html/index.html`.
 
-## License
+## Licence
 
 See `LICENSE.md` in the repository root.

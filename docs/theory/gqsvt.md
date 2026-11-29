@@ -71,8 +71,8 @@ The direct circuit adds one response qubit. For degree \f$d\f$, it makes
  N_U=d,\qquad N_{U^\dagger}=0.
 \f]
 
-It uses the same shared source subspace for input and qubitized reflection and
-publishes no odd/even output projection. Its parity is `None`; extraction is
+It uses the same source subspace for the input and for the qubitized
+reflection, and has no odd or even output projection. Its parity is `None`; extraction is
 the full GQSP theorem response, not a runtime request to select an odd or even
 part.
 
@@ -99,7 +99,7 @@ requests, the input is the right source isometry in the sector-one branch:
  |0\rangle_{\rm response}|1\rangle_{\rm sector}R.
 \f]
 
-Odd extraction publishes the left isometry in sector zero; even extraction
+Odd extraction uses the left isometry in sector zero; even extraction
 returns to the right isometry in sector one. With request `None`, the layout
 instead retains the doubled theorem isometry
 
@@ -189,15 +189,15 @@ For direct controls of degree three:
   selects direct under `Auto` and records `(forward=3, adjoint=0)`;
 - a non-Hermitian square or rectangular source selects Hermitianized and
   records `(3,3)`;
-- an `Odd` request necessarily selects Hermitianized and publishes a left
-  output layout.
+- an `Odd` request necessarily selects Hermitianized and has a left output
+  layout.
 
 For reduced degree-three controls:
 
-- even controls plus `Even` select multiplication, publish a right output, and
+- even controls with `Even` select multiplication, with a right output, and
   record `(3,3)`;
-- odd controls plus `Odd` select multiplication, publish a left output through
-  the bridge/continuation stages, and record `(4,3)`.
+- odd controls with `Odd` select multiplication, with a left output reached
+  through the bridge and continuation stages, and record `(4,3)`.
 
 These counts are source-oracle calls. Response rotations and projector
 reflections are not included in them.
@@ -211,7 +211,7 @@ reflections are not included in them.
 3. Hongkang Ni, Rahul Sarkar, Lexing Ying, and Lin Lin,
    [*Inverse nonlinear fast Fourier transform on SU(2) with applications to quantum signal processing*](https://arxiv.org/abs/2505.12615).
 
-## Implementation evidence
+## Sources in the code
 
 Control admission and public route metadata were checked against
 `src/qsvt_tools/include/gqsvt_controls.hpp` and

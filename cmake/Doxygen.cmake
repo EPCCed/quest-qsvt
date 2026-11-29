@@ -82,15 +82,11 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 		"qsvt_tools::circuit::detail*"
 	)
 
-	# By default, exclude generated output, tests, history, and agent configuration.
+	# By default, exclude generated output, tests, figure sources, and details.
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
 		set(DOXYGEN_EXCLUDE_PATTERNS
 				"${_quest_qsvt_doxygen_source_root}/out/*"
 				"${_quest_qsvt_doxygen_source_root}/test/*"
-				"${_quest_qsvt_doxygen_source_root}/docs/agents/*"
-				"${_quest_qsvt_doxygen_source_root}/docs/history/*"
-				"${_quest_qsvt_doxygen_source_root}/docs/plans/*"
-				"${_quest_qsvt_doxygen_source_root}/docs/superpowers/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/figures/*"
 				"*/detail/*"
 		)
@@ -216,7 +212,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 
 	doxygen_add_docs(
 		quest-qsvt-docs ALL ${_quest_qsvt_doxygen_inputs}
-		COMMENT "Generating documentation - entry file: ${CMAKE_CURRENT_BINARY_DIR}/html/index.html"
+		COMMENT "Generating documentation - entry file: ${DOXYGEN_OUTPUT_DIRECTORY}/html/index.html"
 	)
 	# A documentation build must not retain pages or staged figures from a
 	# previous input set. The ordered stage target then copies only committed

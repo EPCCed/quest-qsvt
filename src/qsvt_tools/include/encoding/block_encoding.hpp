@@ -419,8 +419,8 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	if (A.size() == 0 || !A.allFinite()) {
 		return std::nullopt;
 	}
-	Eigen::BDCSVD<Padded_Matrix> svd(A,
-	                                 Eigen::ComputeFullU | Eigen::ComputeFullV);
+	Eigen::BDCSVD<Padded_Matrix, Eigen::ComputeFullU | Eigen::ComputeFullV> svd(
+			A);
 	if (svd.info() != Eigen::Success || svd.singularValues().size() == 0) {
 		return std::nullopt;
 	}

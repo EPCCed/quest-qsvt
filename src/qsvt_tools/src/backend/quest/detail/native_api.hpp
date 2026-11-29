@@ -12,10 +12,6 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
-namespace testing {
-struct UnitaryFlagIdentityProbe;
-}  // namespace testing
-
 class UnitaryFlagIdentityPrefix {
  protected:
 	UnitaryFlagIdentityPrefix() noexcept = default;
@@ -44,24 +40,12 @@ class UnitaryFlagIdentity final : private UnitaryFlagIdentityPrefix {
 	int const* address_;
 
 	friend class QuestNativeApi;
-	friend struct testing::UnitaryFlagIdentityProbe;
 };
 
 inline auto UnitaryFlagIdentity::operator==(
 		UnitaryFlagIdentity const& other) const noexcept -> bool {
 	return address_ == other.address_;
 }
-
-namespace testing {
-
-struct UnitaryFlagIdentityProbe final {
-	[[nodiscard]] static auto capture(int const* address) noexcept
-			-> UnitaryFlagIdentity {
-		return UnitaryFlagIdentity{address};
-	}
-};
-
-}  // namespace testing
 
 enum class NativeErrorCode : std::uint8_t {
 	environment_inactive,

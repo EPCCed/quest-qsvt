@@ -277,15 +277,15 @@ template <PipelineReal Real>
 [[nodiscard]] auto pipeline_source_payload_bytes(
 		PipelineSourceEvidence<Real> const& source) -> std::optional<std::size_t> {
 	return std::visit(
-			[](auto const& source) -> std::optional<std::size_t> {
-				if constexpr (requires { source.coefficients; }) {
+			[](auto const& alternative) -> std::optional<std::size_t> {
+				if constexpr (requires { alternative.coefficients; }) {
 					return checked_multiply(
-							static_cast<std::size_t>(source.coefficients.size()),
+							static_cast<std::size_t>(alternative.coefficients.size()),
 							sizeof(std::complex<Real>));
 				} else {
 					// Sharing retains the full report, including its root histories.
 					// Reuse the original bounded payload model, not allocation cost.
-					auto const& report = source.approximation;
+					auto const& report = alternative.approximation;
 					auto const count = report.polynomial().coefficients().size();
 					if (count <= 0 || !std::in_range<int>(count - 1)) {
 						return std::nullopt;

@@ -18,9 +18,6 @@
 namespace qsvt_tools::backend::quest::detail {
 
 class ValidatedLoweredProgram;
-namespace testing {
-struct ValidationLeaseProbe;
-}
 
 struct Slice32 {
 	std::uint32_t offset{};
@@ -128,7 +125,6 @@ struct LoweredProgram {
 	mutable bool validation_lease_active_{};
 	friend class ValidatedLoweredProgram;
 	friend auto validation_lease_active(LoweredProgram const&) noexcept -> bool;
-	friend struct testing::ValidationLeaseProbe;
 };
 
 [[nodiscard]] inline auto validation_lease_active(

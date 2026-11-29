@@ -481,6 +481,6 @@ if(quest_qsvt_REDUCE_DEBUG_INFO)
 endif()
 if(CMAKE_GENERATOR MATCHES "Ninja")
 	set_property(
-		TARGET qsp_utils PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests
+		TARGET qsp_utils PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile
 	)
 endif()

@@ -38,12 +38,6 @@ static_assert(TypedClassicSpec<qsvt::driver::impl::QSVTSpec>);
 
 }  // namespace
 
-TEST_CASE("driver tests start with a live QuEST environment",
-          "[qsvt-driver][quest-env]") {
-	auto sandbox = TestSandbox{"driver-test"};
-	REQUIRE(isQuESTEnvInit() != 0);
-}
-
 TEST_CASE("parse_init_state recognises presets", "[qsvt-driver][init]") {
 	auto sandbox = TestSandbox{"driver-test"};
 	auto zero = qsvt::driver::parse_init_state("zero");

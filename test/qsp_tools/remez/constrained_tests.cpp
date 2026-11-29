@@ -32,7 +32,6 @@ auto check_inverse(Executor executor) -> std::array<double, 2> {
 			executor, method, [](double x) { return 1 / x; }, *request);
 	REQUIRE(result);
 	// Independent exact constrained optimum: p=(3/4)T1, error=5/8.
-	// The formulation is checked in constrained-reference.wlt.
 	REQUIRE(result->coefficients().size() == 2);
 	CHECK(result->coefficients()[0] == 0);
 	CHECK(std::abs(result->coefficients()[1] - 0.75) < 2e-10);

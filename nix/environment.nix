@@ -160,48 +160,6 @@ let
     quest = pkgs.callPackage ./quest.nix ({ inherit stdenv; inherit (final) openmp mpi cudaPackages; } // questOptions);
     quest-with-nvidia = pkgs.callPackage ./quest-with-nvidia.nix {};
     python = import ./python.nix { inherit pkgs; };
-    graphviz = pkgs.graphviz.overrideAttrs (old: {
-      version = "14.1.4";
-      postPatch = old.postPatch + ''
-        chmod +x lib/common/make_colortbl.py lib/common/entities.py
-        patchShebangs lib/common/make_colortbl.py lib/common/entities.py
-      '';
-      src = pkgs.fetchFromGitLab {
-        owner = "graphviz"; repo = "graphviz"; tag = "14.1.4";
-        hash = "sha256-ZVeHoEOF5aE0/DjHq+/MBEWs45bU2r0UScb+j99U5UQ=";
-      };
-    });
-    browser = if darwin then pkgs.google-chrome else pkgs.chromium;
-    # Fontconfig's default configuration includes host and user font directories.
-    # Isolate Linux figure layout from those fonts, including host alias rules.
-    figure-fontconfig = pkgs.writeText "quest-qsvt-figure-fonts.conf" ''
-      <?xml version="1.0"?>
-      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-      <fontconfig>
-        <dir>${pkgs.dejavu_fonts.minimal}/share/fonts</dir>
-        <cachedir prefix="xdg">fontconfig</cachedir>
-      </fontconfig>
-    '';
-    # Preserve the complete renderer closure used for committed SVGs, including
-    # Mermaid 11.16.1 and Puppeteer 25.5.0 beneath CLI 11.16.0.
-    mermaid = pkgs.buildNpmPackage {
-      pname = "mermaid-cli";
-      version = "11.16.0";
-      src = ./mermaid;
-      npmDepsHash = "sha256-OkEiRnktJc2uRxWvrcGh2gxdtOCV0KNHdbabVtz89Ss=";
-      dontNpmBuild = true;
-      env.PUPPETEER_SKIP_DOWNLOAD = "true";
-      installPhase = ''
-        runHook preInstall
-        mkdir -p $out/lib/mermaid-cli $out/bin
-        cp -r node_modules $out/lib/mermaid-cli/
-        makeWrapper ${lib.getExe pkgs.nodejs} $out/bin/mmdc \
-          --add-flags "$out/lib/mermaid-cli/node_modules/@mermaid-js/mermaid-cli/src/cli.js" \
-          --set PUPPETEER_EXECUTABLE_PATH ${lib.getExe final.browser}
-        runHook postInstall
-      '';
-      meta.mainProgram = "mmdc";
-    };
     doxygen-awesome-css = pkgs.fetchFromGitHub {
       owner = "jothepro"; repo = "doxygen-awesome-css";
       rev = "d52eafe3e9303399fda15661f3d7bb8fe3d7eabc";
@@ -219,8 +177,8 @@ let
     ++ [ dependencies.openssl (lib.getLib dependencies.openssl) ]
     # HPX's public targets also export Asio headers to consumers.
     ++ [ dependencies.asio ];
-  packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
-    ++ (with dependencies; [ python graphviz mermaid browser ])
+  packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen graphviz git ])
+    ++ [ dependencies.python ]
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
     ++ lib.optionals darwin [ pkgs.llvmPackages_23.clang-tools ];
@@ -232,9 +190,6 @@ let
     )));
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
     PYTHONNOUSERSITE = "1";
-    PUPPETEER_EXECUTABLE_PATH = lib.getExe dependencies.browser;
-  } // lib.optionalAttrs (!darwin) {
-    FONTCONFIG_FILE = "${dependencies.figure-fontconfig}";
   };
 in {
   inherit stdenv dependencies cmakeDependencies packages env;

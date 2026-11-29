@@ -26,12 +26,6 @@ target_sources(
 
 target_sources(qsp_tools PRIVATE qsp.cpp)
 
-if(BLAS_FOUND)
-	target_link_libraries(qsp_tools PUBLIC BLAS::BLAS)
-endif()
-if(LAPACK_FOUND)
-	target_link_libraries(qsp_tools PUBLIC LAPACK::LAPACK)
-endif()
 
 if(quest_qsvt_ENABLE_CALIPER_PROFILING)
 	set(qsp_caliper_profile_dir

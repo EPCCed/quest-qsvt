@@ -21,8 +21,6 @@
 namespace qsvt_tools::backend::quest::detail {
 namespace {
 
-using testing::ScratchLimits;
-
 template <class Handle>
 inline constexpr auto prepared_payload_index =
 		boost::mp11::mp_find<PreparedPayloadHandle, Handle>::value;
@@ -83,7 +81,7 @@ static_assert(prepared_payload_index<circuit::ProjectorHandle> <
 
 [[nodiscard]] auto effective_limits(ScratchLimits const& requested) noexcept
 		-> ScratchLimits {
-	return minimum_limits(testing::production_scratch_limits(), requested);
+	return minimum_limits(production_scratch_limits(), requested);
 }
 
 template <class Value>
@@ -586,8 +584,7 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 
 [[nodiscard]] auto plan_coordinate_cover_impl(
 		LoweredProgram const& program,
-		PreparationContentCatalog& catalog,
-		testing::CoordinateCoverPlanWork* work)
+		PreparationContentCatalog& catalog)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
 	auto result = CoordinateCoverPlan{};
 	if (program.payloads.size() > result.entries.max_size()) {
@@ -599,9 +596,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 	auto seen = std::unordered_set<ContentId, ContentIdHash>{};
 	seen.reserve(program.payloads.size());
 	for (auto const& payload : program.payloads) {
-		if (work != nullptr) {
-			++work->payloads_scanned;
-		}
 		auto const [handle, coordinate] = coordinate_payload(payload);
 		if (coordinate == nullptr) {
 			continue;
@@ -614,9 +608,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 			                             std::numeric_limits<std::size_t>::max()));
 		}
 		++result.coordinate_instructions;
-		if (work != nullptr) {
-			++work->content_id_lookups;
-		}
 		auto const content = catalog.intern(*handle);
 		if (!content) {
 			return std::unexpected(issue(ScratchIssueCode::size_overflow,
@@ -668,8 +659,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 
 }  // namespace
 
-namespace testing {
-
 auto production_scratch_limits() noexcept -> ScratchLimits {
 	constexpr auto maximum = std::numeric_limits<std::size_t>::max();
 	constexpr auto maximum_exponent =
@@ -695,55 +684,27 @@ auto production_scratch_limits() noexcept -> ScratchLimits {
 	};
 }
 
-auto decode_projector(LoweredProgram const& program,
-                      std::size_t instruction,
-                      ScratchLimits const& limits) noexcept
-		-> std::expected<DecodedProjector, ScratchIssue> {
-	return decode_projector_impl(program, instruction, limits);
-}
-
-auto plan_structured_scratch(ValidatedLoweredProgram const& validated,
-                             ScratchLimits const& limits)
-		-> std::expected<ScratchPlan, ScratchIssue> {
-	return plan_structured_scratch_impl(validated.program(), limits);
-}
-
 auto validate_scratch_plan(ScratchPlan const& plan, ScratchLimits const& limits)
 		-> std::expected<void, ScratchIssue> {
 	return validate_scratch_plan_impl(plan, limits);
 }
 
-auto prepare_coordinate_workspace(ScratchPlan const& plan,
-                                  ScratchLimits const& limits)
-		-> std::expected<CoordinateWorkspace, ScratchIssue> {
-	return CoordinateWorkspace::prepare_with_limits(plan, limits);
-}
-
-auto plan_coordinate_cover(LoweredProgram const& program,
-                           PreparationContentCatalog& catalog,
-                           CoordinateCoverPlanWork& work)
-		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
-	return plan_coordinate_cover_impl(program, catalog, &work);
-}
-
-}  // namespace testing
-
 auto decode_projector(LoweredProgram const& program,
                       std::size_t instruction) noexcept
 		-> std::expected<DecodedProjector, ScratchIssue> {
 	return decode_projector_impl(program, instruction,
-	                             testing::production_scratch_limits());
+	                             production_scratch_limits());
 }
 
 auto plan_structured_scratch(ValidatedLoweredProgram const& validated)
 		-> std::expected<ScratchPlan, ScratchIssue> {
 	return plan_structured_scratch_impl(validated.program(),
-	                                    testing::production_scratch_limits());
+	                                    production_scratch_limits());
 }
 
 auto validate_scratch_plan(ScratchPlan const& plan)
 		-> std::expected<void, ScratchIssue> {
-	return validate_scratch_plan_impl(plan, testing::production_scratch_limits());
+	return validate_scratch_plan_impl(plan, production_scratch_limits());
 }
 
 auto projector_coefficients(ProjectorTransform transform,
@@ -815,13 +776,13 @@ auto CoordinateCoverCache::plan(LoweredProgram const& program)
 	catalog.reserve(ContentCatalogCounts{
 			.coordinate_projectors = program.payloads.size(),
 	});
-	return plan_coordinate_cover_impl(program, catalog, nullptr);
+	return plan_coordinate_cover_impl(program, catalog);
 }
 
 auto CoordinateCoverCache::plan(LoweredProgram const& program,
                                 PreparationContentCatalog& catalog)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
-	return plan_coordinate_cover_impl(program, catalog, nullptr);
+	return plan_coordinate_cover_impl(program, catalog);
 }
 
 auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
@@ -948,7 +909,7 @@ auto CoordinateCoverCache::stats() const noexcept -> CoordinateCoverCacheStats {
 
 auto CoordinateWorkspace::prepare(ScratchPlan const& plan)
 		-> std::expected<CoordinateWorkspace, ScratchIssue> {
-	return prepare_with_limits(plan, testing::production_scratch_limits());
+	return prepare_with_limits(plan, production_scratch_limits());
 }
 
 auto CoordinateWorkspace::prepare_with_limits(
@@ -1018,17 +979,5 @@ auto predicted_coordinate_native_calls(
 	return (decoded.values.baseline == identity ? 0U : 1U) +
 	       (decoded.values.relative == identity ? 0U : cover.size());
 }
-
-namespace testing {
-
-auto compile_coordinate_cover(circuit::CoordinateProjector const& projector)
-		-> std::vector<CoordinateCube> {
-	auto cubes = std::vector<CoordinateCube>{};
-	cubes.reserve(projector.basis_indices.size());
-	append_coordinate_cover(cubes, projector);
-	return cubes;
-}
-
-}  // namespace testing
 
 }  // namespace qsvt_tools::backend::quest::detail

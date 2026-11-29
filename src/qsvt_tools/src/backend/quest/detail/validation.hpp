@@ -132,37 +132,7 @@ class ValidatedLoweredProgram final {
 	                                     NumericEnvironmentFingerprint const&,
 	                                     ValidationObserverRef)
 			-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
-	friend struct testing::ValidationLeaseProbe;
 };
-
-namespace testing {
-
-struct ValidationLeaseState final {
-	std::size_t live_leases{};
-	std::uint64_t generation{};
-	friend auto operator==(ValidationLeaseState const&,
-	                       ValidationLeaseState const&) -> bool = default;
-};
-
-struct ValidationLeaseProbe final {
-	[[nodiscard]] static auto snapshot(LoweredProgram const& program) noexcept
-			-> ValidationLeaseState {
-		return ValidationLeaseState{
-				.live_leases = program.validation_lease_active_ ? 1U : 0U,
-				.generation = program.validation_generation_,
-		};
-	}
-	[[nodiscard]] static auto authorizes(
-			ValidatedLoweredProgram const& validated) noexcept -> bool {
-		return validated.authorizes();
-	}
-};
-
-[[nodiscard]] auto projector_issue_as_instruction(
-		ScratchIssue const&,
-		std::size_t instruction) noexcept -> InstructionIssue;
-
-}  // namespace testing
 
 [[nodiscard]] auto checked_instruction(LoweredProgram const&,
                                        std::size_t instruction_index) noexcept

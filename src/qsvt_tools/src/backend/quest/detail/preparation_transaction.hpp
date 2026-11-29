@@ -122,17 +122,6 @@ struct PreparedStorageSnapshot final {
 	auto operator==(PreparedStorageSnapshot const&) const -> bool = default;
 };
 
-namespace testing {
-
-enum class PreparedPreflightFault : std::uint8_t {
-	malformed_target_slice,
-	target_out_of_range,
-	control_out_of_range,
-	target_control_overlap,
-};
-
-}  // namespace testing
-
 struct PreparationTransactionAccess final {
 	[[nodiscard]] static auto prepare(circuit::SemanticCircuitView,
 	                                  PreparationControls = {})
@@ -160,73 +149,13 @@ struct PreparationTransactionAccess final {
 			-> std::expected<void, ExecutionError>;
 	[[nodiscard]] static auto storage_snapshot(PreparedCircuit const&) noexcept
 			-> PreparedStorageSnapshot;
-	[[nodiscard]] static auto content_catalog_active(
-			PreparedCircuit const&) noexcept -> bool;
-	[[nodiscard]] static auto content_catalog_backing_blocks(
-			PreparedCircuit const&) noexcept -> std::size_t;
-	[[nodiscard]] static auto scratch_pristine(PreparedCircuit const&) noexcept
-			-> bool;
-	[[nodiscard]] static auto inject_preflight_fault(
-			PreparedCircuit&,
-			testing::PreparedPreflightFault) noexcept -> bool;
 };
 
 namespace testing {
 
-template <circuit::CircuitCapabilities Caps>
-[[nodiscard]] auto prepare(circuit::Circuit<Caps> const& circuit,
-                           PreparationControls controls)
-		-> std::expected<PreparedCircuit, PrepareError> {
-	return PreparationTransactionAccess::prepare(circuit::semantic_view(circuit),
-	                                             controls);
-}
-
-template <circuit::CircuitCapabilities Caps>
-[[nodiscard]] auto execute_cold(circuit::Circuit<Caps> const& circuit,
-                                Qureg& target,
-                                PreparationControls controls)
-		-> std::expected<ExecutionStats, ExecutionError> {
-	return PreparationTransactionAccess::execute_cold(
-			circuit::semantic_view(circuit), target, controls);
-}
-
-template <circuit::CircuitCapabilities Caps, class Api>
-	requires std::constructible_from<NativeExecutionRef, Api&>
-[[nodiscard]] auto execute_cold(circuit::Circuit<Caps> const& circuit,
-                                Qureg& target,
-                                PreparationControls controls,
-                                Api& application_api)
-		-> std::expected<ExecutionStats, ExecutionError> {
-	auto application = NativeExecutionRef{application_api};
-	return PreparationTransactionAccess::execute_cold(
-			circuit::semantic_view(circuit), target, controls,
-			std::addressof(application));
-}
-
 [[nodiscard]] inline auto storage_snapshot(
 		PreparedCircuit const& prepared) noexcept -> PreparedStorageSnapshot {
 	return PreparationTransactionAccess::storage_snapshot(prepared);
-}
-
-[[nodiscard]] inline auto content_catalog_active(
-		PreparedCircuit const& prepared) noexcept -> bool {
-	return PreparationTransactionAccess::content_catalog_active(prepared);
-}
-
-[[nodiscard]] inline auto content_catalog_backing_blocks(
-		PreparedCircuit const& prepared) noexcept -> std::size_t {
-	return PreparationTransactionAccess::content_catalog_backing_blocks(prepared);
-}
-
-[[nodiscard]] inline auto scratch_pristine(
-		PreparedCircuit const& prepared) noexcept -> bool {
-	return PreparationTransactionAccess::scratch_pristine(prepared);
-}
-
-[[nodiscard]] inline auto inject_preflight_fault(
-		PreparedCircuit& prepared,
-		PreparedPreflightFault fault) noexcept -> bool {
-	return PreparationTransactionAccess::inject_preflight_fault(prepared, fault);
 }
 
 }  // namespace testing

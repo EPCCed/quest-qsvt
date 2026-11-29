@@ -43,19 +43,4 @@ auto plan_validated_program(LoweredProgram&&,
 auto plan_validated_program(LoweredProgram const&&,
                             NumericEnvironmentFingerprint const&) = delete;
 
-namespace testing {
-
-[[nodiscard]] auto plan_validated_program(LoweredProgram const&,
-                                          NumericEnvironmentFingerprint const&,
-                                          ProgramPlannerFunctions,
-                                          ValidationObserverRef = {})
-		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
-auto plan_validated_program(LoweredProgram&&,
-                            NumericEnvironmentFingerprint const&,
-                            ProgramPlannerFunctions) = delete;
-auto plan_validated_program(LoweredProgram const&&,
-                            NumericEnvironmentFingerprint const&,
-                            ProgramPlannerFunctions) = delete;
-
-}  // namespace testing
 }  // namespace qsvt_tools::backend::quest::detail

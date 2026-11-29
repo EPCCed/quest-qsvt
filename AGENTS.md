@@ -12,98 +12,55 @@ diagnostics, Hadamard workflows, and CLI programs.
 Use these authorities in order:
 
 1. production code and tests for implemented behavior;
-2. the [active manual](docs/index.md) for supported theory, architecture, and
-   workflows;
-3. primary papers for mathematical claims; and
-4. `docs/history/` only as historical provenance.
+2. the [manual](docs/index.md) for supported theory, architecture, and
+   workflows; and
+3. primary papers for mathematical claims.
 
 Do not present source-private symbols or build-tree IO/driver targets as
 installed API.
 
 ## Configure, build, and test
 
-Check `CMakeUserPresets.json` first when it exists. Otherwise use
-`CMakePresets.json`.
+Work inside `devenv shell` or `nix develop`; the presets take the compiler and
+packages from that environment. Personal presets belong in the untracked
+`CMakeUserPresets.json`.
 
 ```bash
-# Clang or GCC debug builds
-cmake --preset=unix-clang-debug
-cmake --preset=unix-gcc-debug
-cmake --build out/build/unix-clang-debug
-ctest --preset=test-unix-clang-debug
+cmake --workflow --preset debug        # configure, build, ctest
+cmake --workflow --preset core-debug   # backend-neutral: QuEST must not be found
 
-# Documentation, rendered contracts, and fixture-backed IO
-cmake --preset=unix-clang-docs
-cmake --build --preset=build-unix-clang-docs \
-  --target documentation_checks quest-qsvt-docs public_header_checks
-ctest --preset=test-unix-clang-docs
-
-# Backend-neutral configuration: QuEST must not be discovered
-cmake --preset=unix-clang-debug \
-  -B out/build/unix-clang-debug-core \
-  -Dquest_qsvt_ENABLE_QUEST=OFF
-cmake --build out/build/unix-clang-debug-core \
-  --target public_header_checks \
-           documentation_example_circuit_core \
-           documentation_example_qsp_synthesis
+cmake --preset docs                    # Doxygen + IO reader tests
+cmake --build --preset docs --target quest-qsvt-docs
+ctest --preset docs
 ```
 
-Use `devenv shell` or `nix develop` for the pinned development environment.
+Other presets: `release`, `gcc-debug`, `gcc-release`, `clang-debug`,
+`clang-release`. Binaries live under `out/build/<preset>/`, for example
+`out/build/debug/test/qsp_tools/unit_tests_qsp_solvers` and
+`out/build/debug/src/driver/qsvt/qsvt_bin`.
+
 macOS uses Clang 23 with libc++ and LLVM OpenMP; Linux uses the default
 GCC/libstdc++ environment. CMake only discovers installed packages and never
 downloads dependencies. HPC operators may supply packages and compiler
 wrappers through `CC`, `CXX`, `CMAKE_PREFIX_PATH`, and package-specific roots.
-The `system-debug`, `system-release`, and `system-docs` presets honor that
-environment. Existing Unix GCC/Clang, Windows MSVC/Clang, and `nix-release`
-presets remain available. The current interval target requires strict
-directed rounding: GNU, Clang, and AppleClang are supported, while the retained
-MSVC presets are not supported by that target.
+The interval target requires strict directed rounding: GNU, Clang, and
+AppleClang are supported; MSVC is not.
 
 Use fresh build directories when changing compiler, C++ standard library, or
 QuEST variant. Keep both Nix lockfiles consistent; do not update dependencies
 as a side effect of entering a shell. autodiff 1.1.2 and h5pp 1.11.3 are
-external packages. Installed QuEST-QSVT consumers must discover autodiff
-separately; the installation does not provide a standalone autodiff package.
+external packages; installed consumers must discover autodiff separately.
 HPX 2.0 is a required public dependency, including backend-neutral builds.
-The Nix environment supplies HPX's pinned external stdexec headers and jemalloc.
 QSP uses explicit sequenced or HPX execution; OpenMP remains independently
-optional for QuEST and Pauli decomposition.
+optional for QuEST and Pauli decomposition. MPI is linked only when the QuEST
+package was built with it.
 
-`quest_qsvt::intervals` is a required public dependency.
-`quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected. QuEST, IO tests,
-MPI tests, benchmarks, and documentation checks have separate options; use the
-[CMake target reference](docs/reference/cmake_and_targets.md) rather than
-guessing availability.
+`quest_qsvt::intervals` is always built and is a public dependency of the QSP
+utilities and transforms. See the [CMake reference](docs/reference/cmake_and_targets.md) for every option.
 
-Useful focused targets and binaries include:
-
-```bash
-cmake --build out/build/unix-clang-debug \
-  --target unit_tests_circuit_core unit_tests_quest_executor \
-           unit_tests_qsvt unit_tests_encoding unit_tests_compat
-
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_circuit_core
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_quest_executor
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_encoding
-./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
-./out/build/unix-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
-./out/build/unix-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
-
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin solve --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
-./out/build/unix-clang-debug/src/driver/hadamard/hadamard_test_bin --help
-```
-
-QSP oracle and inverse-catalog validation are maintainer checks, not ordinary
-unit tests:
-
-```bash
-cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
-cmake --build out/build/unix-clang-debug \
-  --target pennylane_inverse_catalog_validate
-```
+Regenerate committed reference data only deliberately:
+`qsp_oracle_regen` (external QSP fixtures) and
+`pennylane_inverse_catalog_regen` (compiled inverse catalog).
 
 ## Architecture boundaries
 
@@ -120,10 +77,9 @@ cmake --build out/build/unix-clang-debug \
 - `src/driver/` contains build-tree driver libraries and the QuEST-conditional
   `qsvt_bin` and `hadamard_test_bin` programs.
 
-The exact installed and build-tree target lists are maintained in
-`docs/reference/cmake_and_targets.md` and checked against CMake configuration.
-Do not rename public targets or change the installation layout without an
-explicit compatibility task.
+The installed and build-tree target lists are maintained in
+`docs/reference/cmake_and_targets.md`. Do not rename public targets or change
+the installation layout without an explicit compatibility task.
 
 Circuit values are admitted through factories, composed as capability-typed
 expressions, and frozen into immutable segmented graphs. Projected layouts,
@@ -141,44 +97,40 @@ identity, accounting, traversal, or prepared-resource code.
 
 ## Testing rules
 
-- Add focused Catch2 tests beside the changed component. Do not widen the test
-  matrix or repair unrelated failures unless requested.
-- Test public behavior through supported targets. Production-private QSVT
-  headers are available only through the exact non-installed
-  `qsvt_circuit_test_access`, `qsvt_executor_test_access`,
-  `qsvt_transform_test_access`, and `qsvt_hadamard_test_access` targets.
-  Do not add test-side `target_include_directories()` or expose a private
-  header through a public production target.
-- Compile installed public headers through their target `FILE_SET`s and
-  `public_header_checks`; do not maintain a separate hand-written include
-  inventory.
-- Create filesystem fixtures with move-only
-  `test::support::TempDirectory::create()` and named `child()` paths. Do not
-  invent fixed paths or another temporary-file owner. Move assignment
-  transfers only after destination cleanup succeeds.
-- Fixture-backed HDF5/JSON/state tests require
-  `quest_qsvt_ENABLE_IO_TESTS=ON`. MPI and circuit benchmarks remain opt-in;
-  benchmarks are not registered with ordinary CTest.
-- `unit_tests_qsvt` and `unit_tests_compat` are aggregate build targets, not
-  CTest tests. Installed-consumer directories are standalone CMake
-  projects exercised by `install_tree.consumer_and_data_contract`.
+- Tests check behaviour: numerical results against independent references,
+  public validation and typed failures, and CLI workflows. Do not add
+  meta-tests (of the build, documentation, header self-containment, install
+  layout, or test helpers) or tests of the OS or dependencies.
+- Register programs with `quest_qsvt_add_test()` in the suite's
+  `CMakeLists.txt`; see [Testing](docs/reference/testing.md). Use `QUEST` for
+  programs that need a QuEST environment and `HEAVY` for template-heavy QSP
+  code.
+- Tests that need production-private QSVT headers link `qsvt_test_support`;
+  never expose a private header through a production target.
+- Create filesystem fixtures with `test::support::TempDirectory::create()` and
+  `child()`; do not invent fixed paths.
+- IO reader tests need `quest_qsvt_ENABLE_IO_TESTS=ON`; the MPI test needs
+  `quest_qsvt_ENABLE_MPI_TESTS=ON` and an MPI-enabled QuEST.
+- Do not widen the test matrix or repair unrelated failures unless requested.
 
 ## Documentation rules
 
 - Public API comments belong in installed headers and use brief, accurate
   Doxygen. Keep source-private entities unpublished.
-- Active manual pages live under `docs/theory`, `docs/architecture`,
-  `docs/guides`, `docs/reference`, and `docs/development`, rooted at
-  `docs/index.md`. Historical plans, roadmaps, and audits live under
-  `docs/history` and are excluded from active navigation and Doxygen.
-- Mathematical claims cite primary sources and name implementation/test
-  evidence. Empirical claims must be dated and reproducible.
+- Manual pages live under `docs/theory`, `docs/architecture`, `docs/guides`,
+  `docs/reference`, and `docs/development`, rooted at `docs/index.md`.
+- Write in British academic English with Oxford spelling: `-ize` (matching
+  identifiers such as `normalize` and `generalized`) but `analyse`,
+  `behaviour`, `centre`, `catalogue` and `modelled`. Prefer plain, precise
+  prose to jargon; keep identifiers in backticks unchanged.
+- Mathematical claims cite primary sources. Empirical claims must be dated and
+  reproducible.
 - Reader-facing flows use Mermaid; low-level arena topology may use Graphviz.
-  Commit source and matching SVG. Ordinary builds consume committed figures.
-- Documentation examples under `docs/examples/` are exact-byte checked against
-  manual code blocks and compiled through consumer fixtures.
-- Run `documentation_checks`, warning-fatal `quest-qsvt-docs`, figure
-  `--check`, and `git diff --check` for documentation changes.
+  Commit the source and the SVG produced by `python docs/figures/render.py`.
+- Guide examples in `docs/examples/` are built with
+  `-Dquest_qsvt_BUILD_EXAMPLES=ON`; keep guide code blocks in step with them.
+- Check documentation changes with a warning-free `quest-qsvt-docs` build and
+  `git diff --check`.
 
 ## Coding guidelines
 
@@ -291,17 +243,8 @@ bd prime                # Refresh Beads context
 
 ## Agent skills
 
-### Issue tracker
-
-Use Beads (`bd`) for all task tracking. Before issue work, read
-[the tracker workflow](docs/agents/issue-tracker.md).
-
-### Triage labels
-
-Use the five canonical triage labels. Before triaging, read
-[the label mapping](docs/agents/triage-labels.md).
-
-### Domain docs
-
-Use a single context: root `GLOSSARY.md` and `docs/adr/`. Before codebase
-exploration, read [the domain doc rules](docs/agents/domain.md).
+- Issue tracker: Beads (`bd`), as described above.
+- Triage labels: `needs-triage`, `needs-info`, `ready-for-agent`,
+  `ready-for-human`, and `wontfix`; apply with `bd label add <id> <label>`.
+  Use Beads status and dependencies, not labels, to track progress.
+- Domain language: root `GLOSSARY.md`.

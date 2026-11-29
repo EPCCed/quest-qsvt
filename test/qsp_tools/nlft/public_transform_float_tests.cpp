@@ -18,9 +18,10 @@ TEMPLATE_TEST_CASE("NLFT roundtrips every supported scalar precision",
 	using Real = TestType;
 	using S = std::complex<Real>;
 	auto const tolerance = Real{4096} * std::numeric_limits<Real>::epsilon();
-	std::vector<S> const gamma{S{Real{0.15}, Real{-0.05}},
-	                           S{Real{-0.2}, Real{0.1}},
-	                           S{Real{0.05}, Real{0.25}}};
+	std::vector<S> const gamma{
+			S{static_cast<Real>(0.15), static_cast<Real>(-0.05)},
+			S{static_cast<Real>(-0.2), static_cast<Real>(0.1)},
+			S{static_cast<Real>(0.05), Real{0.25}}};
 
 	auto const forward = nlft::forward_transform(gamma, -3);
 	REQUIRE(forward.has_value());

@@ -341,19 +341,3 @@ TEST_CASE("Round-trip on intervals", "[unit][round-trip][interval]") {
 		REQUIRE(max_error < tolerance);
 	}
 }
-
-TEST_CASE("Documentation of numerical limitations", "[unit][round-trip][doc]") {
-	INFO("Chebyshev-Monomial conversion condition numbers:");
-	INFO(
-			"The condition number grows as ~2^n, making conversions unreliable for n "
-			"> 32");
-
-	for (int degree : {8, 16, 24, 32, 48, 64}) {
-		double cond = std::pow(2.0, degree);
-		double expected_error = cond * std::numeric_limits<double>::epsilon();
-		INFO("Degree " << degree << ": condition ~" << cond << ", expected error ~"
-		               << expected_error);
-	}
-
-	SUCCEED("This documents the expected numerical limitations");
-}

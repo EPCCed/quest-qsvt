@@ -39,8 +39,9 @@ Standard QSVT has public overloads for exactly two strong types:
 
 The internal `CanonicalWxImagU00Phases` also uses
 \f$\operatorname{Im}(U_{00})\f$, but it has private construction and is not a
-JSON or installed standard-QSVT input convention. This boundary prevents an
-internal lowering form from being mistaken for a supported interchange format.
+convention accepted in JSON or by the installed standard QSVT. This prevents
+an internal form used in lowering from being mistaken for a supported exchange
+format.
 
 Symmetric admission compares mirrored phases modulo \f$2\pi\f$, so phases that
 differ by whole turns represent the same symmetry class. It rejects an empty
@@ -145,14 +146,14 @@ with the tagged convention:
 This is stronger than comparing phase arrays: it tests the phase order, signal
 matrix, response observable, and lowering as one contract.
 
-## Failure boundary
+## Where each property is checked
 
 Phase admission establishes representation-level facts only. It does not prove
 that the represented polynomial is contractive, that a block encoding is
 valid, or that all standard-QSVT theorem premises hold. Those facts enter at
 polynomial synthesis, projected-encoding admission, and transform guarantee
-construction respectively. Keeping the stages separate makes typed failures
-meaningful:
+construction respectively. Because the stages are kept separate, each failure
+has a definite meaning:
 
 1. malformed or ambiguous phase data fail tagged-convention admission;
 2. polynomial completion or synthesis failures occur before a phase type is
@@ -170,13 +171,13 @@ than universal notation. General SU(2) controls are developed by Danial
 Motlagh and Nathan Wiebe in
 [*Generalized Quantum Signal Processing*](https://arxiv.org/abs/2308.01501).
 
-## Implementation evidence
+## Sources in the code
 
 Public tags, admission, response enums, Laurent gauge lowering, projector-phase
 conversion, conjugate-response conversion, and constructor visibility were
 checked against `src/qsp_tools/conventions/include/qsp_phase_convention.hpp`.
 The installed standard-QSVT overload boundary was checked against
-`src/qsvt_tools/include/standard_qsvt.hpp`. Phase order and response behavior
+`src/qsvt_tools/include/standard_qsvt.hpp`. Phase order and response behaviour
 were checked against the classic and convention oracle tests under
 `test/qsp_tools/solvers/` and the fixture contract in
 `test/data/qsp_oracles/README.md`.

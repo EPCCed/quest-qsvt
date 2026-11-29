@@ -1,24 +1,26 @@
 # Transforms, routes, and analysis
 
-Transform construction is an admission pipeline, not a circuit macro. It
-starts with a projected-unitary encoding whose oracle and logical subspaces
-have been validated, accepts a convention-tagged standard phase sequence or an
-admitted generalized control sequence, resolves one route, and publishes an
-immutable circuit plus non-unitary interpretation metadata.
+Constructing a transform is a sequence of validation steps rather than a
+simple expansion into gates. It starts from a projected unitary encoding whose
+oracle and logical subspaces have been validated, accepts either a standard
+phase sequence tagged with its convention or a validated sequence of
+generalized controls, resolves a single route, and produces an immutable
+circuit together with the metadata needed to interpret its non-unitary
+output.
 
 ![Generalized controls and the requested strategy resolve to one exact route or an admission error.](../figures/architecture_transform_routes.svg)
 
 The mathematical conventions behind these objects are developed in
 [QSVT](../theory/qsvt.md), [Generalized QSVT](../theory/gqsvt.md), and
-[Guarantees and numerics](../theory/guarantees_and_numerics.md). This page maps
-those contracts onto the implementation boundaries.
+[Guarantees and numerics](../theory/guarantees_and_numerics.md); this page
+describes how the implementation realizes them.
 
-## Projected-unitary encoding admission
+## Admission of projected unitary encodings
 
-`create_projected_unitary_encoding()` admits either a matrix that will receive
-a canonical block encoding or explicit `U`, `PiL`, `PiR`, and normalization
-data. Success publishes a `ProjectedUnitaryEncoding`; failure publishes no
-partially admitted value.
+`create_projected_unitary_encoding()` accepts either a matrix, for which a
+canonical block encoding is constructed, or explicit `U`, `PiL`, `PiR` and
+normalization data. It returns a `ProjectedUnitaryEncoding` on success and no
+partial value on failure.
 
 ### Oracle and normalization
 
@@ -27,11 +29,11 @@ two dimensional, and unitary under the strict payload-factory check. A supplied
 normalization `alpha` must be finite and positive. A supplied
 `BlockEncodingGuarantee` must validate and name the same `alpha` exactly.
 
-The matrix constructor pads the original matrix as required and creates the
-canonical unitary block encoding. Its relative block error is zero with
-respect to the block actually admitted; that does not certify a user's external
-problem model. Source-private replacement of source guarantee metadata is used
-by controlled application paths and is not a public way to bypass admission.
+The matrix constructor pads the matrix as required and creates the canonical
+unitary block encoding. Its block error is zero relative to the block actually
+admitted, which says nothing about how well that matrix models the user's
+problem. Internally, some code paths replace the source guarantee under
+controlled conditions; this is not a public means of bypassing admission.
 
 ### Logical subspaces
 
@@ -44,20 +46,19 @@ right projected spaces. Each side retains:
 - an immutable projector handle; and
 - the ancilla-control pattern needed to identify its subspace.
 
-When an isometry is exactly a coordinate selector—every column contains one
-exact unit-magnitude basis coordinate and all other entries are exactly
-zero—the factory stores a sorted coordinate projector. Anything else remains
-an isometry-backed projector. This is exact structural recognition, not a
-tolerance-based sparsification.
+When an isometry selects coordinates exactly, that is, when every column has a
+single entry of unit modulus and all other entries are exactly zero, the
+factory stores a sorted coordinate projector; any other isometry is stored as
+such. The recognition is exact and involves no tolerance.
 
-If `PiL` and `PiR` are elementwise exactly equal, both sides share the same
-isometry, projector, and logical-layout owners. Approximately equal subspaces
-do not snap together. That exact owner identity later forms part of direct
-route admission.
+If `PiL` and `PiR` are exactly equal element by element, both sides share the
+same isometry, projector and logical layout. Subspaces that are only
+approximately equal are kept separate. This shared identity is one of the
+conditions for the direct route.
 
 ![A block encoding exposes distinct source, oracle, and projected-subspace contracts.](../figures/block_encoding_projected_subspaces.svg)
 
-### Evidence and Hermiticity classification
+### Hermiticity
 
 Admission uses the coefficientwise maximum absolute entry
 \f$\lVert M\rVert_{\max}=\max_{i,j}|M_{ij}|\f$ and measures the full-oracle
@@ -77,20 +78,20 @@ non-negative Hermiticity tolerance, and the relative difference between
 `PiL` and `PiR` is within the same tolerance. The measured defect and
 validation evidence are retained.
 
-This classification is intentionally weaker than direct-route admission.
-The caller's tolerance may classify an encoding as projected Hermitian, but
-direct generalized QSVT still requires the observed full-oracle defect to be
-at most the fixed `1e-12` route threshold and requires exact shared layout and
-projector ownership. Changing a classification tolerance never relaxes the
-strict unitary factory or direct-route proof boundary.
+This classification is weaker than the requirement for the direct route. The
+caller's tolerance may classify an encoding as projected Hermitian, but direct
+generalized QSVT still requires the defect of the whole oracle to be at most
+the fixed threshold `1e-12`, and requires the layouts and projectors to be
+shared exactly. Changing the classification tolerance never relaxes the strict
+unitarity check or the conditions of the direct route.
 
 ## Standard QSVT
 
-The public standard factory accepts `WxSymmetricPhases` or `WxLaurentPhases`,
-not an untagged `std::vector<double>`. Both boundaries reject empty or
-non-finite phase sequences. Convention-specific lowering produces the private
-canonical `Wx` imaginary-`U00` representation and then the projector-phase
-sequence. The conjugate branch negates those phases.
+The standard factory accepts `WxSymmetricPhases` or `WxLaurentPhases`, not an
+untagged `std::vector<double>`, and both reject empty or non-finite sequences.
+Lowering, which depends on the convention, produces the internal canonical
+`Wx` representation of the imaginary part of `U00` and then the sequence of
+projector phases; the conjugate branch negates these phases.
 
 ![Tagged external conventions lower through one canonical representation into the standard sequence.](../figures/qsp_convention_lowering.svg)
 
@@ -107,41 +108,41 @@ For a sequence with degree \f$d=\text{phase-count}-1\f$, construction:
 
 ![The standard route alternates source queries and projected phases around one response ancilla.](../figures/standard_qsvt_sequence.svg)
 
-The logical input is the right projected subspace. An even-degree sequence
-also exits through the right subspace; an odd-degree sequence exits through
-the left, unless exact shared admission already made those layouts identical.
-The transform retains degree, layouts, normalization, and guarantee evidence,
-including the response, phase-link, parity, and standard-route premises. Its
-degree—and `estimate_standard()`'s `query_count`—is the semantic QSVT query
-count \f$d\f$, not the physical source-application count \f$2d\f$ created by
-the two coherent response branches. Physical execution cost is available from
-the circuit or prepared execution statistics.
+The logical input is the right projected subspace. A sequence of even degree
+also leaves through the right subspace, and one of odd degree through the
+left, unless the two layouts were found identical at admission. The transform
+keeps its degree, layouts, normalization and guarantee, including the response,
+phase-link, parity and standard-route hypotheses. Its degree, like the
+`query_count` of `estimate_standard()`, is the QSVT query count \f$d\f$, not the
+\f$2d\f$ physical applications of the source in the two coherent response
+branches; the physical cost is available from the circuit or the statistics of
+prepared execution.
 
-The canonical matrix source factory is invoked at most once on the unpadded
-original input. The implementation independently checks the residual of the
-padded normalized block, so a custom factory cannot establish correctness by
-metadata alone.
+The canonical matrix factory is called at most once, on the original unpadded
+input, and the residual of the padded normalized block is checked
+independently, so that a custom factory cannot establish correctness through
+its metadata alone.
 
-`QSVTTransform` exposes its immutable circuit for the generic
-`QuESTExecutor`. There is no public `PreparedTransform` overload for standard
-QSVT: standard extraction is entirely encoded in the unitary circuit and its
-layout metadata, while the specialized transform executor exists for
-generalized postselection staging.
+`QSVTTransform` exposes its immutable circuit to the general `QuESTExecutor`.
+There is no `PreparedTransform` for standard QSVT, because its extraction is
+expressed entirely by the unitary circuit and its layouts; the specialized
+transform executor exists for the staged postselection of the generalized
+routes.
 
 ## Generalized control admission
 
-`GQSVTControls` is a strong admitted value with three factories:
-`direct()`, `reduced_odd()`, and `reduced_even()`. Admission uses a fixed
-`1e-10` numerical tolerance and rejects empty, non-finite, non-unitary, or
-incorrectly factorized data. It validates the Ni convention and records the
-final-`K` placement expected by route builders. Callers cannot relabel direct
-controls as reduced or change their admitted parity.
+`GQSVTControls` is a validated value with three factories: `direct()`,
+`reduced_odd()` and `reduced_even()`. Validation uses a fixed tolerance of
+`1e-10` and rejects empty, non-finite, non-unitary or incorrectly factorized
+data. It checks the convention of Ni et al. and records the position of the
+final `K` factor that the route builders expect. Callers cannot relabel direct
+controls as reduced or change their parity.
 
-All route builders and the `GQSVTFactoryAccess` object that publishes their
-metadata are source-private. The public factory is the only supported route
-dispatcher.
+The route builders, and the `GQSVTFactoryAccess` object that supplies their
+metadata, are internal; the public factory is the only supported way of
+selecting a route.
 
-## Exact generalized route resolution
+## Resolution of generalized routes
 
 Unknown enum values are rejected. Otherwise resolution is deterministic:
 
@@ -159,8 +160,8 @@ Unknown enum values are rejected. Otherwise resolution is deterministic:
 
 The route requires a projected-Hermitian source, full-oracle defect at most
 `1e-12`, exact shared left/right layout and projector handles, unconditional
-source subspaces, consistent dimensions, and no odd/even postselection. It
-adds one response qubit and publishes one main circuit stage.
+source subspaces, consistent dimensions and no odd or even postselection. It
+adds one response qubit and has a single main circuit stage.
 
 For degree \f$d\f$, the route has \f$d\f$ forward source queries and no adjoint
 source queries. Parity is `None`; the input is the shared logical subspace and
@@ -170,16 +171,16 @@ source `alpha`.
 ### Hermitianized route
 
 This route accepts direct controls and unconditional source subspaces. It adds
-a response qubit and a Hermitianization-sector qubit. The barred source is
-structural: an `X` on the sector selects a shifted controlled `U` on one branch
-and a shifted controlled `U^dagger` on the other. No dense barred oracle is
-materialized.
+a response qubit and a qubit selecting the sector of the Hermitianization. The
+Hermitian dilation is built structurally: an `X` on the sector qubit selects a
+shifted controlled `U` on one branch and a shifted controlled `U^dagger` on the
+other, and the dense dilated oracle is never formed.
 
 For degree \f$d\f$, the main circuit contains \f$d\f$ forward and \f$d\f$
 adjoint source calls. Odd postselection maps the right input layout to the left
 output layout; even maps right to right. With no postselection, construction
-uses a full doubled input isometry assembled from the left and right spaces and
-publishes no output layout. Normalization remains `alpha`.
+uses a doubled input isometry assembled from the left and right spaces and has
+no output layout. The normalization remains `alpha`.
 
 ### Multiplication route
 
@@ -196,22 +197,21 @@ For degree \f$d\f$:
 | Even | Right to right | Main only | \f$d\f$ forward and \f$d\f$ adjoint. |
 | Odd | Right to left | Main, bridge projection, then one shifted-`U` continuation | \f$d+1\f$ forward and \f$d\f$ adjoint. |
 
-The public transform normalization remains the source `alpha`; the `alpha^2`
-quantity belongs to the multiplication encoding evidence and polynomial
-variable, not a silent change to the caller-facing transform scale.
+The normalization of the transform remains the source `alpha`; `alpha^2`
+belongs to the guarantee of the multiplication encoding and to its polynomial
+variable, and does not change the scale seen by the caller.
 
 ## Stage and postselection metadata
 
-A `GQSVTTransform` owns the immutable main circuit and may own a continuation
-circuit. Its `PostselectionContract` records the request, input layout,
-optional output layout, and optional continuation containing a bridge layout.
-Projection is not a circuit node. The QuEST transform executor interprets this
-metadata in the fixed input/main/bridge/continuation/output order described in
-[QuEST execution](quest_execution.md).
+A `GQSVTTransform` holds the immutable main circuit and possibly a
+continuation circuit. Its `PostselectionContract` records the request, the
+input layout, an optional output layout and an optional continuation with a
+bridge layout. Projection is not a node of the circuit: the QuEST transform
+executor interprets this metadata in the fixed order input, main, bridge,
+continuation, output, described in [QuEST execution](quest_execution.md).
 
-Source query counts are physical orientation counts retained by the transform.
-They are distinct from the semantic query count currently shown in an analysis
-report.
+The transform's source query counts are physical counts for each orientation;
+they differ from the query count currently shown in an analysis report.
 
 ## Guarantees and analysis
 
@@ -228,10 +228,10 @@ For a product of two admitted encodings,
 \epsilon=\alpha_L\epsilon_R+\alpha_R\epsilon_L.
 \f]
 
-Full-oracle error propagates only when both inputs provide it. Evidence is
-combined conjunctively. Optional observations are retained only when their
-values agree exactly. Hermitianization preserves the numerical guarantee while
-changing its provenance.
+The error of the whole oracle propagates only when both inputs provide it,
+validation evidence is combined conjunctively, and optional observations are
+kept only when their values agree exactly. Hermitianization preserves the
+numerical guarantee and records the change in its provenance.
 
 ### Certified and uncertified reports
 
@@ -245,42 +245,42 @@ When certified it reports
 4d\sqrt{\epsilon/\alpha},
 \f]
 
-plus the optional \f$d\delta\f$ oracle-telescoping contribution when a full
-oracle error is known. Missing premises remain explicit instead of being
-converted into a nominal bound.
+plus the contribution \f$d\delta\f$ from telescoping the oracle error when the
+error of the whole oracle is known. Missing hypotheses are listed rather than
+replaced by a nominal bound.
 
 `estimate_generalized()` currently returns `Uncertified` for every route. It
-does report route, parity, normalization, propagated guarantee, budget,
-assumptions, provenance, and query metadata, but it does not claim a generalized
-theorem that the implementation has not encoded.
+reports the route, parity, normalization, propagated guarantee, budget,
+assumptions, provenance and query counts, but claims no theorem for the
+generalized routes, since none has been implemented.
 
-The report's `query_count` is currently semantic degree for direct and
-Hermitianized routes. The Hermitianized physical circuit has \f$d\f$ forward
-plus \f$d\f$ adjoint source calls, so this field is not a physical gate-cost
-counter. Multiplication reports its physical source total. Consumers needing
-resource cost should use `GQSVTTransform::source_queries()` and prepared
-execution statistics rather than comparing this mixed report field across
-routes.
+For the direct and Hermitianized routes the report's `query_count` is
+currently the degree, although the Hermitianized circuit makes \f$d\f$ forward
+and \f$d\f$ adjoint calls of the source, so the field does not measure physical
+cost; the multiplication route reports its physical total. For resource costs,
+use `GQSVTTransform::source_queries()` and the statistics of prepared
+execution rather than comparing this field across routes.
 
 ### References and empirical diagnostics
 
-`TransformReference` admits either an exact dense reference operator or an SVD
-polynomial reference over the exact normalized source \f$B=A/\alpha\f$. Odd
+`TransformReference` accepts either an exact dense reference operator or a
+polynomial applied, through the SVD, to the exact normalized source
+\f$B=A/\alpha\f$. Odd
 SVD references require \f$p(0)=0\f$ and build the rectangular
 \f$U p(\Sigma)V^dagger\f$ action. Even references act on the right singular
 space and use \f$p(0)\f$ on the null space. Dimensions, finiteness, route, and
 parity are validated before execution.
 
-QuEST empirical diagnostics are opt-in and live in the conditional
-`quest_diagnostics` target. At or below the configured logical-dimension limit
+The empirical diagnostics on QuEST are optional and are provided by the
+`quest_diagnostics` target, which exists only in QuEST-enabled builds. At or below the configured logical-dimension limit
 (which cannot exceed 64), the estimator applies the prepared map to every
 basis vector, constructs the exact dense implemented map, and computes the
 spectral norm of its difference from the reference. Above that limit it uses a
 seeded complex-Rademacher randomized power iteration with explicit probe and
 iteration counts. Both results are observations: `certified_upper_bound` is
-false, so neither is promoted into a theorem certificate.
+false, and neither is treated as a certified bound.
 
-## Implementation evidence
+## Sources in the code
 
 Projected-encoding claims were checked against
 `src/qsvt_tools/include/encoding/projected_unitary_encoding.hpp` and
@@ -297,7 +297,5 @@ against `src/qsvt_tools/include/{guarantees,error_analysis}.hpp`,
 `src/qsvt_tools/src/standard_premise_classifier.hpp`,
 and `src/qsvt_tools/src/backend/quest/diagnostics.cpp`.
 
-Focused evidence is in
-`test/qsvt_tools/{encoding,transforms,analysis,executor}`. Source-private
-transform helpers reach tests only through `qsvt_transform_test_access`; they
-are not installed APIs.
+The tests are in `test/qsvt_tools/{encoding,transforms,executor}`; the internal
+helpers they use are not part of the installed interface.

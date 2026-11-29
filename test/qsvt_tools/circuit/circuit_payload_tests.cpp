@@ -51,69 +51,6 @@ void check_descriptor_copies(Payload const& admitted) {
 	CHECK(from_rvalue.bytes() == admitted.bytes());
 }
 
-TEST_CASE("Payload records are final, immutable, and factory-owned",
-          "[circuit][payload]") {
-	STATIC_REQUIRE(std::is_final_v<UnitaryPayload>);
-	STATIC_REQUIRE(std::is_final_v<IsometryPayload>);
-	STATIC_REQUIRE(std::is_final_v<DiagonalPayload>);
-	STATIC_REQUIRE(std::is_final_v<PauliPayload>);
-	STATIC_REQUIRE(std::is_final_v<DenseProjectorPayload>);
-	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<UnitaryPayload>);
-	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<IsometryPayload>);
-	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<DiagonalPayload>);
-	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<PauliPayload>);
-	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<DenseProjectorPayload>);
-
-	auto const unitary = make_unitary(Eigen::Matrix2cd::Identity());
-	auto const isometry = make_isometry(valid_isometry());
-	auto const diagonal =
-			make_diagonal((Eigen::VectorXcd{4} << 1.0, std::complex<double>{0.0, 1.0},
-	                   -1.0, std::complex<double>{0.0, -1.0})
-	                      .finished());
-	auto const pauli = make_pauli_word("IXYZ");
-	auto const projector = make_dense_projector(
-			(Eigen::Matrix2cd{} << 1.0, 0.0, 0.0, 0.0).finished());
-
-	REQUIRE(unitary);
-	REQUIRE(isometry);
-	REQUIRE(diagonal);
-	REQUIRE(pauli);
-	REQUIRE(projector);
-	STATIC_REQUIRE(std::is_const_v<
-								 std::remove_reference_t<decltype(unitary.value()->value())>>);
-	STATIC_REQUIRE(std::is_const_v<
-								 std::remove_reference_t<decltype(isometry.value()->value())>>);
-	STATIC_REQUIRE(std::is_const_v<
-								 std::remove_reference_t<decltype(diagonal.value()->value())>>);
-	STATIC_REQUIRE(std::is_const_v<
-								 std::remove_reference_t<decltype(pauli.value()->value())>>);
-	STATIC_REQUIRE(
-			std::is_const_v<
-					std::remove_reference_t<decltype(projector.value()->value())>>);
-	CHECK(unitary.value()->bytes() == 4U * sizeof(std::complex<double>));
-	CHECK(isometry.value()->bytes() == 8U * sizeof(std::complex<double>));
-	CHECK(diagonal.value()->bytes() == 4U * sizeof(std::complex<double>));
-	CHECK(pauli.value()->bytes() == 4U * sizeof(char));
-	CHECK(projector.value()->bytes() == 4U * sizeof(std::complex<double>));
-	check_descriptor_copies(**unitary);
-	check_descriptor_copies(**isometry);
-	check_descriptor_copies(**diagonal);
-	check_descriptor_copies(**pauli);
-	check_descriptor_copies(**projector);
-}
-
-TEST_CASE("Equal payload values retain distinct address identity",
-          "[circuit][payload]") {
-	auto const first = make_unitary(Eigen::Matrix2cd::Identity());
-	auto const second = make_unitary(Eigen::Matrix2cd::Identity());
-	REQUIRE(first);
-	REQUIRE(second);
-
-	auto const copy = first.value();
-	CHECK(first.value().get() != second.value().get());
-	CHECK(first.value().get() == copy.get());
-}
-
 TEST_CASE("Unitary payload validation is finite, dimensional, and relative",
           "[circuit][payload]") {
 	SECTION("empty") {

@@ -25,7 +25,6 @@ project(
 include(GNUInstallDirs)
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
-include(cmake/AddPublicHeaderChecks.cmake)
 include(cmake/PreventInSourceBuilds.cmake)
 include(ProjectOptions.cmake)
 
@@ -38,7 +37,7 @@ quest_qsvt_find_dependencies()
 if(CMAKE_GENERATOR MATCHES "Ninja")
 	set_property(
 		GLOBAL APPEND PROPERTY JOB_POOLS
-			"quest_qsp_template_tests=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
+			"quest_qsvt_heavy_compile=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
 	)
 endif()
 
@@ -92,15 +91,19 @@ if(quest_qsvt_ENABLE_DOCS)
 	quest_qsvt_enable_doxygen("awesome")
 endif()
 
-# Don't even look at tests if we're not top level
+# Don't even look at tests or examples if we're not top level
 if(NOT PROJECT_IS_TOP_LEVEL)
 	return()
 endif()
 
+option(quest_qsvt_BUILD_EXAMPLES "Build the example programs in docs/examples" OFF)
+if(quest_qsvt_BUILD_EXAMPLES)
+	add_subdirectory(docs/examples)
+endif()
+
 # Adding the tests:
+include(CTest)
 if(BUILD_TESTING)
-	include(CTest)
-	message(AUTHOR_WARNING "Building Tests")
 	add_subdirectory(test)
 endif()
 

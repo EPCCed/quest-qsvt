@@ -267,7 +267,7 @@ TEST_CASE("Golden search reports malformed and numerical failures",
 	}
 
 	SECTION("Non-finite bounds") {
-		for (auto const [lower, upper] :
+		for (auto const& [lower, upper] :
 		     {std::pair{-1.0, std::numeric_limits<double>::infinity()},
 		      std::pair{-std::numeric_limits<double>::infinity(), 1.0},
 		      std::pair{std::numeric_limits<double>::quiet_NaN(), 1.0},
@@ -323,22 +323,3 @@ TEST_CASE("Golden search reports malformed and numerical failures",
 // Compile‑time sanity checks
 // ---------------------------------------------------
 // -----------------------------------------------------------------------------
-
-TEST_CASE("Compile‑time constants", "[unit][golden_search][constexpr]") {
-	constexpr double diff =
-			(std::numbers::phi * std::numbers::phi) - (std::numbers::phi + 1.0);
-	static_assert(diff > -1e-15 && diff < 1e-15, "phi² must equal phi + 1");
-	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is arithemtic: {}",
-	              boost::math::is_arithmetic<
-										boost::multiprecision::cpp_bin_float_50>::value);
-	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is number type: {}",
-	              boost::multiprecision::is_number<
-										boost::multiprecision::cpp_bin_float_50>::value);
-	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is no et type: {}",
-	              boost::multiprecision::is_no_et_number<
-										boost::multiprecision::cpp_bin_float_50>::value);
-
-	constexpr GoldenConfig<double> cfg{.tolerance = 1e-10, .max_iterations = 100};
-	static_assert(cfg.max_iterations == 100);
-	REQUIRE(true);
-}

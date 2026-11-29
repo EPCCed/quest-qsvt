@@ -65,11 +65,11 @@ endif()
 if(CMAKE_GENERATOR MATCHES "Ninja")
 	set_property(
 		SOURCE src/controls.cpp src/controls_classic.cpp
-		PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+		PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
 	if(quest_qsvt_ENABLE_CALIPER_PROFILING)
 		set_property(
 			SOURCE src/controls_profiled.cpp src/controls_classic_profiled.cpp
-			PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests)
+			PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
 	endif()
 endif()
 

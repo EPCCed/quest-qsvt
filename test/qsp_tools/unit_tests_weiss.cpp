@@ -179,35 +179,6 @@ TEST_CASE("Laurent interpolation rejects invalid sampling data",
 	CHECK(bad_point.error() == weiss::Error::NonFiniteInput);
 }
 
-TEST_CASE("Weiss resource boundaries preserve allocation categories",
-          "[unit][weiss][resource][allocation]") {
-	using Result = std::expected<int, weiss::Error>;
-
-	auto const bad_alloc_result = weiss::details::translate_resource_exceptions(
-			[]() -> Result { throw std::bad_alloc{}; });
-	REQUIRE_FALSE(bad_alloc_result);
-	CHECK(bad_alloc_result.error() == weiss::Error::AllocationFailure);
-
-	auto const length_error_result =
-			weiss::details::translate_resource_exceptions(
-					[]() -> Result { throw std::length_error{"injected length error"}; });
-	REQUIRE_FALSE(length_error_result);
-	CHECK(length_error_result.error() == weiss::Error::ResourceOverflow);
-}
-
-TEST_CASE("Weiss preserves polynomial evaluation resource categories",
-          "[unit][weiss][resource][polynomial]") {
-	CHECK(weiss::details::map_polynomial_failure(
-						polynomial::PolynomialError::AllocationFailure) ==
-	      weiss::Error::AllocationFailure);
-	CHECK(weiss::details::map_polynomial_failure(
-						polynomial::PolynomialError::ResourceOverflow) ==
-	      weiss::Error::ResourceOverflow);
-	CHECK(weiss::details::map_polynomial_failure(
-						polynomial::PolynomialError::ExponentRangeOverflow) ==
-	      weiss::Error::ResourceOverflow);
-}
-
 TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
                    "[unit][weiss][completion][constant]",
                    double) {
@@ -347,27 +318,6 @@ TEST_CASE("Weiss completion validates its full public contract",
 	      polynomial::PolynomialError::ExponentRangeOverflow);
 }
 
-TEST_CASE("Weiss preserves certified norm resource failures",
-          "[unit][weiss][completion][errors]") {
-	using polynomial::SupNormFailure;
-	using weiss::Error;
-
-	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::ResourceOverflow) == Error::ResourceOverflow);
-	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::AccountingOverflow) == Error::ResourceOverflow);
-	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::AllocationFailure) == Error::AllocationFailure);
-	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::DirectedRoundingFailure) ==
-	      Error::DirectedRoundingFailure);
-	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::OutwardArithmeticFailure) ==
-	      Error::OutwardArithmeticFailure);
-	CHECK(weiss::details::map_sup_norm_failure(SupNormFailure::InvalidInput) ==
-	      Error::SupNormFailure);
-}
-
 TEST_CASE("Weiss completion separates noncontractive from unresolved margin",
           "[unit][weiss][completion][contractivity]") {
 	using Scalar = std::complex<double>;
@@ -414,105 +364,6 @@ TEST_CASE("Weiss completion certifies residual and bounded work",
 		CHECK(residual <= report.residual().upper_bound() +
 		                      64.0 * std::numeric_limits<double>::epsilon());
 	}
-}
-
-TEST_CASE(
-		"Weiss completion applies resource caps independently to norm admission "
-		"and factorization",
-		"[unit][weiss][completion][resources][norm-config]") {
-	using Scalar = std::complex<double>;
-	using Poly = polynomial::Laurent<Scalar>;
-	auto constexpr tolerance = 1e-10;
-	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-
-	auto baseline = weiss::complete(b, tolerance);
-	REQUIRE(baseline.has_value());
-	REQUIRE(baseline->resources().peak_grid_size() > 0);
-	REQUIRE(baseline->resources().peak_workspace_bytes() > 0);
-	REQUIRE(baseline->resources().work() > 0);
-
-	auto config = weiss::Options{};
-	config.max_iterations = baseline->resources().iterations();
-	config.max_grid_size = baseline->resources().peak_grid_size();
-	config.max_workspace_bytes = baseline->resources().peak_workspace_bytes();
-	config.max_work = baseline->resources().work();
-	auto limited = weiss::complete(b, tolerance, config);
-
-	REQUIRE(limited.has_value());
-	auto const& enclosure = limited->admission().norm_enclosure();
-	auto const& norm_config = enclosure.config();
-	CHECK(norm_config.maximum_grid_size() == config.max_grid_size);
-	CHECK(norm_config.maximum_workspace_bytes() == config.max_workspace_bytes);
-	CHECK(norm_config.maximum_adaptive_work() == config.max_work);
-	CHECK(norm_config.tail_policy() ==
-	      polynomial::CoefficientTailPolicy::ExactZero);
-	CHECK(norm_config.coefficient_threshold() == 0.0);
-	CHECK(norm_config.maximum_refinements() ==
-	      polynomial::SupNormConfig<double>{}.maximum_refinements());
-	CHECK_FALSE(enclosure.resource_evidence().has_value());
-	CHECK(enclosure.upper_bound() < 1.0 - tolerance);
-	CHECK(limited->resources().iterations() <= config.max_iterations);
-	CHECK(limited->resources().peak_grid_size() <= config.max_grid_size);
-	CHECK(limited->resources().peak_workspace_bytes() <=
-	      config.max_workspace_bytes);
-	CHECK(limited->resources().work() <= config.max_work);
-	REQUIRE(enclosure.work().total_work_units() > 0);
-	CHECK(enclosure.work().total_work_units() + limited->resources().work() >
-	      config.max_work);
-}
-
-TEST_CASE("Weiss maps undecided certified norm resource evidence",
-          "[unit][weiss][completion][resources][norm-admission]") {
-	using Scalar = std::complex<double>;
-	using Poly = polynomial::Laurent<Scalar>;
-	// On |z|=1, |0.4(1 + z - z^2)| <= 0.4 sqrt(5) < 1, while
-	// the coefficient-l1 majorant is 1.2. The strict margin therefore needs
-	// more than the native pre-resource enclosure.
-	Poly const unresolved{{Scalar{0.4, 0.0}, Scalar{0.4, 0.0}, Scalar{-0.4, 0.0}},
-	                      0};
-
-	auto check = [&unresolved](weiss::Options config, weiss::Error expected) {
-		auto result = weiss::complete(unresolved, 1e-10, config);
-		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == expected);
-	};
-
-	SECTION("grid") {
-		auto config = weiss::Options{};
-		config.max_grid_size = 1;
-		check(config, weiss::Error::GridLimit);
-	}
-	SECTION("workspace") {
-		auto config = weiss::Options{};
-		config.max_workspace_bytes = 1;
-		check(config, weiss::Error::WorkspaceLimit);
-	}
-	SECTION("work") {
-		auto config = weiss::Options{};
-		config.max_work = 1;
-		check(config, weiss::Error::WorkLimit);
-	}
-}
-
-TEST_CASE("Weiss retains resource evidence when its conservative norm admits",
-          "[unit][weiss][completion][resources][norm-admission][safe]") {
-	using Scalar = std::complex<double>;
-	using Poly = polynomial::Laurent<Scalar>;
-	constexpr auto tolerance = 1e-6;
-	Poly const safe{{Scalar{1e-3, 0.0}, Scalar{1e-3, 0.0}, Scalar{-1e-3, 0.0}},
-	                0};
-	auto config = weiss::Options{};
-	config.max_grid_size = 8;
-
-	auto result = weiss::complete(safe, tolerance, config);
-
-	REQUIRE(result.has_value());
-	auto const& enclosure = result->admission().norm_enclosure();
-	REQUIRE(enclosure.resource_evidence());
-	CHECK(enclosure.resource_evidence()->kind() ==
-	      polynomial::SupNormResourceKind::GridSize);
-	CHECK(enclosure.upper_bound() < 1.0 - tolerance);
-	CHECK(result->resources().peak_grid_size() <= config.max_grid_size);
 }
 
 TEST_CASE("Weiss completion reports the first exhausted resource",

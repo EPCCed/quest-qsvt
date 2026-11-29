@@ -52,9 +52,6 @@ void check_vectors_equal(Eigen::MatrixBase<DerivedA> const& a,
 struct QuestFixture {};
 
 // Initialize random number generator
-TEST_CASE("Initialize random generator", "[conversion][init]") {
-	get_random_generator();
-}
 
 TEST_CASE_METHOD(QuestFixture,
                  "CompMatr1 conversions",

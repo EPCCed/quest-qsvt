@@ -64,36 +64,37 @@ circuit rather than represented as route-level postselection.
 
 ## Degree-zero and small-degree records
 
-The focused recording tests make the boundary cases concrete:
+The recording tests check the smallest degrees explicitly:
 
 - \f$d=0\f$: one right-subspace phase and no source oracle;
 - \f$d=1\f$: right phase, forward \f$U\f$, left phase;
 - \f$d=2\f$: right phase, forward \f$U\f$, left phase, adjoint \f$U^\dagger\f$,
   right phase.
 
-The tests check the exact phase values after convention conversion, the
-projector handles, and the forward/adjoint orientations. This guards against a
-phase-order change that could otherwise look algebraically equivalent.
+They check the phase values after conversion between conventions, the
+projector handles and the orientation of each oracle call, which guards
+against a change in the order of phases that might otherwise appear
+algebraically equivalent.
 
 ## Input and output layouts
 
 The logical input is the right projected subspace. Output follows singular
 transform parity:
 
-| Degree parity | Mathematical output | Published layout |
+| Degree parity | Mathematical output | Output layout |
 |---|---|---|
 | Even | Right-space even singular transform | Right subspace. |
 | Odd | Left-space odd singular transform | Left subspace when left and right layouts differ; the shared layout when they are identical. |
 
-For an asymmetric rectangular source, degree one therefore publishes a left
-output and degree two a right output. For a genuinely shared projected
+For an asymmetric rectangular source, degree one therefore has a left output
+and degree two a right output. For a genuinely shared projected
 subspace, the same layout object can serve both roles.
 
-This layout is transform metadata that identifies how the circuit's result is
-interpreted. The public high-level QuEST `PreparedTransform` postselection API
-is currently a GQSVT facility; standard QSVT has no corresponding public
-high-level overload. Standard callers prepare and execute the transform's
-immutable circuit and use its layout contract explicitly.
+The layout belongs to the transform and determines how the result of the
+circuit is interpreted. The postselection interface of `PreparedTransform` is
+currently available only for GQSVT; for standard QSVT, callers prepare and
+execute the transform's circuit and interpret the output through its layout
+themselves.
 
 ## What polynomial is extracted?
 
@@ -159,12 +160,12 @@ rule follows the rectangular layout tests.
 2. Ewin Tang and Kevin Tian,
    [*A CS guide to the quantum singular value transformation*](https://arxiv.org/abs/2302.14324).
 
-## Implementation evidence
+## Sources in the code
 
 The public overload and metadata contracts were checked against
 `src/qsvt_tools/include/standard_qsvt.hpp`; construction order and branch
 corrections against `src/qsvt_tools/src/transforms/standard_qsvt.cpp`.
-Exact schedules, phase values, degree-zero behavior, and parity-dependent
+Exact schedules, phase values, degree-zero behaviour, and parity-dependent
 layouts were checked against
 `test/qsvt_tools/transforms/standard_qsvt_tests.cpp`. Full singular-transform
 semantics were checked against

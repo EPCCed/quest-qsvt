@@ -89,7 +89,9 @@ class InterpolationSession final {
 		// Fixed-arity sampling/indexing, scaling/parity/envelope visits and a
 		// declared 8 L ceil(log2 L) FFT tariff, not a wall-time bound.
 		auto const work =
-				Size{24} * n + Size{8} * length * std::bit_width(length - 1U);
+				Size{24} * n +
+				Size{8} * length *
+						static_cast<std::size_t>(std::bit_width(length - 1U));
 		if (!bytes.value || !work.value)
 			return std::unexpected(Failure{.code = FailureCode::resource_overflow});
 		if (*work.value > options_.max_work)

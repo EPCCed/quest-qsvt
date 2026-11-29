@@ -1,246 +1,249 @@
 # QSP synthesis
 
-The QSP layer turns an admitted polynomial into either a classic tagged `Wx`
-phase sequence or explicit generalized two-by-two control gates. It is
-backend-neutral: synthesis does not initialize QuEST and can be used in a
-core-only build.
+The QSP layer converts a polynomial that has passed admission into either a
+classic phase sequence in the tagged `Wx` convention or a sequence of explicit
+two-by-two generalized control gates. It does not depend on QuEST and is
+available in a backend-neutral build.
 
-## Choose and own a request
+## Requests and results
 
-The 0.4 API makes the requested endpoint part of an owned request value.
-`make_polynomial_phase_request()` selects classic tagged
-`WxSymmetricPhases`, `make_polynomial_control_request()` selects explicit
-generalized controls, and `make_function_phase_request()` adds a statically
-typed Remez approximation stage before classic synthesis. The factories reject
-invalid policy, domain, degree, empty data, and non-finite data before a graph
-is submitted.
+A request value records both the input and the kind of output required.
+`make_polynomial_phase_request()` requests classic phases
+(`WxSymmetricPhases`), `make_polynomial_control_request()` requests generalized
+controls, and `make_function_phase_request()` precedes classic synthesis with a
+Remez approximation of a function. The factories reject invalid options,
+domains, degrees, empty inputs and non-finite values before any computation is
+scheduled.
 
-Pass a successful request and a concrete supported HPX executor to `run_qsp()`
-for a joined result, or to `submit_qsp()` for an `hpx::future`. A phase request
-returns `PhaseSynthesisResult<Real>` and a control request returns
-`ControlSynthesisResult<Real>`, each inside `std::expected` with
-`PipelineFailure<Real>`. There is no phase/control value variant inside the
-numerical graph.
+A request is executed by `run_qsp()`, which returns the result, or
+`submit_qsp()`, which returns an `hpx::future`; both take one of the supported
+HPX executors. A phase request yields `PhaseSynthesisResult<Real>` and a
+control request `ControlSynthesisResult<Real>`, each wrapped in
+`std::expected` with `PipelineFailure<Real>` as the error type.
 
-The default performs contractivity admission, Weiss residual stopping, inverse
-NLFT, and phase or control lowering. Additional response certificates and fast
-reconstruction diagnostics are disabled. Numerical convergence establishes no
-final response-error bound. A successful result's `numerical` handle owns either
-`numerical->phases` or `numerical->controls`, together with compact `facts` for
-admission, completion, inverse planning and available final telemetry.
+By default, synthesis checks that the target is contractive, completes it by
+Weiss's method until the residual tolerance is met, applies the inverse
+nonlinear Fourier transform (NLFT), and lowers the result to phases or
+controls. Response certificates and the fast reconstruction diagnostic are
+disabled by default; numerical convergence alone gives no bound on the final
+response error. A successful result's `numerical` member holds either
+`numerical->phases` or `numerical->controls`, together with summary `facts`
+about admission, completion, inverse planning and, where available, the final
+telemetry.
 
-The phase value carries the `WxSymmetricPhases` convention; transform
-construction does not accept a bare vector of angles. Its projection bound
-begins after ordinary conversion to Chebyshev form. An explicitly requested
-`PhaseResponseCertificate` covers the exported phase response against that
-converted target, and owns the exact target/output association. It does not
-certify basis-conversion error. An original-source total is a separately selected
-certificate and can be formed only where source, projection and phase bounds
-have compatible established scopes.
+The phases carry their `WxSymmetricPhases` convention, and transform
+construction does not accept a bare vector of angles. The projection bound
+refers to the target after its ordinary conversion to Chebyshev form. A
+requested `PhaseResponseCertificate` bounds the response of the exported phases
+against that converted target and records which target and output it refers
+to; it does not cover the error of the basis conversion itself. A bound
+relative to the original source is a separate certificate, available only when
+the source, projection and phase bounds have compatible scopes.
 
-The control value owns explicit unitary matrices. An optional
-`ReflectionResponseCertificate` ends at the normalized Laurent target and recovered
-reflection coefficients, before `atan`, `arg`, trigonometric evaluation and
-matrix lowering. It does not certify the returned matrices. `ControlAnalysis`
-has no exported phase/control response certificate. The last control already
-contains the fixed right multiplication that places the target polynomial in
+The controls are explicit unitary matrices. An optional
+`ReflectionResponseCertificate` covers the computation up to the normalized
+Laurent target and the recovered reflection coefficients, that is, before the
+`atan`, `arg` and trigonometric evaluations and the construction of the
+matrices; it does not certify the matrices themselves, and `ControlAnalysis`
+offers no certificate for the control response. The last control already
+includes the fixed right multiplication that places the target polynomial in
 the upper-left block used by the generalized transform.
 
-Select `options.analysis.phase_certificate`,
-`options.analysis.reflection_certificate`,
-`options.analysis.phase_total_certificate`, or
-`options.analysis.fast_diagnostic` explicitly. Each analysis has an independent
-outcome: an absent optional means unrequested, a value means completed, and an
-error means selected but unavailable, including failure before its producer
-starts. A work-cap failure in optional analysis
-preserves numerical success and the numerical owner. Certificate production
-retains an established bound even if an application would reject its magnitude.
-`require_certified(result, PhaseRequirements<Real>{...})` or the control
-`ReflectionRequirements<Real>` overload performs acceptance without rerunning
-synthesis or analysis. Rejection owns the supplied completed result. A phase
-requirement cannot be applied to a control result.
+Each optional analysis is enabled separately through
+`options.analysis.phase_certificate`, `options.analysis.reflection_certificate`,
+`options.analysis.phase_total_certificate` or `options.analysis.fast_diagnostic`,
+and reports its own outcome: an empty optional means it was not requested, a
+value means it completed, and an error means it was requested but could not be
+produced. If an optional analysis exceeds its work limit, the numerical result
+is still returned. A certificate reports whatever bound it establishes, even
+when that bound is too large for a particular application; acceptance is a
+separate step. `require_certified(result, PhaseRequirements<Real>{...})`, or the
+overload taking `ReflectionRequirements<Real>` for controls, checks a completed
+result against stated requirements without repeating any computation. A
+rejection returns the result to the caller, and phase requirements cannot be
+applied to a control result.
 
-The mathematical contract and phase-lowering details are covered in
-[polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
+The mathematics and the lowering to phases are described in
+[Polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
-## Admit and reuse an exact target
+## Admitting and reusing a target
 
-`admit_qsp(executor, polynomial_request)` prepares the selected phase or control
-interpretation and returns `std::expected<AdmittedSynthesisTarget<Real>,
-PipelineFailure<Real>>`. It stops before Weiss completion, inverse NLFT,
-response analysis, and lowering. This operation needs no response certificate.
-Ordinary `run_qsp()` uses the same admission before proceeding to synthesis.
+`admit_qsp(executor, polynomial_request)` performs only the admission step for
+the requested phase or control interpretation, returning
+`std::expected<AdmittedSynthesisTarget<Real>, PipelineFailure<Real>>`. It stops
+before Weiss completion, the inverse NLFT, response analysis and lowering, and
+requires no certificate. `run_qsp()` performs the same admission before
+synthesis.
 
-The immutable admitted value shares ownership of its `source()`, exact
-`polynomial()`, and completed `norm_enclosure()`. Its `route()` identifies the
-phase lift or analytic-control interpretation; the enclosure states the closed
-unit disc through `center()` and `radius()`. Copies and moves preserve those
-owners. The original support shift and projection bound remain available.
-The gap concerns the stored prepared polynomial, including conversion and
-rounding already performed; it does not certify error relative to another
-basis representation or the source function.
+The admitted value is immutable and shares ownership of its `source()`, its
+prepared `polynomial()` and the completed `norm_enclosure()`. Its `route()`
+identifies the interpretation used, either the phase lift or analytic
+controls; the enclosure refers to the closed unit disc with the stated
+`center()` and `radius()`. The original support shift and projection bound
+remain available. The established gap refers to the stored polynomial, after
+any conversion and rounding; it says nothing about the error relative to
+another basis representation or to the source function.
 
-Admission first tries a rigorous coefficient bound with no adaptive work.
-An inconclusive bound triggers deterministic refinement within `options.norm`.
-Refinement stops once the requested margin is established, or returns a typed
-failure. No elapsed-time measurement selects the refinement policy.
-`required_contractivity_margin` is a positive gap requirement, independent of
-`completion_tolerance`, which controls the Weiss residual. Both default to
-`2e-12`, but callers can set them independently. If the enclosure is `[l, u]`,
-`gap_lower_bound()` is a downward-rounded lower bound on `1 - u`; equality with
-the requested positive margin is sufficient.
+Admission first tries a rigorous bound computed directly from the
+coefficients. If that bound is inconclusive, deterministic refinement proceeds
+within the limits in `options.norm`, stopping as soon as the requested margin is
+established or returning a failure. The refinement never depends on elapsed
+time. `required_contractivity_margin`, the required gap below one, is
+independent of `completion_tolerance`, which controls the Weiss residual; both
+default to `2e-12`. If the enclosure is `[l, u]`, `gap_lower_bound()` is a
+downward-rounded lower bound on `1 - u`, and a gap equal to the required margin
+is sufficient.
 
-| Admission outcome | Failure code and typed cause |
+| Admission outcome | Failure code and cause |
 |---|---|
-| The norm lower bound is at least one | `non_contractive_target`, `weiss::Error::InvalidPolynomial` |
-| A completed enclosure cannot establish the requested gap | `convergence_failure`, `weiss::Error::InsufficientContractivityMargin` |
-| Refinement is still inconclusive at a resource cap | `resource_limit`, with `weiss::Error::GridLimit`, `WorkspaceLimit`, or `WorkLimit` |
+| The lower bound on the norm is at least one | `non_contractive_target`, `weiss::Error::InvalidPolynomial` |
+| A completed enclosure does not establish the required gap | `convergence_failure`, `weiss::Error::InsufficientContractivityMargin` |
+| Refinement reaches a resource limit while still inconclusive | `resource_limit`, with `weiss::Error::GridLimit`, `WorkspaceLimit` or `WorkLimit` |
 
-A resource-limited enclosure can still establish a sufficient gap; its resource
-termination alone does not forbid admission. An insufficient or unresolved
-bound is never promoted to an admitted value.
+An enclosure computed under a resource limit may still establish a sufficient
+gap, and is then accepted. An insufficient or undecided bound is never
+accepted.
 
-Pass an admitted value to `make_admitted_phase_request()` or
-`make_admitted_control_request()` with new `PipelineOptions`, then use
-`run_qsp()` or `submit_qsp()` as usual. The factory checks the original route,
-covered margin and any tighter projection budget. A covered margin reuses the
-exact target and bound without another norm computation. An uncovered margin is rejected explicitly; the
-immutable evidence is unchanged. To request new refinement, admit the original
-polynomial again with the new policy.
+An admitted value can be passed, with new `PipelineOptions`, to
+`make_admitted_phase_request()` or `make_admitted_control_request()`, and the
+request run with `run_qsp()` or `submit_qsp()` as usual. The factory checks
+that the route matches, that the established gap covers the new margin, and
+that any tighter projection budget is met. When the margin is covered, the
+stored target and bound are reused without recomputing the norm; otherwise the
+request is rejected and the admitted value is unchanged. To refine further,
+admit the original polynomial again with the new limits.
 
-Reuse still admits its dense execution copy against the preparation caps:
-`N` stored coefficients, `N * sizeof(std::complex<Real>)` payload bytes, and `N`
-copy operations. Failure-retention ownership has a separate cumulative cap.
-The installed phase and control consumers in `test/install/qsp_graph_consumer/`
-exercise this boundary under both supported executors.
+Reuse still counts the dense copy made for execution against the preparation
+limits: `N` stored coefficients, `N * sizeof(std::complex<Real>)` bytes and `N`
+copy operations. Results retained on failure have a separate cumulative limit.
 
-## Standalone fixed-degree approximation
+## Fixed-degree approximation
 
-Include `qsp_approximation.hpp` through the installed `quest_qsvt::qsp_utils`
-target to construct and inspect an approximation independently. In namespace
-`qsp_tools::approximation`, `FixedDegreeRequest<Real>::create()` validates
-the physical interval, degree, normalization, slack, and requested later
-contractivity margin. `approximate(executor, CertifiedRemez<Real>{}, function,
-request)` explicitly selects the existing certified Remez constructor. A fixed
-degree selects an approximation space; it does not promise application accuracy.
+An approximation can be constructed and inspected on its own through
+`qsp_approximation.hpp`, which is part of the installed `quest_qsvt::qsp_utils`
+target. In namespace `qsp_tools::approximation`,
+`FixedDegreeRequest<Real>::create()` validates the physical interval, the
+degree, the normalization, the slack and the contractivity margin that later
+synthesis will require. `approximate(executor, CertifiedRemez<Real>{},
+function, request)` then constructs the approximation with the certified Remez
+method. A fixed degree chooses the approximation space; it does not by itself
+guarantee any accuracy.
 
-Choose a concrete constructor explicitly. All headers below are exported by
-`quest_qsvt::qsp_utils`, and all methods return the same immutable
-`ChebyshevApproximation<Real>` at their native scalar type. The linked method
-pages describe supported requests, numerical limits, and focused implementation
-evidence. These choices leave the existing `make_function_phase_request()`
-Remez route unchanged.
+The constructor is always chosen explicitly. Every header below is exported by
+`quest_qsvt::qsp_utils`, and every method returns the same immutable
+`ChebyshevApproximation<Real>` in its native scalar type. The linked pages
+describe the supported requests and numerical limits of each method. None of
+these choices affects the Remez route used by `make_function_phase_request()`.
 
-| Static constructor | Installed header | Target | Construction evidence |
+| Constructor | Header | Target | What the result establishes |
 |---|---|---|---|
-| [`CertifiedRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md) | `qsp_approximation.hpp` | Interval and interval-autodiff callable; whole physical interval, unrestricted parity. | Uniform fitting bound and minimax evidence when established; optimizer termination is recorded separately. |
-| [`FftChebyshev<InterpolationGrid::extrema, Real>` / `FftChebyshev<InterpolationGrid::roots, Real>`](fft_interpolation.md) | `qsp_approximation_interpolation.hpp` | Point callable on the whole physical interval. | No fixed-degree fitting-error claim; explicit search can add sampled acceptance. |
-| [`BarycentricRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md) | `qsp_approximation_barycentric.hpp` | Point callable; whole physical interval, unrestricted parity. | Sampled fitting error and numerical optimizer stopping; no uniform or minimax certificate. |
-| [`ConstrainedMinimax<ConstrainedMethod::simplex>` / `ConstrainedMinimax<ConstrainedMethod::active_set>`](../development/constrained_minimax_comparison.md) | `qsp_approximation_constrained.hpp` | Point callable on declared physical fitting pieces; binary64. | Sampled fitting error and numerical stopping, with separate sampled global constraints; no contractivity evidence. |
-| [`ErfSign<Real>`, `GaussianSign<Real>`, `ErfWindow<Real>`, `GaussianWindow<Real>`, `LinTongIsolated<Real>`](analytic_filters.md) | `qsp_approximation_filters.hpp` | `SignTarget<Real>`, `WindowTarget<Real>`, or `IsolatedTarget<Real>`. | Formula-based numerical coefficients; source bounds do not certify rounded coefficients. |
-| [`SunderhaufReciprocal<Real>` / `WindowedInverse<Real>`](reciprocal_approximation.md) | `qsp_approximation_reciprocal.hpp` | `ReciprocalTarget<Real>` on a physical spectrum separated from zero. | No construction fitting bound, minimax gap, or sampled error; explicit search can add sampled acceptance. |
-| [`JacobiAnger<Real>`](../development/hamiltonian_comparison.md) | `qsp_approximation_hamiltonian.hpp` | `HamiltonianCosine<Real>` or `HamiltonianSine<Real>` with signed physical time. | Numerical truncated-series coefficients; no uniform fitting bound. |
+| [`CertifiedRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md) | `qsp_approximation.hpp` | Interval and interval-autodiff callable on the whole physical interval; any parity. | A uniform fitting bound and minimax evidence where they can be established; optimizer termination is recorded separately. |
+| [`FftChebyshev<InterpolationGrid::extrema, Real>`, `FftChebyshev<InterpolationGrid::roots, Real>`](fft_interpolation.md) | `qsp_approximation_interpolation.hpp` | Point callable on the whole physical interval. | No fitting-error claim at a fixed degree; a tolerance search can add sampled acceptance. |
+| [`BarycentricRemez<Real>`](../theory/polynomial_approximation_and_synthesis.md) | `qsp_approximation_barycentric.hpp` | Point callable on the whole physical interval; any parity. | A sampled fitting error and the optimizer's stopping state; no uniform or minimax certificate. |
+| [`ConstrainedMinimax<ConstrainedMethod::simplex>`, `ConstrainedMinimax<ConstrainedMethod::active_set>`](constrained_minimax.md) | `qsp_approximation_constrained.hpp` | Point callable on declared physical fitting pieces; binary64. | Sampled fitting error and sampled global constraints, with the optimizer's stopping state; no contractivity evidence. |
+| [`ErfSign<Real>`, `GaussianSign<Real>`, `ErfWindow<Real>`, `GaussianWindow<Real>`, `LinTongIsolated<Real>`](analytic_filters.md) | `qsp_approximation_filters.hpp` | `SignTarget<Real>`, `WindowTarget<Real>` or `IsolatedTarget<Real>`. | Coefficients computed from closed-form expressions; the analytic bounds do not cover rounding. |
+| [`SunderhaufReciprocal<Real>`, `WindowedInverse<Real>`](reciprocal_approximation.md) | `qsp_approximation_reciprocal.hpp` | `ReciprocalTarget<Real>` on a spectrum separated from zero. | No fitting bound, minimax gap or sampled error at construction; a tolerance search can add sampled acceptance. |
+| [`JacobiAnger<Real>`](hamiltonian_simulation.md) | `qsp_approximation_hamiltonian.hpp` | `HamiltonianCosine<Real>` or `HamiltonianSine<Real>` with signed physical time. | Truncated-series coefficients computed numerically; no uniform fitting bound. |
 
-The Jacobi–Anger factorial and Kapteyn degree selectors concern an **unscaled
-exact-series tail estimate**. Their selected degree does not certify the rounded
-stored coefficients or the later synthesis response. Subsequent synthesis
-still uses ordinary admission of its actual prepared target.
+The factorial and Kapteyn degree selectors for Jacobi–Anger expansions concern
+an estimate of the tail of the **unscaled exact series**. The degree they choose
+says nothing about the rounded stored coefficients or the response of the
+synthesized sequence, and synthesis still admits the polynomial actually
+prepared.
 
-`ChebyshevApproximation` keeps stable Chebyshev coefficients and evaluates them
-using the recorded physical-to-standard affine map. Its fitting set is in
-physical coordinates; its global real admissibility domain is the entire
-standard interval `[-1, 1]`. Those are separate meanings even when the fitting
-interval covers the physical domain. This result represents a real Chebyshev
-transformation, not the analytic unit-circle polynomial obtained by interpreting
-the same coefficients as monomials.
+`ChebyshevApproximation` stores Chebyshev coefficients, which are numerically
+stable, and evaluates them through the recorded affine map from physical to
+standard coordinates. Its fitting set is expressed in physical coordinates,
+whereas the domain on which it must be bounded for synthesis is the whole
+standard interval `[-1, 1]`; the two are distinct even when the fitting set
+covers the physical domain. The result represents a real Chebyshev polynomial,
+not the analytic polynomial on the unit circle obtained by reading the same
+coefficients as monomial coefficients.
 
-`fitting_set` accepts ordered disjoint closed physical intervals within the
-physical domain, including singleton intervals. An empty list selects the whole
-physical domain. Parity requirements refer to the standard Chebyshev variable.
-The existing Remez adapter supports the whole physical interval with unrestricted
-parity; it reports `unsupported_request` for other combinations. A constructor
-must honor requested parity exactly: the common boundary rejects contrary
-coefficients rather than projecting them.
+`fitting_set` accepts ordered, disjoint, closed intervals within the physical
+domain, including single points; an empty list stands for the whole physical
+domain. Parity requirements refer to the standard Chebyshev variable. The Remez
+adapter supports only the whole physical interval with unrestricted parity and
+reports `unsupported_request` otherwise. Every constructor must honour a
+requested parity exactly: coefficients of the wrong parity are rejected rather
+than projected away.
 
-`FixedDegreeConstructor` preserves concrete constructor, callable, and executor
-types. A caller-supplied numerical constructor has a `constexpr` static `name`
-and returns `std::expected<NumericalConstruction<Real>, Failure>` when called
-with the executor, scaled target, and fixed-degree request. It supplies exactly
-`degree + 1` increasing-order Chebyshev coefficients, plus optional sampled error
-and optimizer stopping information. A point callable is sufficient for this
-path; interval and interval-autodiff capabilities belong specifically to
-`CertifiedRemez`. Numerical constructors remain explicit choices.
+`FixedDegreeConstructor` preserves the concrete types of the constructor, the
+callable and the executor. A user-supplied numerical constructor has a
+`constexpr` static `name` and, when called with the executor, the scaled target
+and the fixed-degree request, returns
+`std::expected<NumericalConstruction<Real>, Failure>`. It supplies exactly
+`degree + 1` Chebyshev coefficients in increasing order, optionally with a
+sampled error and the optimizer's stopping information. A point callable is
+sufficient; the interval and interval-autodiff capabilities are needed only by
+`CertifiedRemez`. Numerical constructors are never selected implicitly.
 
-A numerical constructor can attach `completion_failure` to a complete
-coefficient vector when a required producer contract remains unmet. This is
-separate from an optimizer diagnostic or the absence of a minimax proof.
-Fixed `approximate()` propagates that failure. Tolerance search can retain the
-validated complete vector as `last`, then stops before evaluating its fitting
-criterion or replacing an observed `best`. The immutable result exposes the
-same `completion_failure()`. Existing Remez optimizer stopping continues to be
-independent of its fitting-criterion acceptance.
+A numerical constructor may attach a `completion_failure` to a complete
+coefficient vector when one of its own requirements is not met. This differs
+both from an optimizer diagnostic and from the absence of a minimax proof.
+`approximate()` passes the failure on. A tolerance search can retain the
+complete vector as `last`, but then stops without evaluating its fitting
+criterion or replacing the `best` candidate; the immutable result exposes the
+same `completion_failure()`. The stopping state of the Remez optimizer remains
+independent of whether its fitting criterion is met.
 
-When `run_function_qsp()` selects `CertifiedRemez`, a completed report whose
-optimizer did not converge can likewise survive a requested and admitted
-`retain_approximation_on_failure` policy. The retained compact approximation
-keeps its coefficients, available fitting bound and optimizer termination,
-and records `nonconvergence` in `completion_failure()`; synthesis does not
-start. Plain fixed `approximate()` and `CertifiedRemez::operator()` still
-reject that report. Explicit tolerance search retains its separate criterion
-acceptance rules.
+When `run_function_qsp()` uses `CertifiedRemez` and the optimizer of a
+completed report has not converged, the report can likewise be kept under a
+requested `retain_approximation_on_failure` policy. The retained approximation
+keeps its coefficients, any fitting bound and the optimizer's termination, and
+records `nonconvergence` in `completion_failure()`; synthesis does not start.
+`approximate()` and `CertifiedRemez::operator()` still reject such a report, and
+a tolerance search applies its own acceptance rules.
 
-The stored `output_scale()` is the actual floating-point multiplier computed
-from `(1 - strict_slack) / normalization`. Construction approximates that
-multiplier times the original function. The coefficient values, fitting errors,
-and desired application amplitude therefore describe the scaled output;
-dividing the represented output by the multiplier restores the original target
-units and divides its fitting-error bound by the same positive multiplier.
-There is no rescaling after certification. Scaling alone does not establish
-contractivity, and `required_contractivity_margin` records a later synthesis
-requirement rather than an established gap.
+`output_scale()` is the floating-point multiplier `(1 - strict_slack) /
+normalization`, and the construction approximates this multiplier times the
+original function. The coefficients, fitting errors and intended amplitude
+therefore refer to the scaled output; dividing by the multiplier recovers the
+original units and divides the fitting-error bound by the same factor. Nothing
+is rescaled after certification. Scaling does not by itself make a polynomial
+contractive, and `required_contractivity_margin` records what later synthesis
+will require, not a gap that has been established.
 
-`error().uniform_upper_bound` bounds worst-case absolute fitting error for the
-scaled target. `error().minimax_gap` instead bounds distance from the best error
-in the chosen approximation space. `optimizer_stopping()` records the
-optimizer's absolute and relative stopping tolerances. These values are distinct
-from one another and from synthesis response certificates. A finite sampled
-maximum, when supplied by a numerical constructor, has its own optional field
-and is never promoted to a uniform bound.
-`precision_digits()` identifies the stored coefficient scalar precision.
-For Remez results, `optimizer_termination()` and `minimax_proof_kind()` preserve
-the actual constructor termination and optional minimax proof classification.
+`error().uniform_upper_bound` bounds the worst-case absolute fitting error of
+the scaled target, whereas `error().minimax_gap` bounds the distance from the
+best possible error in the chosen space. `optimizer_stopping()` records the
+optimizer's absolute and relative tolerances. These quantities are distinct
+from each other and from the synthesis response certificates. A maximum over
+samples, when a numerical constructor provides one, is stored in its own
+optional field and is never treated as a uniform bound. `precision_digits()`
+gives the precision of the stored coefficients. For Remez results,
+`optimizer_termination()` and `minimax_proof_kind()` record how the
+constructor terminated and which kind of minimax proof, if any, was obtained.
 
-The compact result reserves its owner before construction, moves the completed
-coefficient storage, and retains scalar evidence rather than nested Remez root
-histories. `max_result_bytes` limits the modeled result payload and owner;
-constructor workspace is separately controlled by the selected algorithm.
-`modeled_storage_bytes()` is deterministic accounting, not measured peak memory.
-It includes the result state, coefficient payload, and fitting-interval payload;
-shared-control-block and allocator overhead are excluded. Method names have
-static storage, and the result owns its fitting-set copy before construction.
-The existing `remez_approximation()` API remains available when a full Remez
-report is needed.
+The result reserves its storage before construction, takes over the completed
+coefficient storage, and keeps scalar summaries rather than the Remez root
+histories. `max_result_bytes` limits the modelled size of the result; the
+workspace used during construction is limited separately by each algorithm.
+`modeled_storage_bytes()` is a deterministic account of the result state, the
+coefficients and the fitting intervals, not a measurement of peak memory, and
+excludes shared control blocks and allocator overheads. The full Remez report
+remains available through `remez_approximation()`.
 
 ## Tolerance-driven approximation
 
-Include `qsp_approximation_search.hpp` through `quest_qsvt::qsp_utils` to search
-for an approximation meeting an explicit accuracy criterion. Create a
-`ToleranceRequest<Real>` and call `approximate_tolerance()` with a concrete
-executor, `CertifiedRemez<Real>`, and target. Search starts at
-`construction.degree` and defaults to additive progression by the positive
-`degree_step`. Selecting `DegreeSchedule::doubling` through `degree_schedule`
-visits twice the previous degree; degree zero advances to one. The degree cap
-does not insert an off-schedule final candidate. History capacity and resource
-preflight use the selected finite schedule. This choice controls degree
-progression and does not itself cache samples or select an approximator. Search returns
-the first visited degree meeting the criterion within the declared limits;
-it does not promise the smallest possible degree or retry another method.
+`qsp_approximation_search.hpp`, also part of `quest_qsvt::qsp_utils`, searches
+for an approximation that meets a stated accuracy criterion. Create a
+`ToleranceRequest<Real>` and call `approximate_tolerance()` with an executor,
+`CertifiedRemez<Real>` and the target. The search starts at
+`construction.degree` and by default increases the degree by the positive
+`degree_step`; `DegreeSchedule::doubling` instead doubles it each time, with
+degree zero followed by one. The search does not add a final candidate at the
+degree limit if the schedule does not reach it exactly, and the history and
+resource limits are planned for the chosen schedule. The schedule determines
+only the sequence of degrees; it neither caches samples nor selects a method.
+The result is the first degree in the schedule that meets the criterion within
+the limits, which need not be the smallest such degree, and no other method is
+tried.
 
-This example approximates `x/4`, starting with an insufficient constant and
-accepting the linear candidate. Sequenced execution needs no HPX runtime.
-
-<!-- documentation-example: docs/examples/qsp_tolerance_search.cpp -->
+The following example approximates `x/4`: the constant candidate is
+insufficient, and the linear one is accepted. Sequenced execution needs no HPX
+runtime.
 ```cpp
 #include <qsp_approximation_search.hpp>
 
@@ -276,390 +279,363 @@ int main() {
 }
 ```
 
-The criterion measures maximum absolute error against `output_scale() * target`
-on the construction request's physical fitting set. Its `evidence` selects an
-established `uniform_bound` or `equispaced_samples`. Sampling uses
-`samples_per_interval` points per closed fitting interval, including both
-endpoints. `accepted_error` preserves the corresponding `UniformUpperBound` or
-`SampledMaximum` classification; a sampled acceptance establishes no uniform
-bound. The immutable result also retains the constructor's original evidence.
-Optimizer convergence, minimax proof, fitting accuracy, and the later required
-contractivity margin remain separate facts. A complete noncertified Remez
-candidate can meet the declared fitting criterion without acquiring a minimax
-proof.
+The criterion measures the maximum absolute error against
+`output_scale() * target` over the physical fitting set of the construction
+request. Its `evidence` field chooses between an established `uniform_bound`
+and `equispaced_samples`, the latter using `samples_per_interval` points on each
+closed fitting interval, endpoints included. `accepted_error` records which of
+the two, `UniformUpperBound` or `SampledMaximum`, justified acceptance; a sampled
+acceptance establishes no uniform bound. The result also keeps the
+constructor's own evidence. Convergence of the optimizer, a minimax proof, the
+fitting accuracy and the contractivity margin required later are separate
+facts: a complete Remez candidate without a certificate can meet the fitting
+criterion without acquiring a minimax proof.
 
-`SearchLimits` independently caps `max_degree`, `max_work`, and
-`max_resident_bytes`. The fixed request's `max_result_bytes` and the Remez
-constructor's workspace cap also apply. Search checks arithmetic and admits each
-attempt before creating its output owner or invoking the target. A limit failure
-names the exhausted `Resource` and its requested/available quantities;
-`resource_overflow` reports unrepresentable resource calculations. No partial
-candidate is manufactured after an incomplete producer.
+`SearchLimits` bounds `max_degree`, `max_work` and `max_resident_bytes`
+independently; the request's `max_result_bytes` and the workspace limit of the
+Remez constructor also apply. Each attempt is checked against the limits before
+its output is allocated or the target is evaluated. A limit failure names the
+exhausted `Resource` with the requested and available quantities, and
+`resource_overflow` reports a resource calculation that would overflow. No
+candidate is constructed from an incomplete attempt.
 
-Work is a conservative prepaid logical tariff, not measured runtime or the
-partial `RemezWork` counters. Earlier termination does not refund an admitted
-attempt. The memory cap covers modeled payload: known numerical workspaces,
-request and result storage, simultaneously retained old/new candidates, and
-optional history. `planned_peak_bytes` reports the greatest admitted estimate.
-Unused capacity, allocator/control-block overhead, runtime/callback internals,
-and additional opaque backend scratch are excluded. These limits do not bound
-process RSS or elapsed time.
+Work is a conservative count of logical operations charged in advance; it is
+neither a measured run time nor the partial `RemezWork` counters, and an attempt
+that ends early is not refunded. The memory limit covers the modelled payload:
+known numerical workspaces, request and result storage, old and new candidates
+held at the same time, and the optional history. `planned_peak_bytes` reports
+the largest admitted estimate. Unused capacity, allocator and control-block
+overheads, the internals of the runtime and of callbacks, and opaque backend
+storage are excluded, so these limits do not bound process memory or elapsed
+time.
 
-Retention defaults to `CandidateRetention::none`. `last_complete` preserves the
-last fully formed candidate; `last_and_best` also preserves the candidate with
-the lowest comparable observation under the same criterion. Ties keep the
-earlier best. Each distinct immutable owner counts toward the shared byte cap,
-including overlap with the next producer; shared last/best owners count once.
-`last_error` and `best_error` belong to their respective candidates. An
-incomplete observation leaves `last_error` absent and cannot replace the best.
-Later resource or allocation failure returns already owned candidates without
-copying their coefficients.
+By default no candidate is retained (`CandidateRetention::none`).
+`last_complete` keeps the last complete candidate, and `last_and_best` also
+keeps the candidate with the smallest comparable error under the same
+criterion, the earlier one winning a tie. Every distinct retained candidate
+counts against the shared byte limit, including while it overlaps with the
+next attempt; a candidate that is both last and best counts once. `last_error`
+and `best_error` belong to their respective candidates. An incomplete
+observation leaves `last_error` empty and cannot replace the best candidate. If
+a later resource or allocation failure occurs, the candidates already held are
+returned without copying their coefficients.
 
-Set `retain_history` to reserve compact observation records for the finite
-degree schedule before the first producer. Records contain degree, method,
-precision, actual optimizer termination, criterion error, and acceptance status;
-they contain no coefficients or nested Remez histories. Only completed
-observations add records, so `attempts` can exceed `history.size()`. History
-shares the same work and memory budgets; the default allocates no history.
+Setting `retain_history` reserves, before the first attempt, a compact record
+for each degree in the schedule. A record holds the degree, method, precision,
+optimizer termination, criterion error and acceptance status, but no
+coefficients or Remez histories. Only completed observations are recorded, so
+`attempts` can exceed `history.size()`. The history shares the work and memory
+budgets, and none is allocated by default.
 
-A failed search is still failed when it retains a usable candidate. Explicitly
-pass `last` or `best` to `make_approximation_phase_request()` to request synthesis
-through ordinary contractivity admission. Search never submits a candidate
-automatically, relaxes its required margin, or changes failed tolerance
-satisfaction into success.
+A search that fails remains a failure even when it retains a usable candidate.
+To synthesize from such a candidate, pass `last` or `best` explicitly to
+`make_approximation_phase_request()`, which applies the ordinary contractivity
+admission. A search never submits a candidate for synthesis itself, never
+relaxes the required margin, and never turns an unmet tolerance into success.
 
-## Explicit approximation retries
+## Retrying with other methods
 
-Pass a nonempty `std::tuple` of concrete constructors to
-`approximate_tolerance()` to select a retry strategy. For example,
-`std::tuple{CertifiedRemez<float>{}, CertifiedRemez<double>{}}` declares a native
-float attempt followed by a native double attempt. Each entry runs its declared
-degree schedule. The first accepted candidate stops the strategy; numerical
-`nonconvergence` or exhaustion of that schedule permits the next entry. Other
-typed failures, including work or memory exhaustion, stop immediately. The
-single-constructor overload accepts `CertifiedRemez<Real>`; other supported
-methods use a tuple, including a one-element tuple when no retry is wanted.
-For example, `std::tuple{BarycentricRemez<double>{},
-FftChebyshev<InterpolationGrid::extrema, double>{}}` explicitly permits a
-barycentric-to-FFT retry on a target supported by both methods. No method is
-chosen implicitly.
+Passing a non-empty `std::tuple` of constructors to `approximate_tolerance()`
+defines a retry strategy. For example,
+`std::tuple{CertifiedRemez<float>{}, CertifiedRemez<double>{}}` first attempts
+the search in single precision and then in double precision. Each entry runs
+its own degree schedule. The first accepted candidate ends the strategy;
+numerical `nonconvergence`, or reaching the end of an entry's schedule, moves on
+to the next entry, while any other failure, including exhaustion of work or
+memory, ends it at once. The overload taking a single constructor accepts only
+`CertifiedRemez<Real>`; other methods are passed as a tuple, with one element if
+no retry is wanted. Thus
+`std::tuple{BarycentricRemez<double>{}, FftChebyshev<InterpolationGrid::extrema, double>{}}`
+permits a retry with FFT interpolation after the barycentric method, for a
+target that both support. No method is ever chosen implicitly.
 
-All entries consume the original `SearchLimits`. Previously charged work is
-not reset, and memory admission includes retained candidates, optional history,
-compact method outcomes, and overlapping request-promotion storage. The same
-modeled-payload exclusions described above apply. Concrete custom constructors
-must provide the resource-plan and complete-candidate interfaces documented on
-the overload; a one-shot constructor alone does not establish a bounded retry
-contract. `CertifiedRemez` supplies the audited plan.
+All entries draw on the same `SearchLimits`: work already charged is not reset,
+and the memory account includes retained candidates, the optional history, the
+per-method outcomes and the storage used while a request is rebuilt at a higher
+precision. The exclusions described above still apply. A user-supplied
+constructor must provide the resource-planning and complete-candidate
+interfaces documented on the overload; a constructor that can only be called
+once does not give a bounded retry. `CertifiedRemez` provides both.
 
-Native precision may remain equal or increase. This compares radix, significand
-digits, exponent range, and subnormal support rather than type names or object
-sizes. Each entry must cover both the original request and the preceding
-precision. Promotion preserves the stored physical map, fitting set, output
-scale, normalization, strict slack, requested fitting accuracy, and required
-contractivity margin. If rebuilding a request would change its stored map or
-output scale, the strategy returns `unsupported_request` before invoking that
-entry's target. A callable used at several precisions must represent the same
-mathematical function at each precision.
+The native precision may stay the same or increase from one entry to the next.
+Precision is compared by radix, significand digits, exponent range and support
+for subnormals, not by type name or size, and each entry must be at least as
+precise as both the original request and the preceding entry. Raising the
+precision preserves the physical map, fitting set, output scale,
+normalization, strict slack, requested accuracy and required contractivity
+margin. If rebuilding a request would change its map or output scale, the
+strategy returns `unsupported_request` before evaluating that entry's target. A
+callable used at several precisions must represent the same function at each.
 
-`StrategyResult::result`, `last`, and `best` contain native candidate variants;
-inspect the selected alternative with `std::visit` or `std::get_if`. Methods
-using the same native scalar type share one candidate alternative; the variant
-does not add an alternative per method. Observations and history likewise
-deduplicate repeated native types.
-`producing_precision()` and `stored_precision()` identify the actual native
-representation, while `method()` identifies its constructor. The strategy does
-not convert candidate coefficients or transfer evidence to a rounded
-polynomial. Observations and optional history retain their associated native
-types. Only the first `stage_count` entries of `outcomes` were entered; each
-records the selected method and precision, producer-attempt count, and typed
+`StrategyResult::result`, `last` and `best` hold variants over the native
+candidate types, to be inspected with `std::visit` or `std::get_if`. Methods
+with the same scalar type share one alternative, and observations and history
+are likewise grouped by type. `producing_precision()` and `stored_precision()`
+identify the native representation, and `method()` the constructor. The
+strategy never converts coefficients between precisions or transfers evidence
+to a rounded polynomial. Only the first `stage_count` entries of `outcomes` were
+reached; each records the method, the precision, the number of attempts and the
 failure or acceptance.
 
-A later failed entry preserves previously committed owners under the selected
-retention policy. An incomplete observation can supply a new `last` without
-replacing the earlier `best`. A failed strategy remains failed even when a
-retained candidate is useful. Explicitly submit a selected native candidate
-through `make_approximation_phase_request()` to establish its ordinary synthesis
-admission; its fitting observation does not establish contractivity or change
-the strategy outcome.
+When a later entry fails, candidates already retained under the chosen policy
+are kept. An incomplete observation may provide a new `last` without replacing
+an earlier `best`. A failed strategy remains a failure even if a retained
+candidate is useful. To synthesize from such a candidate, submit it explicitly
+through `make_approximation_phase_request()`: its fitting error does not
+establish contractivity, and submitting it does not change the outcome of the
+strategy.
 
-## Explicit constrained construction
+## Constrained construction
 
-Include `qsp_approximation_constrained.hpp` through `quest_qsvt::qsp_utils`.
+`qsp_approximation_constrained.hpp`, part of `quest_qsvt::qsp_utils`, provides
 `ConstrainedMinimax<ConstrainedMethod::simplex>` and
-`ConstrainedMinimax<ConstrainedMethod::active_set>` are explicit binary64
-strategies for degrees through 128. Their names are `constrained_lp` and
-`constrained_exchange`. Both implement fixed construction and the resource
-plan required by an explicit tuple passed to `approximate_tolerance`.
-They accept a point callable on the declared physical fitting intervals,
-including singletons, and enforce the requested coefficient parity. An odd
-degree-zero request is unsupported.
+`ConstrainedMinimax<ConstrainedMethod::active_set>`, named `constrained_lp` and
+`constrained_exchange`. Both work in binary64 for degrees up to 128, support
+fixed-degree construction, and supply the resource plan needed to take part in
+a retry strategy passed to `approximate_tolerance`. They accept a point callable
+on the declared physical fitting intervals, which may be single points, and
+enforce the requested parity; an odd request of degree zero is unsupported.
 
-Both methods minimize the finite maximum fitting error subject to a separate
-bound `options.global_bound` on global Chebyshev sample rows. The bound must
-be strictly between zero and one and applies to the stored normalized
-polynomial. It is independent of `normalization`, `strict_slack`, and the
-later required contractivity margin. No post-construction retraction or
-rescaling occurs. Fitting rows use the callable at its original physical
-nodes before mapping basis arguments, preserving isolated-point targets.
+Both methods minimize the largest fitting error over a finite set of points,
+subject to the separate bound `options.global_bound` on the polynomial at
+global Chebyshev sample points. The bound must lie strictly between zero and
+one and applies to the stored normalized polynomial, independently of
+`normalization`, `strict_slack` and the contractivity margin required later;
+nothing is rescaled after construction. The callable is evaluated at the
+original physical nodes before they are mapped to the standard variable, so
+that targets at isolated points are preserved.
 
-The simplex method uses free coefficients split into positive and negative
-parts; the independent active-set method uses rank-revealing QR. Both add
-sampled constraint witnesses and restart the finite solve. The separation
-grid and optimizer residual are numerical termination criteria. Success
-supplies a sampled fitting-error observation and optimizer stopping tolerance,
-with no uniform fitting bound, certified minimax gap, or contractivity
-evidence. A fitting grid can miss a between-node violation. Ordinary synthesis
-admission still checks the actual prepared target.
+The simplex method splits each free coefficient into positive and negative
+parts, while the active-set method uses rank-revealing QR. Both add violated
+constraints found by sampling and solve the finite problem again. The sampling
+grid and the optimizer residual are numerical stopping criteria: success
+provides a sampled fitting error and the optimizer's tolerance, but no uniform
+fitting bound, certified minimax gap or evidence of contractivity, and a
+violation between sample points can be missed. Synthesis still admits the
+polynomial actually prepared.
 
-For active normals collected as columns of `A`, column-pivoted QR gives
-`A P = Q R`. The descent direction is projected using the trailing coordinates
-of `Q^T direction`, followed by multiplication by `Q`. Thus a full active rank
-has exactly zero nullspace coordinates, without subtracting nearly equal
-vectors through an ill-conditioned triangular solve. The separate multiplier
-solve still controls active-row release; rank, finite-value, feasibility and
-stopping checks remain required. The dense-grid explicit retry regression in
-`constrained_retention_tests.cpp` exercises the formerly failing adjacent-row
-case under both executors.
+With the normals of the active constraints as the columns of `A`,
+column-pivoted QR gives `A P = Q R`. The descent direction is projected by
+taking the trailing coordinates of `Q^T direction` and multiplying by `Q`, so
+that a full-rank active set has exactly zero null-space component, without
+subtracting nearly equal vectors in an ill-conditioned triangular solve. A
+separate solve for the multipliers decides when an active constraint is
+released, and the checks on rank, finite values, feasibility and stopping
+remain in place.
 
-When a permitted separation pass finds a violated required global row and
-the pass budget is exhausted, the completed polynomial can be retained with
-`completion_failure()`. For example, the degree-three coarse sign candidate
-`(2/3)T1 - (1/6)T3` exceeds a requested construction bound of `1/2` at `3/4`,
-while its coefficient absolute sum is `5/6`. Construction therefore fails
-that bound even though an explicit later submission may satisfy ordinary
-synthesis admission. The pipeline neither silently relaxes the construction
-bound nor automatically submits its unsuccessful candidate.
+If a separation pass finds a violated global constraint after the pass budget
+is exhausted, the completed polynomial can be retained with
+`completion_failure()`. For example, the coarse degree-three sign candidate
+`(2/3)T1 - (1/6)T3` exceeds a requested bound of `1/2` at `3/4`, while the sum
+of the absolute values of its coefficients is `5/6`. The construction therefore
+fails that bound, even though the polynomial might pass synthesis admission if
+submitted explicitly. The construction bound is never relaxed, and an
+unsuccessful candidate is never submitted automatically.
 
-`ConstrainedOptions` controls initial and separation node counts, cumulative
-optimizer iterations, separation passes, and producer work/payload budgets.
-`resource_plan()` prepays the declared worst-case tariff for every permitted
-restart and optimizer iteration before evaluating the callable. This may
-reject a request whose early-converging execution would use less work.
-The modeled payload includes sample storage, coefficient overlap, finite
-matrix, simplex or QR workspace, and object descriptors. Allocator overhead,
-unused capacity, runtime and callable memory remain outside that model.
-Neither budget is a wall-time or RSS measurement. Search and retention
-accounting adds the common immutable owners and observations separately.
+`ConstrainedOptions` sets the numbers of initial and separation nodes, the
+total number of optimizer iterations, the number of separation passes, and the
+work and storage budgets of the construction. `resource_plan()` charges, before
+the callable is first evaluated, the worst case for every permitted restart and
+iteration, so a request may be rejected even though a run that converged early
+would have used less. The modelled storage includes the samples, the
+coefficients held during replacement, the finite matrix, the simplex or QR
+workspace and the object descriptors; allocator overheads, unused capacity and
+the memory of the runtime and callable are excluded. Neither budget measures
+time or process memory, and the search and retention accounting is added
+separately.
 
-The formulation and primary references are recorded in
-[Constrained minimax formulation](../development/constrained_minimax_comparison.md).
-The independent degree-one inverse example has polynomial `(3/4)T1` and
-fitting error `5/8`. Public regression coverage is in
-`test/qsp_tools/remez/constrained_tests.cpp`; installed consumption is exercised
-by `test/install/qsp_graph_consumer/constrained_approximation.cpp`.
-The focused `constrained_actual_output` exporter and
-`test/qsp_tools/remez/mathematics/constrained_actual_outputs.wl` compare actual
-coefficients with independent inverse, soft-peak, physical-singleton and
-constant-cosine references, plus rounded-node collisions and the dense bounded
-sign problem. The checker also verifies exact orthogonal-projection identities
-and a positive dual witness for the finite sign problem. The dedicated
-`constrained_boundary_tests.cpp` checks resource admission before callbacks,
-worker rounding restoration and insufficient requested contractivity margins.
-These checks make no performance claim and do not select a default method.
+The formulation, the meaning of each result field and the primary references
+are given in [Constrained minimax approximation](constrained_minimax.md). The
+tests are `test/qsp_tools/remez/constrained_tests.cpp` and
+`constrained_boundary_tests.cpp`.
 
-## Compose approximation with synthesis
+## Composing approximation with synthesis
 
-Include `qsp_approximation_synthesis.hpp` through the installed
-`quest_qsvt::qsp_solver` target. In namespace `qsp_tools::solvers`,
-`make_approximation_phase_request(approximation, pipeline_options)` creates an
-owned request accepted by `run_qsp()` and `submit_qsp()`. It shares the existing
-immutable polynomial; creating this request does not copy its coefficients or
-perform another admission algorithm. Normal polynomial preparation checks the
-materialized support and synthesis establishes the required global margin.
+`qsp_approximation_synthesis.hpp`, part of the installed `quest_qsvt::qsp_solver`
+target, connects the two stages. In namespace `qsp_tools::solvers`,
+`make_approximation_phase_request(approximation, pipeline_options)` creates a
+request for `run_qsp()` or `submit_qsp()` that shares the approximation's
+immutable polynomial, without copying its coefficients or running another
+admission algorithm. The usual preparation checks the support of the
+polynomial, and synthesis establishes the required margin.
 
 `run_approximation_qsp(executor, approximation, options)` returns an
-`ApproximationSynthesisResult` containing the completed approximation and the
-polynomial-stage `synthesis` result. `run_function_qsp(executor, algorithm,
-function, fixed_request, options)` composes the same operations as two joined
-stages. The constructor remains explicit and executes once. Configure its
-optimizer through the selected algorithm; `options.pipeline` governs polynomial
-synthesis. Its legacy `remez` field is unused by this polynomial route.
+`ApproximationSynthesisResult` holding both the approximation and the
+`synthesis` result for the polynomial. `run_function_qsp(executor, algorithm,
+function, fixed_request, options)` performs construction and synthesis as two
+consecutive stages, running the chosen constructor exactly once. The optimizer
+is configured through the algorithm and synthesis through `options.pipeline`;
+the older `remez` field is not used on this route.
 
-An unmet numerical producer contract stops `run_function_qsp()` before
-synthesis. A complete validated approximation is returned on that failure
-only when its retention was requested and its byte budget admitted before
-production. The metadata is part of the common modeled owner payload.
-Explicit `run_approximation_qsp()` still permits submission of such a retained
-polynomial and establishes its ordinary target admission independently.
+If the numerical constructor does not meet its own requirements,
+`run_function_qsp()` stops before synthesis. The complete approximation is
+returned with the failure only if its retention was requested and its storage
+budget was reserved before construction. `run_approximation_qsp()` can still
+submit such a retained polynomial, in which case admission is applied to it in
+the ordinary way.
 
 The polynomial acts on the standard variable
-`t = (x - domain_map().center()) / domain_map().scale()`. The physical block
-encoding must use this same variable. Approximation fitting errors concern the
-recorded physical fitting set, while the nested synthesis certificates and
-explicit phase acceptance requirements concern the polynomial's response. The new
-composition does not automatically combine these into a function-response
-certificate, and a sampled fitting observation supplies no uniform guarantee.
+`t = (x - domain_map().center()) / domain_map().scale()`, and the physical block
+encoding must use the same variable. The fitting error of the approximation
+refers to the physical fitting set, whereas the synthesis certificates and
+phase acceptance requirements refer to the response of the polynomial. The two
+are not combined automatically into a certificate for the response to the
+function, and a sampled fitting error gives no uniform guarantee.
 
-Set `options.retain_approximation_on_failure` to preserve the completed compact
-approximation when preparation or a later synthesis stage fails. Its
-`max_retained_approximation_bytes` cap uses the same modeled payload/owner scope
-as `modeled_storage_bytes()`. The convenience operation admits that retention
-before invoking the constructor; downstream failure shares the existing owner.
-Successful operations return both stages normally, independently of this
-failure-retention selection. The nested `options.pipeline.retention` separately
-controls source, normalized-target, norm-bound, admitted-target, and completion
-history.
+Setting `options.retain_approximation_on_failure` keeps the completed
+approximation when preparation or a later synthesis stage fails. The limit
+`max_retained_approximation_bytes` uses the same storage model as
+`modeled_storage_bytes()` and is reserved before the constructor runs; a later
+failure shares the existing approximation rather than copying it. A successful
+run returns both stages whatever this setting. The retention of the source,
+normalized target, norm bound, admitted target and completion history is
+controlled separately by `options.pipeline.retention`.
 
-The adapter requests the larger of the approximation's
-`required_contractivity_margin` and `options.pipeline.required_contractivity_margin`.
-It leaves `completion_tolerance` unchanged. Approximation error and optimizer
-stopping tolerances supply no contractivity evidence: admission checks the
-actual prepared polynomial against that independent margin.
+The required margin passed to synthesis is the larger of the approximation's
+`required_contractivity_margin` and
+`options.pipeline.required_contractivity_margin`; `completion_tolerance` is
+unchanged. Neither the approximation error nor the optimizer's tolerance is
+evidence of contractivity, which admission checks for the prepared polynomial
+against that margin.
 
-The [installed consumer](../reference/cmake_and_targets.md), in
-`test/install/qsp_graph_consumer/main.cpp`, exercises
-a concrete point-only degree-one constructor and composition under sequenced
-execution without a runtime and scheduled execution with a caller-owned runtime.
-It links only the supported installed `quest_qsvt::qsp_solver` target. A separate
-consumer executable builds and runs the exact tolerance-search example above
-against installed `quest_qsvt::qsp_utils`. Existing
-`make_function_phase_request()` callers may keep that API; use the explicit
-operations when approximation inspection, reuse, or bounded compact failure
-evidence is needed. Full nested Remez history remains a separate retention
-contract.
+`make_function_phase_request()` remains available. The explicit operations are
+preferable when the approximation is to be inspected or reused, or when a
+bounded summary of a failure is wanted; the full Remez history has its own
+retention option.
 
-## Caller-owned HPX execution
+## Execution on caller-supplied HPX executors
 
-One request is assembled as one future/dataflow DAG on the executor supplied by
-the caller. The graph context owns that concrete executor together with its
-floating-point environment, transient-workspace admission, stable graph
-identity, and observer. A legacy `make_function_phase_request()` adds Remez as
-the approximation node; the same context then carries materialization and preparation, mandatory
-disc-norm admission, Weiss completion, inverse NLFT, route-specific lowering,
-optional response analysis and diagnostics, and drained result publication. A polynomial request enters at
-materialization and follows the same tail.
+Each request becomes a single graph of futures and dataflow operations on the
+executor supplied by the caller. The graph context holds that executor together
+with its floating-point environment, the admission of transient workspace, a
+stable identity for the graph, and an observer. A request from
+`make_function_phase_request()` begins with a Remez node; a polynomial request
+begins with materialization. Both then pass through preparation, the
+mandatory disc-norm admission, Weiss completion, the inverse NLFT, lowering for
+the chosen route, any requested analysis and diagnostics, and finally the
+publication of the result once all tasks have finished.
 
 ![Remez when requested, mandatory admission and numerical synthesis, followed by selected additional analysis in one HPX dependency graph.](../figures/qsp_solver_task_session.svg)
 
-The admission stage runs the coefficient-bound and, when needed, bounded
-refinement passes before publishing the immutable admitted target. Reused
-requests attach their existing bound without a norm task. `admit_qsp()` seals
-its result at this boundary; a synthesis request continues to Weiss using the
-same bound. Once admission succeeds, Weiss can task pointwise kernels at
-16,384 samples or more and residual coefficients at 65,536 pair operations or
-more. Forward and inverse NLFT task independent polynomial work only when the
-active subproblem has more than 2,048 coefficients.
+The admission stage computes the coefficient bound and, if necessary, bounded
+refinement passes before producing the immutable admitted target; a reused
+target supplies its existing bound without a norm task. `admit_qsp()` returns
+at this point, whereas a synthesis request continues to Weiss completion with
+the same bound. After admission, Weiss completion runs pointwise kernels as
+separate tasks from 16,384 samples and residual coefficients from 65,536
+pair operations; the forward and inverse NLFT create tasks for independent
+subproblems only above 2,048 coefficients.
 
-These thresholds are internal and automatic. The installed API does not start
-or resize a run-time: callers choose
-`qsp_tools::execution::SequencedExecutor` or construct the supported
-`qsp_tools::execution::ScheduledExecutor` with
-`qsp_tools::execution::make_scheduled_executor()` and an already-owned HPX
-thread pool. The pool and its run-time must outlive every submitted future. The
-build-tree drivers provide the convenience policy `--qsp-workers auto|N`.
-Effective one-worker execution uses `hpx::execution::sequenced_executor` and
-does not start HPX; a larger local request starts one stock local HPX runtime,
-uses its `default` pool with the `local-priority-fifo` scheduler, and stops it
-after all QSP submissions have joined. Distributed QuEST execution currently
-admits one QSP worker only.
+These thresholds are internal. The installed interface never starts or resizes
+a runtime: the caller chooses `qsp_tools::execution::SequencedExecutor`, or
+creates a `qsp_tools::execution::ScheduledExecutor` with
+`qsp_tools::execution::make_scheduled_executor()` from an HPX thread pool that it
+already owns, and the pool and its runtime must outlive every submitted future.
+The command-line programs offer the convenience option
+`--qsp-workers auto|N`. With one effective worker they use
+`hpx::execution::sequenced_executor` and do not start HPX; with more, they start
+a local HPX runtime, use its `default` pool with the `local-priority-fifo`
+scheduler, and stop it once all QSP work has finished. With distributed QuEST
+execution only one QSP worker is currently allowed.
 
-Parallelism does not change the numerical commit order. Tasks write
-preallocated indexed slots, join before the lowest-index failure is selected,
-and never log or throw across the task boundary. Arithmetic combinations,
-Weiss FFTs, refinement decisions, report publication, and outward final
-reductions keep their specified serial order. Each interval task installs and
-restores its rounding environment. Consequently serial and tasked execution
-retain the same coefficients, typed error precedence, caller floating-point
-environment, and logical resource evidence.
+Parallel execution does not change the order in which numerical results are
+committed. Tasks write to preallocated indexed slots and are all joined before
+the failure with the lowest index is selected; they never log or throw across
+a task boundary. Arithmetic combinations, Weiss FFTs, refinement decisions,
+report publication and the final outward-rounded reductions keep their serial
+order, and every interval task sets and restores its rounding mode. Serial and
+parallel execution therefore give the same coefficients, the same precedence
+of errors, the same floating-point environment for the caller and the same
+resource accounting.
 
-### Explicit Weiss block dispatch
+### Weiss block dispatch
 
-`weiss::Options::block_execution` selects the installed
-`qsp_tools::execution::BlockExecution` policy. Synthesis callers set the same
-field through `PipelineOptions<Real>::completion`. The default
-`BlockDispatch::individual` keeps the existing leaf scheduling. Explicit
-`BlockDispatch::bulk` runs the original blocks in one scheduled inline bulk
-batch. `BlockDispatch::chunked` schedules groups of at most
-`blocks_per_chunk` original blocks, running an inline bulk sender inside each
-group. The chunk size must be positive; invalid policy values are rejected.
-The sequenced executor accepts every policy without starting an HPX runtime.
-The scheduled executor uses the caller's pool, with parallelism across chunks.
+`weiss::Options::block_execution` selects a
+`qsp_tools::execution::BlockExecution` policy, set for synthesis through
+`PipelineOptions<Real>::completion`. The default, `BlockDispatch::individual`,
+schedules each block as its own task. `BlockDispatch::bulk` runs all the
+blocks of a batch as one scheduled inline bulk operation, and
+`BlockDispatch::chunked` schedules groups of at most `blocks_per_chunk` blocks,
+each run as an inline bulk operation. The chunk size must be positive, and
+invalid policies are rejected. The sequenced executor accepts every policy
+without starting HPX; the scheduled executor runs chunks in parallel on the
+caller's pool.
 
-The policy applies only to the independent Weiss interpolation validation,
-demodulation, logarithm, exponential, and residual-coefficient batches. It
-changes neither the original numerical block boundaries nor the operations
-within a block. Every original block installs and restores its own captured
-floating environment; no sender submission or wait occurs inside that scope.
-FFT execution, norm refinement, NLFT, and ordered residual reductions retain
-their existing dispatch. Work attribution and transient admission remain per
-original block. These Weiss batches request zero transient scratch because
-their numerical buffers are already owned and budgeted by the completion
-plan. Scheduler descriptors, futures, and chunk ownership are outside that
-explicit-buffer model, as they are for individual leaves.
+The policy affects only the independent Weiss batches: interpolation
+validation, demodulation, logarithms, exponentials and residual coefficients.
+It changes neither the block boundaries nor the operations within a block.
+Each block sets and restores its own floating-point environment, and no
+submission or wait takes place inside that scope. FFTs, norm refinement, the
+NLFT and the ordered residual reductions are dispatched as before. Work is
+still attributed, and transient storage admitted, per block; these batches
+request no transient scratch, because their buffers are already owned and
+budgeted by the completion plan. Scheduler descriptors, futures and chunk
+bookkeeping fall outside that buffer model, as they do for individual tasks.
 
-The selective sender chain is `just`/`bulk`/`then`, inside the recoverably
-scheduled chunk. HPX's [default bulk receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/bulk.hpp)
-runs that scheduler-free input synchronously. Error and stopped channels become the existing typed
-infrastructure failure before conversion to an HPX future; this does not add
-a public cancellation token. Successful joins wait for every sibling and
-select the lowest original block index on failure. Registration or join
-construction failure retains the existing join-node infrastructure precedence.
-Both successful and failed batch futures wait until accepted callbacks and
-all captured numerical owners are released, including partial registration.
-The caller's runtime-lifetime obligation remains unchanged.
+Within each scheduled chunk the sender chain is `just`, `bulk` and `then`.
+HPX's [default bulk receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/bulk.hpp)
+runs this scheduler-free input synchronously. The error and stopped channels
+are converted to the existing infrastructure failure before the result becomes
+an HPX future, so no public cancellation token is introduced. A successful join
+waits for every block, and on failure the block with the lowest index is
+reported; failures while registering or joining keep their existing
+precedence. Whether a batch succeeds or fails, its future completes only after
+every accepted callback has finished and every captured buffer has been
+released, including after a partial registration.
 
-This boundary deliberately avoids detached scheduler bulk execution. The
-pinned HPX 2.0
+Detached bulk execution on the scheduler is avoided on purpose. In the pinned
+HPX 2.0
 [thread-pool bulk implementation](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/executors/include/hpx/executors/thread_pool_scheduler_bulk.hpp)
-registers workers referencing one operation state; its registration exception
-path can send an error before previously accepted workers finish. The
+workers share one operation state, and an exception during registration can
+signal an error before workers already accepted have finished; the
 [future receiver](https://github.com/TheHPXProject/hpx/blob/v2.0.0/libs/core/execution/include/hpx/execution/algorithms/make_future.hpp)
-also terminates on an unnormalized stopped channel. The narrower inline
-sender boundary avoids relying on those paths for production recovery.
-`test/qsp_tools/weiss_block_policy_tests.cpp`,
-`test/qsp_tools/graph/bulk_policy_tests.cpp`, and the installed
-`test/install/qsp_graph_consumer/` exercise the supported policies and their
-numerical, failure, lifetime, and resource contracts. No speedup or preferred
-policy is claimed; performance comparisons are deferred.
+also terminates on an unhandled stopped signal. The inline sender avoids
+relying on either path for recovery. `test/qsp_tools/weiss_block_policy_tests.cpp`
+checks that every policy produces the same reports; no policy is claimed to be
+faster.
 
-### Static observation and optional Caliper output
+### Observation and optional Caliper output
 
-Observation is also a concrete template parameter of the graph context.
-Ordinary execution instantiates `NoopObserver`; a profiling-enabled QSVT driver
-instantiates `CaliperObserver`. The driver makes one run-time choice between
-those already compiled session types at the CLI edge. The request type,
-Remez callable, executor specialization, and every numerical node remain
-statically dispatched: profiling introduces no virtual call, erased callable,
-or dynamic numerical policy.
+The observer is a template parameter of the graph context. Ordinary execution
+uses `NoopObserver`; a QSVT driver built with profiling support uses
+`CaliperObserver`, choosing between the two precompiled variants once, when
+the command line is parsed. The request type, Remez callable, executor and
+every numerical node remain statically dispatched, so profiling adds no
+virtual calls, type-erased callables or run-time numerical policy.
 
-Caliper observes graph/task/edge events and the stage, semantic node, outcome,
-stable root coordinates, worker policy, logical-work, and transient-workspace
-admission-weight fields attached to them. Observer calls preserve the native
-floating-point environment. The profile window closes only after the complete graph and any
-ordered catalog retry have joined; QuEST preparation and execution are outside
-that QSP profile scope.
+Caliper records events for graphs, tasks and edges, together with the stage,
+node, outcome, stable root coordinates, worker policy, logical work and
+transient-workspace weights attached to them. Observer calls preserve the
+floating-point environment. The profiling window closes only once the whole
+graph, including any catalogue retry, has finished; QuEST preparation and
+execution are outside it.
 
-### Eigen FFT backend and nested parallelism
+### FFT backend and nested parallelism
 
-All QSP FFT paths continue to use `Eigen::FFT`; configuration selects exactly
-one backend for the whole build and its consumers. `POCKETFFT` is the
-header-only default. `FFTW` selects Eigen's FFTW backend and requires the
-double-, float-, and long-double FFTW packages. The selected
+All FFTs in the QSP code use `Eigen::FFT`, and the configuration selects a
+single backend for the build and its consumers. `POCKETFFT`, the default, is
+header-only; `FFTW` selects Eigen's FFTW backend and requires the FFTW packages
+for double, single and long-double precision. The corresponding
 `EIGEN_POCKETFFT_DEFAULT` or `EIGEN_FFTW_DEFAULT` definition is exported by
-`qsvt_config`, so an installed inline template cannot silently use a different
-backend from the library. This is a deterministic configuration contract, not
-a claim that PocketFFT and FFTW produce bit-identical floating-point values;
-each configured backend must satisfy the same numerical certificates and
-focused tests.
+`qsvt_config`, so that templates instantiated in an application use the same
+backend as the library. The two backends are not claimed to give bit-identical
+results; each must satisfy the same certificates and tests.
 
-HPX owns the recursive and pointwise task parallelism. The project does not
-create a nested FFT worker team inside each HPX task. NLFT uses a byte-bounded
-pool of exclusive Eigen FFT lanes, and a serial subtree holds at most one lane.
-With FFTW, one process-local authority serializes planning, warm-up, and
-destruction while preserving the submitter's floating-point environment;
-prepared lane execution does not retain that global lock. This separates
-scheduler parallelism from FFT plan lifecycle and avoids task-team/FFT-team
-oversubscription.
+HPX provides the recursive and pointwise parallelism, and no FFT thread team is
+created inside an HPX task. The NLFT draws on a pool of exclusive Eigen FFT
+lanes bounded in bytes, and a serial subtree holds at most one lane. With FFTW,
+planning, warm-up and destruction of plans are serialized by a single lock that
+preserves the caller's floating-point environment, while execution on a
+prepared lane does not hold that lock. This keeps scheduler parallelism
+separate from the life cycle of FFT plans and avoids oversubscribing the cores.
 
-## A checked synthesis-to-transform example
+## Example: from synthesis to a transform
 
-The example admits and then synthesises the contractive odd target
-\f$P(x)=0.5x\f$, builds a standard QSVT transform of the identity matrix, and verifies that the returned
-immutable circuit has a nonzero register width. The source is compiled in the
-project build and against the installed core package.
+The example admits and synthesizes the contractive odd target
+\f$P(x)=0.5x\f$, builds a standard QSVT transform of the identity matrix, and
+checks that the resulting circuit has a non-zero register width. The source is
+`docs/examples/qsp_synthesis.cpp`.
 
-<!-- documentation-example: docs/examples/qsp_synthesis.cpp -->
 ```cpp
 #include <circuit.hpp>
 #include <qsp_solver.hpp>
@@ -708,288 +684,277 @@ int main() {
 }
 ```
 
-Link this program to `quest_qsvt::transforms`. That target carries the public
-QSP solver and circuit dependencies. Applications that need synthesis without
-transform construction may instead link `quest_qsvt::qsp_solver`.
+Link this program to `quest_qsvt::transforms`, which brings in the QSP solver
+and the circuit libraries. An application that needs synthesis but not
+transforms can link `quest_qsvt::qsp_solver` instead.
 
 ## Polynomial admission
 
-The public polynomial types support Monomial, Chebyshev, Hermite, Laguerre,
-Jacobi, and Laurent bases. Before synthesis:
+Polynomials may be given in the monomial, Chebyshev, Hermite, Laguerre, Jacobi
+or Laurent basis. Before synthesis:
 
-1. make every coefficient finite;
-2. provide finite tolerances and a required contractivity margin strictly
-   between zero and one, a positive iteration limit, and positive resource caps;
-3. choose an analytic target whose certified gap can meet
-   `required_contractivity_margin`; and
-4. choose classic output only when the converted Chebyshev target is real and
-   has one parity up to the configured tolerance; and
-5. give generalized Laurent targets nonnegative support. The driver preserves
+1. every coefficient must be finite;
+2. the tolerances must be finite, the required contractivity margin must lie
+   strictly between zero and one, and the iteration limit and resource limits
+   must be positive;
+3. the analytic target must have a certified gap that can meet
+   `required_contractivity_margin`;
+4. classic output requires the converted Chebyshev target to be real and of a
+   single parity, to within the configured tolerance; and
+5. generalized Laurent targets must have non-negative support. The driver keeps
    the declared Laurent offset, and the solver rejects negative support rather
-   than shifting it to a different polynomial.
+   than shifting it, which would change the polynomial.
 
-The request factories and graph return `PipelineFailure<Real>` rather than
-throwing for ordinary admission or numerical failures. The broad code and
-typed cause distinguish invalid requests, approximation, polynomial and norm
-failures, non-contractivity, NLFT and direct-certificate failures, tolerance
-violations, and exhausted resources.
+The request factories and the graph return `PipelineFailure<Real>` rather than
+throwing for ordinary admission or numerical failures. Its code and cause
+distinguish invalid requests; failures of approximation, of polynomial
+handling and of the norm computation; non-contractive targets; failures of the
+NLFT and of the direct certificate; violated tolerances; and exhausted
+resources.
 
-For example, the analytic target \f$B(z)=z^2-0.5\f$ is not admissible: on the
-unit circle its modulus reaches \f$1.5\f$. The solver rejects it instead of
-silently rescaling it. A target such as \f$0.6z^2-0.3\f$ has supremum at most
-\f$0.9\f$ and leaves a visible contractivity margin. This is a synthesis
-precondition, not a statement about whether either polynomial is a useful
-approximation for an application.
+For example, the analytic target \f$B(z)=z^2-0.5\f$ is not admissible, since
+its modulus on the unit circle reaches \f$1.5\f$; the solver rejects it rather
+than rescaling it. The target \f$0.6z^2-0.3\f$, whose supremum is at most
+\f$0.9\f$, leaves a clear margin. This is a precondition of synthesis and says
+nothing about whether either polynomial is a useful approximation.
 
-`PipelineOptions<Real>` keeps policies and tolerances scoped by stage. It owns
-the Remez policy, independent preparation, norm, Weiss completion, NLFT,
-direct-certificate, lowering, and graph-transient-workspace limits. In
+`PipelineOptions<Real>` groups policies and tolerances by stage: Remez,
+preparation, norm, Weiss completion, NLFT, the direct certificate, lowering and
+the transient workspace of the graph each have their own limits. In
 particular, `weiss::Options::max_work` defaults to \f$2^{33}\f$ logical
-arithmetic operations. The norm, preparation, lowering, and direct-certificate
-policies also default their own logical-work caps to \f$2^{33}\f$; NLFT has a
-separate plan policy.
+arithmetic operations, as do the work limits of the norm, preparation,
+lowering and direct-certificate stages; the NLFT has its own plan policy.
 
-Preparation admits both stored input and the dense support required by the
-selected route before conversion or target allocation. For example, one
-nonzero Laurent coefficient at exponent 32 requires 33 dense control-target
-entries. The coefficient limit counts entries; the workspace limit counts
-bytes; the work limit counts logical operations, including padding. Direct
-Chebyshev and Laurent routes use a conservative envelope of seven complex
-vectors and eight logical operations per admitted entry; other bases also
-account for conversion storage and work. Each exhausted cap reports its own
-typed cause and requested/available quantities in those units. A count that
-cannot be represented by polynomial storage is an index-overflow failure,
-independently of those caps.
+Preparation checks both the stored input and the dense support needed by the
+chosen route before any conversion or allocation of the target. For example, a
+single non-zero Laurent coefficient at exponent 32 needs 33 dense entries. The
+coefficient limit counts entries, the workspace limit counts bytes, and the
+work limit counts logical operations, padding included. The Chebyshev and
+Laurent routes use a conservative estimate of seven complex vectors and eight
+operations per entry; other bases also account for the storage and work of
+conversion. Each exhausted limit reports its own cause together with the
+requested and available quantities, in these units. A count too large to
+represent in polynomial storage is reported as an index overflow,
+independently of the limits.
 
-Source snapshot admission retains its existing stored-input boundary. A later
-preparation rejection preserves an already retained source without claiming a
-materialized target. Requested normalized-target retention uses the admitted
-target extent, including positive-delay padding and excluding unused trailing
-zeros in Laurent controls. Public phase/control cap regressions and a bounded
-target-allocation test in `unit_tests_qsp_solvers` cover these boundaries.
+A retained source snapshot covers the stored input as before. If preparation
+is later rejected, an already retained source is kept, but no materialized
+target is claimed. Retention of the normalized target uses the admitted extent
+of the target, including padding for a positive delay and excluding unused
+trailing zeros of Laurent controls.
 
-`weiss::Options::max_iterations` caps spectral-factorization attempts only; it
-is not a certified-norm refinement cap. Certified norm admission uses
-exact-zero tail semantics and receives its own grid, workspace, and work
-policy. Its adaptive-work cap is cumulative across refinement passes; each
-completed norm report retains the scope of that pass, while the admission
-stage's logical-work observation includes all coefficient and refinement
-passes. Weiss factorization receives its independent policy afresh.
+`weiss::Options::max_iterations` limits only the number of spectral
+factorization attempts and does not limit refinement of the certified norm.
+The certified norm treats coefficients below the threshold as exact zeros and
+has its own grid, workspace and work limits. Its adaptive work limit is
+cumulative over refinement passes: each norm report describes its own pass,
+while the work recorded for the admission stage includes every coefficient
+and refinement pass. Weiss factorization then starts with its own, separate
+budget.
 
-If norm admission stops at a resource boundary before deciding the strict
-contractivity margin, its retained grid, workspace, or work evidence appears
-in the typed cause of a norm-stage failure. A stop at that boundary does not
-itself forbid synthesis: if the enclosure already establishes the requested
-gap, factorization may proceed using that evidence.
+If the norm computation reaches a resource limit before deciding whether the
+margin holds, its grid, workspace or work evidence is reported in the cause of
+a norm-stage failure. Reaching the limit does not in itself prevent synthesis:
+if the enclosure already establishes the required gap, factorization proceeds
+with it.
 
-The Weiss `max_work` figure is logical arithmetic work, not bytes, resident
-memory, elapsed time, or an HPX task count. Workspace evidence models explicit
-buffers and excludes allocator metadata and FFT-backend-private scratch, so it
-is not a process-RSS limit. The control route also preflights returned gate
-storage. The phase route admits its explicit coefficient, recurrence-vector,
-and conversion-matrix buffers plus modeled conversion work before basis
-conversion. Grid, workspace, or work exhaustion, arithmetic size overflow,
-and allocation failure are retained as a stage-specific `PipelineFailure`.
+The Weiss `max_work` figure counts logical arithmetic operations, not bytes,
+memory, time or HPX tasks. The workspace figures model explicit buffers and
+exclude allocator metadata and the private storage of the FFT backend, so they
+do not limit process memory. The control route also checks the storage of the
+returned gates in advance, and the phase route accounts for its coefficient,
+recurrence and conversion-matrix buffers and the modelled conversion work
+before converting the basis. Exhausted grid, workspace or work limits,
+overflow in size calculations and allocation failures are all reported as a
+`PipelineFailure` for the stage concerned.
 
-## Reading retained evidence
+## Retained evidence
 
-The successful route result owns its numerical endpoint before optional
-analysis begins. Required output/publication storage is admitted under
-`options.lowering.max_output_bytes`; it is independent of
-`options.retention.max_bytes`. Setting the latter to zero while selecting no
-extensive retention does not disable ordinary numerical output.
+A successful result owns its numerical output before any optional analysis
+begins. The storage for that output is admitted under
+`options.lowering.max_output_bytes`, independently of
+`options.retention.max_bytes`, so setting the latter to zero without selecting
+any retention still allows ordinary numerical output.
 
-`result.retained` contains selected source, prepared target, norm, admitted
-value, completion or reflection artifacts. It also carries completed numerical
-output needed for late-failure publication. Inspect a selected handle before
-dereferencing it. A completion report exposes its completed factor and its
-admission, residual, resource and termination evidence; unfinished iteration
-state is never presented as a completion report.
+`result.retained` holds whichever of the source, prepared target, norm,
+admitted value, completion and reflection data were selected, together with
+the numerical output needed if a late failure has to be reported. Check that a
+selected handle is present before dereferencing it. A completion report gives
+the completed factor and its admission, residual, resource and termination
+data; the state of an unfinished iteration is never presented as a completion
+report.
 
-The named optional certificate objects retain shared exact target/output
-associations. `analysis.max_owned_bytes` accounts for the content kept alive by
-those associations, separately from direct-certificate scratch/work caps and
-optional upstream retention. Fast reconstruction remains diagnostic evidence.
-No analysis is enabled merely to populate a failure.
+The optional certificates keep shared references to the exact target and
+output to which they refer. `analysis.max_owned_bytes` accounts for the data
+kept alive in this way, separately from the scratch and work limits of the
+direct certificate and from any retention selected upstream. The fast
+reconstruction remains a diagnostic, and no analysis is ever enabled merely to
+enrich a failure report.
 
-A certificate can finish while a later continuation submission fails. After
-graph drainage, publication preserves the completed certificate and its scope,
-while the route result's separate `execution_failure` and retained failure facts
-keep the original indexed execution cause. A completed certificate is not discarded
-or relabeled as unavailable solely because subsequent publication work failed.
-A root/publication failure after numerical completion also appears in this field
-when no analysis was selected. Such a result still owns valid numerical output;
-applications deciding whether an operation completed cleanly must inspect the
-execution failure separately. Requested analysis missing because its planner
-failed becomes a typed unavailable outcome with the original indexed cause;
-unrequested analysis remains absent.
+A certificate may complete even though work submitted after it fails. Once the
+graph has finished, the completed certificate and its scope are kept, and the
+result's `execution_failure`, with the retained failure facts, records the
+original cause and its location. A completed certificate is not discarded or
+marked unavailable merely because later work failed. A failure of the root or
+of publication after the numerical output is complete is reported in the same
+field even when no analysis was requested; such a result still holds valid
+numerical output, so an application that needs to know whether the operation
+completed cleanly must also check `execution_failure`. A requested analysis
+that could not be planned is reported as unavailable with the original cause;
+an analysis that was not requested is simply absent.
 
-The QSVT and Hadamard CLI drivers require clean graph execution before using
-the numerical output. A post-numerical execution failure becomes a driver
-error with its original stage/index, cause and resource facts. Optional-analysis
-failure alone does not prevent numerical output from being used.
+The QSVT and Hadamard programs use the numerical output only if the graph
+completed cleanly. A failure after the numerical stages becomes a driver error
+carrying the original stage, index, cause and resource data. A failure of
+optional analysis alone does not prevent the numerical output from being used.
 
-A failed graph returns `PipelineFailure<Real>` with a stable stage/index
-location, a broad code, and a typed cause even when extensive retention is
-disabled. For polynomial requests, `options.retention` selects bounded
-upstream evidence. Every selection defaults to `false`; selecting retention does not enable
-response analysis or fast diagnostics.
+A failed graph returns `PipelineFailure<Real>` with a stable stage and index, a
+broad code and a specific cause, even when retention is disabled. For
+polynomial requests, `options.retention` selects bounded upstream data to keep.
+Every selection defaults to `false`, and selecting retention does not enable
+response analysis or the fast diagnostic.
 
-| Selection | Retained evidence and prerequisites |
+| Selection | Data retained, with prerequisites |
 |---|---|
-| `source` | Original polynomial snapshot |
-| `normalized_target` | Exact prepared Laurent polynomial, shift and projection bound |
-| `norm_bound` | Latest completed disc-norm enclosure and its exact normalized target |
-| `admitted_target` | Reusable admitted value together with source, normalized target and norm bound |
+| `source` | Snapshot of the original polynomial |
+| `normalized_target` | Prepared Laurent polynomial, its shift and its projection bound |
+| `norm_bound` | Latest completed disc-norm enclosure and its normalized target |
+| `admitted_target` | Reusable admitted value, with its source, normalized target and norm bound |
 | `completion` | Completed Weiss report |
-| `reflection_coefficients` | Completed inverse-NLFT reflection coefficients |
+| `reflection_coefficients` | Completed reflection coefficients of the inverse NLFT |
 
-`retention.max_bytes` bounds their cumulative admitted storage independently
-of the numerical stage budgets. Selecting a prerequisite explicitly as well as
-through another selection does not duplicate its reservation. A completed norm
-bound can survive a rejected admission without an `admitted_target` or scalar
-gap. An admitted value can survive a later completion failure without a
-completed factor; the retained value can then create another synthesis request.
-The scalar `admitted_gap_lower_bound` accompanies requested upstream evidence
-once admission succeeds, independently of full admitted-value retention.
+`retention.max_bytes` bounds the cumulative storage of these selections,
+independently of the budgets of the numerical stages, and a prerequisite
+selected both directly and through another selection is reserved only once. A
+completed norm bound can survive a rejected admission without an
+`admitted_target` or scalar gap, and an admitted value can survive a later
+completion failure without a completed factor and then be used for a new
+synthesis request. Once admission succeeds, the scalar
+`admitted_gap_lower_bound` accompanies any requested upstream data, whether or
+not the full admitted value is retained.
 
-Each requested artifact receives an ownership slot and a conservative byte
-admission before its producer runs. The charge includes the payload bound,
-ownership slot, and evidence envelope; allocator bookkeeping and process RSS
-are outside this model. A retention cap or ownership-allocation rejection
-reports `retention_limit` or `retention_allocation_failure`, with the attempted
-cumulative byte charge and cap. Earlier committed artifacts remain available.
-Completed payloads move into immutable shared ownership, so publication of a
-planning or later graph failure shares existing polynomials and reports
-without copying them or allocating another payload. The failure can outlive
-the request and all stage-local objects.
+Each requested item is allocated a slot and charged a conservative number of
+bytes before the stage that produces it runs. The charge covers the payload,
+the slot and the surrounding bookkeeping, but not allocator overheads or
+process memory. If the retention limit is exceeded, or allocating a slot fails,
+the result reports `retention_limit` or `retention_allocation_failure` with the
+attempted cumulative charge and the limit; items committed earlier remain
+available. Completed payloads are moved into shared immutable storage, so a
+failure report shares the existing polynomials and reports without copying
+them or allocating further, and may outlive the request and every stage.
 
-In particular, a positive `nlft.max_resident_bytes` of one byte rejects inverse
-planning after Weiss completion for the small nonzero targets covered by
-`test/qsp_tools/pipeline/numerical_evidence_tests.cpp`.
-The failure retains the requested source, exact normalized target, explicit
-`admitted_gap_lower_bound`, and completed Weiss report, while preserving the
-original NLFT resource cause and stage/index. A prepared target alone does not
-assert admission; a completed Weiss factor does not certify lowered phases or
-control matrices. No admitted NLFT plan is attached when planning fails.
+For example, setting `nlft.max_resident_bytes` to one byte rejects inverse
+planning after Weiss completion for small non-zero targets. The failure keeps
+the requested source, the normalized target, the `admitted_gap_lower_bound` and
+the completed Weiss report, together with the original NLFT resource cause and
+its location. A prepared target does not by itself imply admission, and a
+completed Weiss factor does not certify the lowered phases or controls. No NLFT
+plan is attached when planning fails.
 
-After inverse planning succeeds, the admitted plan summary accompanies the
-requested upstream artifacts through placement, setup, submission, task-body,
-and recoverable infrastructure failures. Root-future exception translation
-also retains the latest committed artifacts. The fallback preserves richer
-evidence already attached by a stage and leaves the original typed cause and
-stage/index unchanged. Public readiness follows drainage of submitted graph
-work, required lease release, and completion of graph observation. Controlled
-regressions in `test/qsp_tools/pipeline/` exercise these boundaries under the
-sequenced and scheduled executors, including reversed sibling completion
-orders. Fault injection remains an internal test seam.
+Once inverse planning has succeeded, a summary of the admitted plan accompanies
+the requested upstream data through failures in placement, setup, submission,
+task bodies and recoverable infrastructure, and exceptions raised by the root
+future are converted without losing the latest committed data. Richer data
+already attached by a stage is kept, and the original cause and location are
+unchanged. The result becomes available only after all submitted work has
+finished, every required resource has been released and observation of the
+graph is complete.
 
-`PipelineNlftEvidence::final_telemetry` is optional. It is populated only after
-the workspace measurements are captured; an absent measurement differs from
-a measured value of zero. The other NLFT fields describe an admitted plan,
+`PipelineNlftEvidence::final_telemetry` is optional and is filled in only after
+the workspace measurements have been taken; an absent measurement is not the
+same as a measured zero. The other NLFT fields describe the admitted plan,
 including its estimated resource requirements, rather than measured execution.
 
-`make_function_phase_request()` remains a certified-Remez approximation
-convenience operation followed by the numerical polynomial tail. It supports
-selective `source`, `normalized_target`, `norm_bound`, `admitted_target`,
-`completion`, and `reflection_coefficients` retention with the prerequisites
-listed above. Selecting `admitted_target` includes the full function source even
-when `source` is false. Selecting only `norm_bound` retains its normalized target
-without selecting source or completion evidence.
+`make_function_phase_request()` remains a convenience operation that performs a
+certified Remez approximation followed by numerical synthesis. It supports
+selective retention of `source`, `normalized_target`, `norm_bound`,
+`admitted_target`, `completion` and `reflection_coefficients`, with the
+prerequisites above. Selecting `admitted_target` retains the full function
+source even when `source` is false, and selecting only `norm_bound` retains its
+normalized target without the source or the completion.
 
-Source retention admits a conservative bound for the full Remez report,
-including nested root histories, and reserves its owner before Remez runs. A
-complete report is sealed even when the optimizer terminates without
-certification; requested source evidence and the approximation failure share
-that report. Later stages retain earlier completed evidence without
-reconstructing it. The declared `retention.max_bytes` applies cumulatively to
-this report and all explicitly selected pipeline artifacts.
+Source retention reserves, before Remez runs, a conservative bound on the full
+Remez report, including the nested root histories. A complete report is kept
+even when the optimizer stops without a certificate, and the retained source
+and the approximation failure then share it; later stages keep earlier data
+without reconstructing it. `retention.max_bytes` applies cumulatively to this
+report and every other selected item.
 
-All-false retention flags select no extensive history, including for this
-convenience operation; `retention.max_bytes = 0` therefore permits numerical
-output. Select the required history explicitly. When neither `source` nor
-`admitted_target` is selected, approximation failure records actual completed
-optimizer termination without retaining the full report; preproduction failure
-has neither report nor termination. The separately composed approximation APIs
-above retain their own approximation owner and error scope.
+With all retention flags false, no history is kept, for this operation too, so
+`retention.max_bytes = 0` still permits numerical output; history must be
+selected explicitly. When neither `source` nor `admitted_target` is selected, an
+approximation failure records how the optimizer terminated without retaining
+the full report, and a failure before construction has neither. The separately
+composed approximation interfaces described earlier keep their own
+approximation and error scope.
 
-Reusing a retained function-derived target through
-`make_admitted_phase_request()` applies the new request's retention cap to the
-explicitly selected full source report and downstream evidence. The source
-charge uses the same conservative report bound and source owner as the initial
-function request, plus its reuse ownership slot and evidence envelope. Sharing
-the report avoids copying its payload but still keeps that payload alive. An
-insufficient selected-source cap rejects at preparation before publishing that
-source under the new request. The function retention and reuse tests in
-`test/qsp_tools/solvers/` check these caps and the shared source identity.
+When a retained function-derived target is reused through
+`make_admitted_phase_request()`, the new request's retention limit applies to
+the selected full source report and the downstream data. The source is charged
+with the same conservative bound as in the original request, plus its slot and
+bookkeeping for reuse. Sharing the report avoids copying it but keeps it alive,
+and if the limit for the selected source is too small, preparation rejects the
+request before the source is attached to it.
 
-Infrastructure acquisition remains a distinct outer driver error, so an HPX
-life-cycle failure is not converted into a numerical failure or an
-inverse-catalog retry.
+Failure to acquire infrastructure, such as an HPX runtime, remains a separate
+driver error and is never turned into a numerical failure or an
+inverse-catalogue retry.
 
-### Migrating to numerical synthesis defaults
+### Changes from earlier releases
 
-This default and result-type change is separate from the Laurent FFT
-exponent/residue correction. A caller wanting ordinary numerical synthesis can
-keep its request factory and executor. Replace outcome-variant inspection with
-`result->numerical->phases` or `result->numerical->controls`. The immutable
-numerical handle is shared by successful results, retained late-failure
-evidence and rejected acceptance results.
+The switch to numerical synthesis by default, and the new result types, are
+independent of the correction to Laurent FFT exponents and residues. A caller
+that wants ordinary numerical synthesis keeps its request factory and executor
+and reads `result->numerical->phases` or `result->numerical->controls` instead
+of inspecting an outcome variant. The same immutable numerical result is shared
+by successful results, by data retained after a late failure and by results
+rejected at acceptance.
 
-| Earlier boundary | Numerical-default boundary |
+| Earlier interface | Current interface |
 |---|---|
-| `PipelineReport<Real>` and `outcome()` variant | Route-specific `PhaseSynthesisResult` or `ControlSynthesisResult` |
-| Always-produced reflection and phase certificates | Explicit `options.analysis` selection and independently typed outcomes |
+| `PipelineReport<Real>` and the `outcome()` variant | `PhaseSynthesisResult` or `ControlSynthesisResult` for the route |
+| Reflection and phase certificates always produced | Chosen through `options.analysis`, each with its own outcome |
 | `collect_fast_diagnostic` | `analysis.fast_diagnostic`, disabled by default |
-| Direct-certificate policy on the numerical request | `analysis.direct_certificate`, checked as an analysis-local policy when selected |
-| Response tolerances and `max_outward_response_error` on the numerical request | Explicit certified acceptance requirements |
-| Always-retained `source()` and `reflection()` payloads | Selected shared handles in `retained`, plus compact numerical facts |
-| Outer failure after completed numerical output | Route result `execution_failure`, alongside preserved output and separate analysis outcomes |
-| Enum-only completion rejection | `PipelineCompletionFailure` with available stopping/resource facts |
+| Direct-certificate policy on the numerical request | `analysis.direct_certificate`, checked only when that analysis is selected |
+| Response tolerances and `max_outward_response_error` on the request | Explicit certified acceptance requirements |
+| `source()` and `reflection()` always retained | Selected shared handles in `retained`, plus summary numerical facts |
+| Outer failure after the numerical output completed | `execution_failure` on the result, alongside the output and the analysis outcomes |
+| Completion rejection reported only as an enumeration | `PipelineCompletionFailure` with the available stopping and resource facts |
 
-A phase-response certificate concerns the normalized target. It shares that
-exact target and the numerical phase owner, and does not retain a full Remez
-report merely because the request came from a function. Request
-`analysis.phase_total_certificate` when an original-source total is needed.
-That selection includes the phase proof as a prerequisite and produces the
-separate `analysis.total_certificate` outcome. Its owned source association
-and phase proof are charged under `analysis.max_owned_bytes`, independently of
-explicit history retention. Insufficient total-certificate ownership leaves a
-completed target-scoped phase certificate usable. A non-Chebyshev conversion
-with no certified source-to-target scope has no original-source total.
+A phase-response certificate refers to the normalized target. It shares that
+target and the numerical phases, and does not keep a full Remez report merely
+because the request came from a function. When a bound relative to the
+original source is needed, request `analysis.phase_total_certificate`. This
+includes the phase certificate as a prerequisite and produces the separate
+`analysis.total_certificate` outcome; its reference to the source and its phase
+proof are charged against `analysis.max_owned_bytes`, independently of history
+retention. If that storage is insufficient, the target-scoped phase certificate
+remains usable. A conversion from a basis other than Chebyshev without a
+certified source-to-target bound has no total bound.
 
-Use `PhaseRequirements::max_total_error` to require that separately selected
-total. Selecting only a target-scoped phase certificate does not establish it.
-This separation prevents an application interested only in final phase response
-from retaining an unrelated full approximation history, and prevents an
-original-source total from outliving the source evidence supporting its claim.
+`PhaseRequirements::max_total_error` requires the separately selected total
+bound; a target-scoped certificate alone does not provide it. The separation
+means that an application concerned only with the final phase response need not
+retain an unrelated approximation history, and that a bound relative to the
+source cannot outlive the data that supports it.
 
 `PipelinePartialEvidence::source`, `normalized_target`, `norm_bound`,
-`admitted_target`, `completion`, and `reflection_coefficients` hold
-`shared_ptr<const T>`: test pointer
-presence, then use `*` or `->`. `PipelineNlftEvidence::final_telemetry` is
-optional; absence differs from a measured zero. Completion failure facts also
-use optional fields where no residual or completed iteration/grid exists.
-Charged logical work can include admitted work that later failed; modeled
-workspace is not a measured RSS value.
+`admitted_target`, `completion` and `reflection_coefficients` hold
+`shared_ptr<const T>`; test that a pointer is present before using `*` or `->`.
+`PipelineNlftEvidence::final_telemetry` is optional, and its absence differs from
+a measured zero. Completion failure facts also use optional fields where no
+residual, iteration or grid was completed. The charged logical work may include
+work that was admitted and then failed, and the modelled workspace is not a
+measurement of memory.
 
-Benchmark consumers record this numerical-only timing and validation contract
-as `full_pipeline_numerical`. Its independent sampled action check is not a
-response certificate, and unavailable reconstruction metrics remain null.
-Historical `full_pipeline` records include certification work and cannot be
-pooled with this scope. The `completion_inverse` scope is unchanged. A result
-with `execution_failure` retains its numerical data in the API, but campaign
-classification records the indexed failure and excludes its duration from
-successful timing statistics.
+The lower-level `weiss::complete()`, `weiss::interpolate_laurent()` and the
+forward and inverse NLFT operations remain available for work on individual
+components, and the Weiss error enumeration is unchanged. Applications should
+use the request graph, so that admission, completion, inversion, lowering,
+analysis and publication all run on the supplied executor.
 
-Low-level `weiss::complete()`, `weiss::interpolate_laurent()`, and NLFT
-forward/inverse operations remain available for component work. The standalone
-Weiss error enum is unchanged. Application synthesis should use the owned
-request graph so admission, completion, inverse, lowering, selected analysis
-and drained publication share the supplied executor.
-
-For JSON polynomial payloads, the driver performs the same construction. The
-schema is:
+For polynomial payloads in JSON, the driver constructs the polynomial in the
+same way, from the following schema:
 
 ```json
 {
@@ -1000,9 +965,9 @@ schema is:
 }
 ```
 
-`coefficients` must be non-empty at the driver boundary. `basis` defaults to
-`Chebyshev`, `parameters` defaults to an empty list, and `minimum_order`
-defaults to zero. The parameter rules are deliberately narrow:
+The driver requires `coefficients` to be non-empty. `basis` defaults to
+`Chebyshev`, `parameters` to an empty list and `minimum_order` to zero. Basis
+parameters are interpreted as follows:
 
 | Basis | Parameters used by the driver |
 |---|---|
@@ -1011,14 +976,15 @@ defaults to zero. The parameter rules are deliberately narrow:
 | Jacobi | Two required values, \f$\alpha\f$ and \f$\beta\f$. |
 | Monomial, Chebyshev, Laurent | No basis parameter is used. |
 
-Extra parameters are ignored with a warning. `minimum_order` is used only as
-the Laurent coefficient offset. Other bases are constructed with offset zero.
-The complete JSON grammar and reader boundary are in
-[file formats](../reference/file_formats.md).
+Additional parameters are ignored with a warning. `minimum_order` is used only
+as the offset of a Laurent polynomial; polynomials in other bases have offset
+zero. The full JSON format is specified in
+[File formats](../reference/file_formats.md).
 
 ## Importing phase data
 
-Classic JSON must state the convention instead of relying on an angle order:
+Classic phases in JSON must state their convention rather than rely on the
+order of the angles:
 
 ```json
 {
@@ -1027,43 +993,31 @@ Classic JSON must state the convention instead of relying on an angle order:
 }
 ```
 
-The supported tags are `pyqsp-wx-symmetric` and `pyqsp-wx-laurent`. The reader
-requires non-empty finite angles. The symmetric factory additionally verifies
-symmetry modulo \f$2\pi\f$. Generalized input uses paper-native `phi` and `psi`
-arrays; old `theta` or `lambda` keys are rejected rather than silently
+The supported tags are `pyqsp-wx-symmetric` and `pyqsp-wx-laurent`. The angles
+must be finite and non-empty, and symmetric phases must also be symmetric
+modulo \f$2\pi\f$. Generalized controls use the `phi` and `psi` arrays of the
+original paper; the older `theta` and `lambda` keys are rejected rather than
 reinterpreted.
 
-Convention conversion can preserve the represented response while changing
-phase values and order. Compare action on sample points, not raw angle vectors,
-when checking two tools.
+Converting between conventions can preserve the response while changing the
+values and order of the phases. When comparing two tools, compare their action
+at sample points rather than the angle vectors themselves.
 
-## Numerical verification
+## Verification against external tools
 
-Ordinary C++ tests consume committed JSON oracle fixtures without invoking
-Python synthesis tools. They check dense-grid response, phase convention
-lowering, generalized control action, invalid inputs, and selected inverse
-catalog families.
+The C++ tests read committed reference results produced by external QSP tools,
+without running those tools. They check the response on dense grids, the
+lowering of phase conventions, the action of generalized controls, the
+rejection of invalid inputs, and selected families of the inverse catalogue.
 
-When the locked Python environment is available, validate the committed
-fixtures against the external oracle generators with:
-
-```bash
-cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
-```
-
-Regeneration is an explicit maintainer operation:
+The reference results are regenerated deliberately, inside the pinned
+environment, which provides py-qsp and nlft-qsp:
 
 ```bash
-cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
+cmake --build --preset debug --target qsp_oracle_regen
 ```
 
-The Nix development environment provides the pinned external oracle packages.
-Realize that environment before validation; the validation commands themselves
-do not download dependencies. Live validation checks inputs and metadata exactly
-and permits only computed results to differ by 64 binary64 machine epsilons of
-absolute or relative roundoff across native math-library builds. It does not
-rewrite fixtures. A successful ordinary C++ test is evidence that
-committed fixtures are consumed correctly; it does not replace a live oracle
-validation run. See
-[testing, oracles, and benchmarks](../reference/testing_oracles_and_benchmarks.md)
-for the evidence split.
+Review the resulting changes as one would numerical source data: the native
+mathematics libraries can alter the last few bits of the computed angles from
+one platform to another. The test programs are described in
+[Testing](../reference/testing.md).

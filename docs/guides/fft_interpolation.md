@@ -1,105 +1,100 @@
 # FFT Chebyshev interpolation
 
-Include `qsp_approximation_interpolation.hpp` and link installed
-`quest_qsvt::qsp_utils`. In `qsp_tools::approximation`, select
-`FftChebyshev<InterpolationGrid::extrema, Real>` or
-`FftChebyshev<InterpolationGrid::roots, Real>`. Both are concrete strategies for
-the existing `approximate()` fixed-degree operation and tuple-based
-`approximate_tolerance()` operation. They support `float`, `double`, and
-`long double`; existing approximation defaults are unchanged.
+`qsp_approximation_interpolation.hpp`, part of the installed
+`quest_qsvt::qsp_utils` target, provides two interpolation strategies in
+`qsp_tools::approximation`: `FftChebyshev<InterpolationGrid::extrema, Real>` on
+Chebyshev extrema and `FftChebyshev<InterpolationGrid::roots, Real>` on
+Chebyshev roots. Both can be used with the fixed-degree `approximate()`
+operation and, inside a tuple, with `approximate_tolerance()`. They support
+`float`, `double` and `long double`, and do not change any default.
 
-The target needs point evaluation on the complete recorded physical interval.
-Its returned values must represent the same function throughout an operation.
-Excluded fitting gaps are unsupported because no extension through them is
-implied. Maps whose stored affine transformation does not reproduce both
-physical endpoints are rejected before evaluating the target. The result keeps
-the physical mapping, fitting interval, normalization, strict slack, requested
-later admission margin, method name, and native precision.
+The target must be evaluable at any point of the recorded physical interval,
+and must represent the same function throughout an operation. Fitting sets
+with gaps are not supported, since interpolation implies nothing about the
+function inside a gap. A map whose stored affine transformation does not
+reproduce both physical endpoints is rejected before the target is evaluated.
+The result records the physical map, the fitting interval, the normalization,
+the strict slack, the admission margin required later, the method name and the
+native precision.
 
-## Grid and coefficient conventions
+## Grids and coefficients
 
-For requested degree `d`, the result stores `d+1` ascending Chebyshev
-coefficients, with an unhalved constant. Degree zero samples the mapped
-midpoint. For positive degree, extrema nodes are `cos(j*pi/d)` and root nodes
-are `cos((j+1/2)*pi/(d+1))`, in descending order. Exact endpoint and midpoint
-identities are preserved. The common request applies its recorded
-`output_scale()` once to each physical target value.
+For degree `d`, the result stores `d+1` Chebyshev coefficients in increasing
+order, with the constant coefficient not halved. Degree zero samples the
+midpoint of the mapped interval. For positive degree, the extrema nodes are
+`cos(j*pi/d)` and the root nodes `cos((j+1/2)*pi/(d+1))`, in decreasing order;
+the endpoint and midpoint values are reproduced exactly. The scale
+`output_scale()` is applied once to each physical target value.
 
-The extrema implementation reflects the interior samples into an array of
-length `2*d`, takes its FFT, divides the first `d+1` bins by `d`, and halves
-the first and last coefficients. Root interpolation converts the existing
-orthonormal FFT DCT-II using `sqrt(2/(d+1))` and divides the constant by
-`sqrt(2)`. Neither method performs high-degree conversion to monomials. The
-installed `utils::transform::dct1` remains the dense orthonormal reference.
-The extrema construction follows
-[Battles and Trefethen, sections 1, 2 and 5](https://doi.org/10.1137/S1064827503430126);
-the midpoint convention at degree zero is explicit here.
+On the extrema grid the interior samples are reflected into an array of length
+`2*d`, which is transformed by an FFT; the first `d+1` bins are divided by `d`
+and the first and last coefficients halved. On the root grid the orthonormal
+FFT-based DCT-II is rescaled by `sqrt(2/(d+1))` and the constant divided by
+`sqrt(2)`. Neither method converts to monomials at high degree. The dense
+orthonormal transform `utils::transform::dct1` serves as a reference. The
+extrema construction follows
+[Battles and Trefethen, sections 1, 2 and 5](https://doi.org/10.1137/S1064827503430126),
+with the midpoint convention at degree zero added here.
 
-Requested parity projects coefficients in the standard coordinate. That can
-change the target, so a successful fixed-degree construction supplies no
-fitting-error claim. Use the recorded map with `evaluate(physical_x)` or the
-standard-coordinate polynomial with subsequent synthesis.
+A requested parity is imposed by projecting the coefficients in the standard
+coordinate. Since this can change the function represented, a fixed-degree
+construction makes no claim about the fitting error. The approximation can be
+evaluated through the recorded map with `evaluate(physical_x)`, or passed in
+the standard coordinate to synthesis.
 
 ## Fixed degree and bounded search
 
-`InterpolationOptions<Real>` controls a relative `coefficient_tolerance`,
-optional `chop`, and producer work and workspace limits. Chopping is disabled
-by default. When enabled, a suffix is zeroed only if its coefficients are below
-`max(coefficient_tolerance, 8*epsilon)` times the largest coefficient magnitude,
-the vector has at least five entries, and the suffix has at least
-`max(2,N/4)` entries. The output keeps its requested `d+1` storage length.
-This suffix heuristic is not the published `standardChop` algorithm and does
-not establish uniform target error. See
-[Aurentz and Trefethen, section 2 and appendix](https://doi.org/10.1145/2998442)
-for finite-sample aliasing and coefficient-chopping limitations.
+`InterpolationOptions<Real>` sets a relative `coefficient_tolerance`, an
+optional `chop`, and limits on work and workspace. Chopping is disabled by
+default. When enabled, a trailing block of coefficients is set to zero only if
+every coefficient in it is below `max(coefficient_tolerance, 8*epsilon)` times
+the largest coefficient in magnitude, the vector has at least five entries,
+and the block has at least `max(2,N/4)` entries; the output keeps its length of
+`d+1`. This heuristic is not the published `standardChop` algorithm and gives no
+uniform bound on the error; for the limitations of aliasing and chopping with
+finitely many samples, see
+[Aurentz and Trefethen, section 2 and appendix](https://doi.org/10.1145/2998442).
 
-Fixed-degree construction never silently searches for a larger degree.
-For bounded adaptive resolution, pass a tuple containing the selected strategy
-to `approximate_tolerance()` and explicitly select its fitting-error criterion,
-degree schedule, and shared limits. Additive degrees remain the default;
-`DegreeSchedule::doubling` visits `d,2*d,4*d,...`, with zero advancing to one.
-Equispaced-sample acceptance is a numerical estimate, independent of coefficient
-chopping. These methods cannot provide a uniform-bound acceptance observation.
+A fixed-degree construction never moves to a larger degree of its own accord.
+For adaptive resolution within bounds, pass a tuple containing the strategy to
+`approximate_tolerance()`, choosing the fitting-error criterion, the degree
+schedule and the shared limits. Degrees increase additively by default;
+`DegreeSchedule::doubling` visits `d, 2d, 4d, ...`, with zero followed by one.
+Acceptance on equispaced samples is a numerical estimate, independent of
+chopping, and these methods cannot provide acceptance by a uniform bound.
 
-Each search stage owns its previous completed sample grid. Exact rational-angle
-identities reuse common nodes without comparing floating-point cosines. Degrees
-4, 8, and 16 require 17 construction calls on the extrema grid and 29 on the root
-grid; independent acceptance samples are additional. The sample owner is
-destroyed before the next retry stage or return. Reusing a strategy value for
-another target or request always starts with an empty cache.
+Each stage of a search retains the sample grid of its previous completed
+attempt. Nodes shared between degrees are identified through exact identities
+of rational angles, without comparing floating-point cosines; degrees 4, 8 and
+16, for example, need 17 evaluations of the target on the extrema grid and 29 on
+the root grid, plus any separate acceptance samples. The retained samples are
+released before the next retry stage or before returning, and a strategy value
+reused for another target or request starts with no cached samples.
 
-The plan counts old and new samples during replacement, coefficients, FFT
-extension/output, root-transform weights, and descriptors. The shared search
-adds candidate retention and optional history. `max_work` and
-`max_workspace_bytes` in the method options bound the producer; request
-`max_result_bytes` and search limits additionally govern the existing common
-ownership paths. Work is a deterministic tariff, not elapsed time, and modeled
-payload excludes allocator bookkeeping, callable-owned memory, and opaque FFT
-backend workspace. Rejection occurs before target evaluation or grid allocation.
+The resource plan counts old and new samples during replacement, the
+coefficients, the FFT input and output, the weights of the root transform and
+the object descriptors; the shared search adds candidate retention and the
+optional history. `max_work` and `max_workspace_bytes` bound the construction,
+while `max_result_bytes` and the search limits bound the shared retention as
+usual. Work is a deterministic count rather than elapsed time, and the modelled
+storage excludes allocator overheads, memory owned by the callable and private
+FFT workspace. A request that exceeds a limit is rejected before the target is
+evaluated or a grid allocated.
 
-Both supported executors use the same ordered sampling and FFT implementation;
-selecting an HPX executor does not parallelize this constructor. Construction
-uses nearest rounding and restores the caller mode on success and failure.
-Synthesis uses the caller's explicit sequenced or scheduled executor normally.
+Both executors use the same ordered sampling and FFT; choosing an HPX executor
+does not parallelize this construction. Construction rounds to nearest and
+restores the caller's rounding mode, whether it succeeds or fails. Synthesis
+then uses the caller's executor as usual.
 
-## Synthesis and validation
+## Synthesis
 
-Pass the immutable result to `make_approximation_phase_request()` or
-`run_approximation_qsp()`, or use the explicit method with `run_function_qsp()`.
-The actual prepared polynomial must still pass normal contractivity admission
-at the requested margin. A sampled fit or coefficient-resolution observation
-does not supply that admission evidence. Completed approximation retention,
-admitted-target reuse, and optional synthesis analysis keep their existing
-independent contracts.
+Pass the result to `make_approximation_phase_request()` or
+`run_approximation_qsp()`, or use the method with `run_function_qsp()`. The
+prepared polynomial must still pass the ordinary contractivity admission at the
+required margin; neither a sampled fit nor the resolution of the coefficients
+counts as evidence of contractivity. Retention of the approximation, reuse of
+an admitted target and optional analysis behave as for any other method.
 
-`unit_tests_approximation_interpolation` checks both grids and executors,
-mapping/parity/rounding, scoped sample reuse, bounded search and retries,
-resource rejection, and synthesis admission/failure retention. The installed
-FFT consumer exercises both strategies at all three supported precisions.
-`interpolation_actual_output` exports eight representative installed-API
-coefficient arrays for independent 80/120-digit direct-cosine and Clenshaw
-checks in `test/qsp_tools/remez/mathematics/interpolation_actual_outputs.wl`.
-Those are numerical cross-checks, not uniform certificates or performance
-measurements. The earlier [comparison adapters](../development/interpolation_experiment.md)
-remain available separately; comparison campaigns are not required to use
-these installed strategies.
+`unit_tests_approximation` covers both grids and both executors, the map,
+parity and rounding, reuse of samples, bounded search and retries, resource
+limits, and admission and retention in synthesis.

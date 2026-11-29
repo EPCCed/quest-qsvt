@@ -1,20 +1,20 @@
 # IO and driver architecture
 
-IO and drivers convert external data into the strong values used by the
-backend-neutral libraries. They validate representation and workflow policy,
-but they do not weaken encoding, phase, route, or QuEST admission. These
-libraries are build-tree integration surfaces; the supported installed
-application interface is the pair of executables described here.
+The IO and driver libraries convert external data into the typed values used by
+the backend-neutral libraries. They check the representation of the data and
+the rules of each workflow, but never relax the validation of encodings,
+phases, routes or QuEST preparation. They are internal to the build tree; the
+installed interface they support is the pair of programs described here.
 
-This page maps the pipelines and major exclusivity rules. It intentionally
-does not duplicate the command-by-command reference or full file schemas in
-the user guides.
+This page describes the data flow of the workflows and their main rules. The
+options of each command and the file formats are documented in the user
+guides and references, and are not repeated here.
 
 ## IO components
 
-`quest_qsvt::io_manager` is an in-tree umbrella over four focused libraries.
-Its format registry reports HDF5 and JSON. None of these IO library targets is
-exported from the installed CMake package.
+`quest_qsvt::io_manager` groups four smaller libraries within the build tree,
+and its format registry reports HDF5 and JSON. None of these IO targets is
+exported by the installed CMake package.
 
 ### Matrix ingestion
 
@@ -32,11 +32,10 @@ reader:
    monotonicity and terminal count, checks every index bound, and constructs a
    compressed Eigen sparse matrix from triplets.
 
-The driver boundary then explicitly converts any variant alternative to a
-dense `Eigen::MatrixXcd`, because current block-encoding and solve construction
-use that representation. Sparse ingestion therefore reduces external storage
-and preserves a common error path; it does not promise sparse simulation all
-the way through QSVT.
+The driver then converts whichever alternative was read into a dense
+`Eigen::MatrixXcd`, the representation used to construct block encodings and
+solves. Reading sparse matrices therefore saves space in the input files and
+shares the error handling, but the simulation itself is not sparse.
 
 Matrix errors use the tagged `Error` variant. `IoError` distinguishes file/open
 and generic read failures; `H5SparseError` distinguishes group, format, shape,
@@ -55,17 +54,17 @@ here is HDF5.
   minimum order.
 
 Classic input is recognized by its angle field and must carry a supported
-convention tag. Parsing immediately calls the convention-specific phase
-factory, so the returned alternative is already non-empty and finite rather
-than a tagged but unchecked vector. Generalized input accepts `phi` and `psi`;
-obsolete `theta` or `lambda` fields are rejected with an explicit migration
-message. Polynomial bases remain strong enum alternatives and are converted by
-the driver before synthesis.
+convention tag. The parser calls the phase factory for that convention at once,
+so the value returned has already been checked to be non-empty and finite.
+Generalized input uses `phi` and `psi`; the obsolete `theta` and `lambda` fields
+are rejected with a message explaining the change. Polynomial bases remain
+enumerated values and are converted by the driver before synthesis.
 
-Glaze supplies structural parsing, while semantic errors are returned as
-diagnostic strings. The driver performs the later route-specific checks: equal
-generalized-array lengths, polynomial finiteness/contractivity/parity,
-multiplication compatibility, and classic-versus-generalized payload support.
+Glaze parses the structure, and semantic errors are returned as messages. The
+driver then makes the checks that depend on the route: equal lengths of the
+generalized arrays; finiteness, contractivity and parity of polynomials;
+compatibility with the multiplication route; and whether the payload suits the
+classic or the generalized method.
 
 ### State vectors
 
@@ -96,33 +95,36 @@ layouts, guarantees, and route contract.
 `BlockEncodingIoError` distinguishes file/open, missing group/dataset/metadata,
 invalid metadata, inconsistent shapes, and read/write failures.
 
-### Vendored inverse catalog
+### Vendored inverse catalogue
 
-`PennylaneInverseCatalog` exposes immutable inverse-polynomial families. A
-selection validates the positive finite matrix condition number and one of the
-supported requested error buckets, chooses the smallest catalog `kappa` bucket
-that covers the condition number, and returns candidates from the requested
-accuracy toward progressively looser supported errors.
+`PennylaneInverseCatalog` provides immutable families of inverse polynomials. A
+selection checks that the condition number of the matrix is positive and finite
+and that the requested error bucket is supported, chooses the smallest
+condition-number bucket covering the matrix, and returns candidates from the
+requested accuracy towards progressively looser ones.
 
-The shared driver helper tries candidates in that explicit order. If NLFT
-synthesis fails, it logs the relaxation path and retries the next family; an
-exhausted selection remains an error. Each family carries exact coefficients,
-degree, and the reciprocal scale needed to reconstruct a physical solution.
-An explicit QSP input takes precedence, and a simultaneously supplied inverse
-error option is reported as ignored.
+The shared driver code tries the candidates in that order: if NLFT synthesis
+fails, it logs the relaxation and tries the next family, and reports an error
+once all are exhausted. Each family carries its exact coefficients, its degree
+and the reciprocal scale needed to reconstruct a physical solution. Explicit
+QSP input takes precedence, and an inverse error option given at the same time
+is reported as ignored.
 
 ## Shared driver infrastructure
 
-`cli_driver` owns common postselection parsing, polynomial construction and
-basis conversion, inverse selection/retry, dense matrix conversion, and error
-labels. `QuestEnvGuard` initializes QuEST only when no environment is active
-and registers process-exit finalization. It neither owns prepared resources nor
-allows them to outlive the active environment: each workflow's local Qureg and
-prepared owners are destroyed before the run returns.
+`cli_driver` contains the code common to both programs: parsing of
+postselection modes, construction and basis conversion of polynomials,
+selection of and retries within the inverse catalogue, conversion to dense
+matrices, and error labels. `QuestEnvGuard` initialises QuEST only if no
+environment is active, and arranges for it to be finalised when the process
+exits. It owns no prepared resources and does not let them outlive the
+environment: each workflow destroys its registers and prepared objects before
+returning.
 
-The executable parsers use CLI11 for syntactic checks and mutual exclusions,
-then build a typed `CliConfig`. The library entry points repeat important
-workflow validation so a programmatic caller cannot bypass parser policy.
+The programs use CLI11 for syntax and mutually exclusive options, and then
+build a typed `CliConfig`. The library entry points repeat the important
+checks, so that a caller using the library directly cannot bypass the rules
+enforced by the parser.
 
 ## QSVT driver
 
@@ -150,26 +152,26 @@ parse config
   -> optionally write normalized state and/or reconstructed solution
 ```
 
-The parser requires exactly one of a right-hand-side state file or an initial
-state preset. The QSP input is optional: omission selects the catalog from the
-measured condition number. Custom solve input must carry the scale needed to
-undo its reciprocal polynomial unless a catalog family supplies that scale.
-The workflow currently rejects rectangular, singular, and numerically
-rank-deficient systems rather than presenting a least-squares interpretation.
+The parser requires exactly one of a right-hand-side state file and an initial
+state preset. QSP input is optional; without it, a catalogue family is chosen
+from the measured condition number. Explicit input must supply the scale
+needed to undo its reciprocal polynomial, which a catalogue family provides
+itself. Rectangular, singular and numerically rank-deficient systems are
+currently rejected rather than given a least-squares interpretation.
 
-Classic construction prepares the immutable standard circuit with the generic
-executor. Generalized construction prepares the staged transform, and the
-solve path deliberately leaves its successful postselected register
-subnormalised. It extracts that logical block and reconstructs the physical
-solution from the retained right-hand-side norm, source singular-value scale,
-catalog/custom reciprocal scale, logical layout, and original column
-dimension. The absolute success mass is therefore preserved through
-extraction instead of being erased by conditioning. Conditioning is an
-`embedded`-workflow option, not a solve step.
+The classic method prepares the immutable standard circuit with the general
+executor, and the generalized method prepares the staged transform. In `solve`,
+the postselected register is left unnormalized after a successful run; the
+logical block is extracted and the physical solution reconstructed from the
+norm of the right-hand side, the scale of the source singular values, the
+reciprocal scale of the catalogue or explicit input, the logical layout and the
+original number of columns. The absolute success probability is thus carried
+through the extraction rather than lost by conditioning, which is available
+only in the `embedded` workflow.
 
 ### `embedded`
 
-The embedded workflow exposes the raw register boundary:
+The embedded workflow gives direct access to the raw register:
 
 ```text
 parse config
@@ -183,107 +185,109 @@ parse config
   -> optionally write final raw register amplitudes
 ```
 
-Exactly one of `--matrix` and `--embedded-operator-file` is required. Exactly
-one of full `--state-file`, logical `--data-state-file`, and `--init-state` is
-required. The explicit QSP input is mandatory. A full state must match the
-physical register; a data state is padded and embedded through the transform's
-input layout. A preset initializes the raw register directly.
+Exactly one of `--matrix` and `--embedded-operator-file` is required, as is
+exactly one of the full `--state-file`, the logical `--data-state-file` and
+`--init-state`, and explicit QSP input is mandatory. A full state must match the
+physical register, a data state is padded and embedded according to the input
+layout of the transform, and a preset initialises the raw register directly.
 
-Classic QSVT rejects odd/even postselection. Generalized input resolves
-`Auto`, direct Hermitian, Hermitianized, or multiplication through the admitted
-controls and parity rules; the parser's strategy string does not force an
-invalid route past the transform factory.
+Classic QSVT rejects odd and even postselection. For generalized input, `Auto`,
+direct Hermitian, Hermitianized or multiplication is resolved from the
+validated controls and the parity rules; the strategy named on the command line
+cannot force an invalid route past the transform factory.
 
 ### MPI policy
 
-All ranks execute the same application path and prepare rank-local resources;
-non-root logs are disabled. The QSVT driver currently rejects the complete
-`solve` workflow under distributed MPI because solution reconstruction needs a
-full-state gather. It also rejects either output-state option and verbose
-full-state reporting in any distributed workflow until rank-safe gather/write
-support exists. An embedded run without those features may use the executor's
-distributed path, subject to node-local dense-application limits.
+Every rank runs the same code and prepares its own resources, and only the root
+rank logs. Under MPI the QSVT driver currently rejects the `solve` workflow,
+since reconstructing the solution needs the full state to be gathered, and in
+any distributed workflow it rejects both output options and verbose reporting of
+the full state, until gathering and writing can be done safely across ranks.
+An embedded run without these features may use the executor's distributed
+path, within the limits on dense operations local to each node.
 
 ## Hadamard driver
 
-`hadamard_test_bin` always loads two normalized state inputs, `psi` and `phi`,
-and selects one of three workflows. The coherent overlap implementation owns
-prepared state loaders, the controlled circuit or staged transform, branch
-projection resources, real/imaginary readout programs, and QuEST scratch
-registers in one move-only prepared workflow. It reports absolute and retained-
-mass-conditional probabilities separately.
+`hadamard_test_bin` always loads two normalized states, `psi` and `phi`, and
+runs one of three workflows. The coherent overlap computation holds the
+prepared state loaders, the controlled circuit or staged transform, the
+resources for projecting a branch, the programs reading the real and imaginary
+parts, and QuEST scratch registers, in a single prepared object that can be
+moved but not copied. Absolute probabilities and probabilities conditional on
+the retained branch are reported separately.
 
 ### `standard`
 
-The standard overlap path creates an immutable identity circuit of the state
-dimension and passes it to `run_overlap()`. The Hadamard layer coherently loads
-`phi` and `psi` on opposite interferometer branches, applies the controlled
-unitary, and performs real and imaginary readout. The executable never needs a
-matrix or phase payload for this mode.
+The standard workflow creates an immutable identity circuit of the dimension
+of the states and passes it to `run_overlap()`. The Hadamard layer loads `phi`
+and `psi` coherently on the two branches of the interferometer, applies the
+controlled unitary and reads out the real and imaginary parts. No matrix or
+phases are needed.
 
 ### `matvec`
 
-The matrix-vector path loads and densifies a matrix, constructs a monomial
-standard-QSVT transform for that operator, and supplies its normalization to
-the overlap workflow. Transform construction, generic preparation, and all
-state/layout checks retain their ordinary admission boundaries; the driver
-does not apply a classical matrix-vector product and then label it quantum.
+The matrix–vector workflow reads a matrix, converts it to dense form,
+constructs the standard QSVT of the monomial \f$x\f$ for it and passes its
+normalization to the overlap computation. Construction of the transform,
+preparation and all checks on states and layouts proceed as usual; the driver
+does not compute a classical matrix–vector product and present it as the
+result.
 
 ### `qsvt-inverse`
 
-The inverse-overlap path loads a full-rank square matrix and either parses an
-explicit generalized/polynomial payload or chooses an inverse catalog family
-from the measured condition number. It synthesizes and admits direct controls,
-constructs a generalized transform (odd postselection by default), and uses
-the controlled/relocated prepared-transform path so projections affect only
-the active interferometer branch.
+The inverse-overlap workflow reads a square matrix of full rank and either
+parses explicit generalized controls or a polynomial, or chooses a family from
+the inverse catalogue according to the measured condition number. It
+synthesizes and validates direct controls, constructs a generalized transform
+(with odd postselection by default), and prepares it in controlled and relocated
+form, so that the projections act only on the active branch of the
+interferometer.
 
-The explicit scale `C` participates in converting the observed signal to the
-overlap estimate; an optional solution norm supplies an additional normalized
-result. The prepared workflow preserves the probability ledger across
-postselection rather than replacing absolute success mass with a conditional
-probability. The conceptual derivation is in
-the [Hadamard guide](../guides/hadamard.md).
+The scale `C` enters the conversion of the observed signal into the overlap
+estimate, and an optional solution norm gives an additional normalized result.
+Probabilities are tracked as absolute values through the postselection rather
+than replaced by conditional ones; the derivation is given in the
+[Hadamard guide](../guides/hadamard.md).
 
-### Output and MPI behavior
+### Output and MPI behaviour
 
-The root rank prints the human summary and JSON report and may write the same
-report to a requested file. Other ranks execute the same numerical workflow
-with logging disabled. Unlike the QSVT solve driver, the Hadamard driver does
-not perform full-state solution extraction or distributed state output; its
-observable boundary is the overlap/probability report.
+The root rank prints the readable summary and the JSON report, and can write
+the latter to a file; the other ranks perform the same computation without
+logging. Unlike `qsvt_bin solve`, the Hadamard program neither extracts a
+solution from the full state nor writes states, so its only output is the
+report of overlaps and probabilities.
 
 ## Ownership and failure propagation
 
 Every IO function returns `std::expected` or an equivalent typed result. The
-drivers translate errors once at the application boundary, log context, and
-return failure. Encoding, control, transform, preparation, execution,
-postselection, and Hadamard errors retain their own structured causes rather
-than being converted into a successful default value.
+drivers translate errors once, at the top level of the program, log the
+context and return failure. Errors from encodings, controls, transforms,
+preparation, execution, postselection and the Hadamard layer keep their own
+structured causes and are never replaced by a default value.
 
-Prepared objects and Quregs are scoped inside the active-environment run.
-Output is attempted only after successful execution and, where requested,
-successful conditioning/extraction. A failed output write does not retroactively
-make preparation or simulation partial, but the executable still returns
-failure so automation cannot mistake missing output for success.
+Prepared objects and registers live within the run of the active environment.
+Output is written only after a successful execution and, where requested, a
+successful conditioning or extraction. A failure to write the output does not
+undo the preparation or simulation, but the program still exits with failure,
+so that scripts cannot mistake missing output for success.
 
-## Implementation evidence
+## Sources in the code
 
-IO behavior was checked against `src/io/{matrix_reader,json_reader,state_vector,block_encoding}`
+IO behaviour was checked against `src/io/{matrix_reader,json_reader,state_vector,block_encoding}`
 headers, implementations, and leaf CMake files, plus
-`src/io/io_manager.{hpp,cpp}`. Catalog ordering and retry behavior were checked
+`src/io/io_manager.{hpp,cpp}`. Catalogue ordering and retry behaviour were checked
 against `src/io/json_reader/src/pennylane_inverse_catalog.cpp` and
 `src/driver/common/{include/cli_driver.hpp,src/cli_driver.cpp}`.
 
 QSVT parsing and orchestration were checked against
 `src/driver/qsvt/bin/qsvt_bin.cpp`, `src/driver/qsvt/include/qsvt_driver.hpp`,
 and `src/driver/qsvt/src/{setup,polynomial,controls,build_specs,run}.cpp`.
-Hadamard behavior was checked against
+Hadamard behaviour was checked against
 `src/driver/hadamard/{bin/hadamard_bin.cpp,include/hadamard_driver.hpp,src/hadamard_driver.cpp}`
 and `src/qsvt_tools/{include/hadamard.hpp,src/hadamard.cpp}`.
 
-Focused evidence is in `test/io/`, `test/driver/{qsvt,hadamard}/`, and
-`test/qsvt_tools/hadamard/`. Those tests cover parser exclusivity, internal
-config validation, state/layout dimensions, catalog fallback, route selection,
-MPI policy, error formatting, prepared ownership, probability accounting, and
-JSON/report behavior.
+The tests are in `test/io/`, `test/driver/{qsvt,hadamard}/` and
+`test/qsvt_tools/hadamard/`. They cover mutually exclusive options, validation
+of the configuration, the dimensions of states and layouts, the catalogue
+fallback, route selection, the MPI rules, error formatting, prepared ownership,
+probability accounting and the reports.

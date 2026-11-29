@@ -176,8 +176,6 @@ class DiagonalNativeIndex final {
 using NativeResourceRef =
 		std::variant<std::monostate, DenseNativeIndex, DiagonalNativeIndex>;
 
-namespace testing {
-
 struct NativeCacheLimits final {
 	std::size_t entry_limit{std::numeric_limits<std::uint32_t>::max()};
 	std::size_t dense_max_size{std::numeric_limits<std::size_t>::max()};
@@ -188,8 +186,8 @@ struct NativeCacheLimits final {
 	bool operator==(NativeCacheLimits const&) const = default;
 };
 
+namespace testing {
 struct NativeCacheProbe;
-
 }  // namespace testing
 
 namespace native_cache_detail {
@@ -218,7 +216,7 @@ static_assert(std::is_nothrow_constructible_v<NativeLookupEntry,
 
 [[nodiscard]] inline auto validate_plan(
 		NativeCachePlan plan,
-		testing::NativeCacheLimits limits) noexcept
+		NativeCacheLimits limits) noexcept
 		-> std::expected<NativeCachePlan, NativeCacheIssue> {
 	if (plan.dense_entries > limits.entry_limit) {
 		return std::unexpected(NativeCacheIssue{
@@ -336,7 +334,7 @@ class NativeMatrixCache final {
 			ContentCatalogLimits content_catalog_limits = {})
 			-> std::expected<NativeMatrixCache, NativeCacheError> {
 		NativeMatrixCache cache{api, plan, content_catalog_limits};
-		auto limits = testing::NativeCacheLimits{};
+		auto limits = NativeCacheLimits{};
 		limits.dense_max_size = cache.dense_.max_size();
 		limits.diagonal_max_size = cache.diagonal_.max_size();
 		limits.lookup_max_size = cache.lookup_.max_size();
@@ -374,14 +372,14 @@ class NativeMatrixCache final {
 	                                  gates::Orientation orientation)
 			-> std::expected<DenseNativeIndex, NativeCacheError> {
 		return get_or_compile_dense(payload, orientation,
-		                            testing::NativeCacheLimits{});
+		                            NativeCacheLimits{});
 	}
 
 	[[nodiscard]] auto get_or_compile(circuit::DiagonalHandle const& payload,
 	                                  gates::Orientation orientation)
 			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
 		return get_or_compile_diagonal(payload, orientation,
-		                               testing::NativeCacheLimits{});
+		                               NativeCacheLimits{});
 	}
 
 	[[nodiscard]] auto diagonal_at(DiagonalNativeIndex index) const noexcept ->
@@ -568,14 +566,14 @@ class NativeMatrixCache final {
 	[[nodiscard]] static auto create_with_limits(
 			Api& api,
 			NativeCachePlan plan,
-			testing::NativeCacheLimits limits)
+			NativeCacheLimits limits)
 			-> std::expected<NativeMatrixCache, NativeCacheError> {
 		NativeMatrixCache cache{api, plan};
 		return std::move(cache).reserve(limits);
 	}
 
 	[[nodiscard]] auto reserve(
-			testing::NativeCacheLimits
+			NativeCacheLimits
 					limits) && -> std::expected<NativeMatrixCache, NativeCacheError> {
 		auto const plan = NativeCachePlan{dense_capacity_, diagonal_capacity_};
 		auto validated = native_cache_detail::validate_plan(plan, limits);
@@ -616,7 +614,7 @@ class NativeMatrixCache final {
 	                              std::size_t current,
 	                              std::size_t capacity,
 	                              std::size_t arity,
-	                              testing::NativeCacheLimits limits)
+	                              NativeCacheLimits limits)
 			const noexcept -> std::expected<void, NativeCacheIssue> {
 		if (current >= capacity) {
 			return std::unexpected(NativeCacheIssue{
@@ -681,7 +679,7 @@ class NativeMatrixCache final {
 
 	[[nodiscard]] auto get_or_compile_dense(circuit::UnitaryHandle const& payload,
 	                                        gates::Orientation orientation,
-	                                        testing::NativeCacheLimits limits)
+	                                        NativeCacheLimits limits)
 			-> std::expected<DenseNativeIndex, NativeCacheError> {
 		auto classified =
 				classify_native_request(PreparedPayloadHandle{payload}, 0U);
@@ -750,7 +748,7 @@ class NativeMatrixCache final {
 	[[nodiscard]] auto get_or_compile_diagonal(
 			circuit::DiagonalHandle const& payload,
 			gates::Orientation orientation,
-			testing::NativeCacheLimits limits)
+			NativeCacheLimits limits)
 			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
 		auto classified =
 				classify_native_request(PreparedPayloadHandle{payload}, 0U);
@@ -838,32 +836,6 @@ struct NativeCacheStorageSnapshot final {
 };
 
 struct NativeCacheProbe final {
-	struct DenseGeneration final {
-		std::uint64_t const* content_identity{};
-		std::uint64_t const* ready_identity{};
-		bool const* readiness_identity{};
-		std::uint64_t content{};
-		std::uint64_t ready{};
-		bool readiness{};
-	};
-	[[nodiscard]] static auto validate_plan(NativeCachePlan plan,
-	                                        NativeCacheLimits limits) noexcept
-			-> std::expected<NativeCachePlan, NativeCacheIssue> {
-		return native_cache_detail::validate_plan(plan, limits);
-	}
-
-	[[nodiscard]] static constexpr auto capacity_bytes(
-			NativeCacheCapacityInput input) noexcept -> NativeCacheCapacityBytes {
-		return native_cache_capacity_bytes(input);
-	}
-
-	[[nodiscard]] static auto record_capacity_bytes(
-			NativeMatrixCacheStats stats,
-			NativeCacheCapacityBytes bytes) noexcept -> NativeMatrixCacheStats {
-		native_cache_detail::record_capacity_bytes(stats, bytes);
-		return stats;
-	}
-
 	template <class Api>
 		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
 	[[nodiscard]] static auto storage_snapshot(
@@ -894,108 +866,6 @@ struct NativeCacheProbe final {
 						},
 		};
 	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto content_catalog_active(
-			NativeMatrixCache<Api> const& cache) noexcept -> bool {
-		return cache.catalog_.has_value();
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto content_catalog_backing_blocks(
-			NativeMatrixCache<Api> const& cache) noexcept -> std::size_t {
-		return cache.catalog_.has_value()
-		           ? ContentCatalogProbe::backing_blocks(*cache.catalog_)
-		           : 0U;
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto content_catalog_work(
-			NativeMatrixCache<Api> const& cache) noexcept -> ContentCatalogWork {
-		assert(cache.catalog_.has_value());
-		return ContentCatalogProbe::work(*cache.catalog_);
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto create(Api& api,
-	                                 NativeCachePlan plan,
-	                                 NativeCacheLimits limits)
-			-> std::expected<NativeMatrixCache<Api>, NativeCacheError> {
-		return NativeMatrixCache<Api>::create_with_limits(api, plan, limits);
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto get_or_compile(
-			NativeMatrixCache<Api>& cache,
-			circuit::UnitaryHandle const& payload,
-			gates::Orientation orientation,
-			NativeCacheLimits limits)
-			-> std::expected<DenseNativeIndex, NativeCacheError> {
-		return cache.get_or_compile_dense(payload, orientation, limits);
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto get_or_compile(
-			NativeMatrixCache<Api>& cache,
-			circuit::DiagonalHandle const& payload,
-			gates::Orientation orientation,
-			NativeCacheLimits limits)
-			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
-		return cache.get_or_compile_diagonal(payload, orientation, limits);
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	static void set_logical_capacities(NativeMatrixCache<Api>& cache,
-	                                   NativeCachePlan plan,
-	                                   std::size_t lookup) noexcept {
-		cache.dense_capacity_ = plan.dense_entries;
-		cache.diagonal_capacity_ = plan.diagonal_entries;
-		cache.lookup_capacity_ = lookup;
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto dense_generation(
-			NativeMatrixCache<Api> const& cache,
-			DenseNativeIndex index) noexcept -> DenseGeneration {
-		auto const& entry = cache.dense_[index.value()];
-		return DenseGeneration{
-				.content_identity = std::addressof(entry.content_generation),
-				.ready_identity = std::addressof(entry.ready_generation),
-				.readiness_identity = std::addressof(entry.ready),
-				.content = entry.content_generation,
-				.ready = entry.ready_generation,
-				.readiness = entry.ready,
-		};
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	[[nodiscard]] static auto dense_matrix(NativeMatrixCache<Api> const& cache,
-	                                       DenseNativeIndex index) noexcept ->
-			typename Api::CompMatrix const& {
-		return cache.dense_at(index);
-	}
-
-	[[nodiscard]] static auto add_stat(
-			NativeMatrixCacheStats stats,
-			std::size_t NativeMatrixCacheStats::* field,
-			std::size_t amount) noexcept -> NativeMatrixCacheStats {
-		native_cache_detail::add_stat(stats, field, amount);
-		return stats;
-	}
-
-	template <class Api>
-		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
-	inline static constexpr bool publication_types_nothrow =
-			NativeMatrixCache<Api>::publication_types_nothrow;
 };
 
 }  // namespace testing

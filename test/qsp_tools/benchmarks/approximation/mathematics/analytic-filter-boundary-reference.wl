@@ -1,3 +1,0 @@
-(* Public-formula reference, evaluated with Mathematica 15.0.1 at 80 digits.
-   Exact algebraic checks and numerical references are distinguished. *)
-ClearAll[y,z,cheb]; cheb[p_,n_]:=With[{v=Expand[z^n(p/.y->(z+1/z)/2)]},Table[If[j==0,1,2]Coefficient[v,z,n+j],{j,0,n}]]; p=ChebyshevT[2,(2y^2-1-1/4096)/(1-1/4096)]/ChebyshevT[2,-(1+1/4096)/(1-1/4096)]; w=1-2 ArcCos[31/32]/Pi-4/Pi Sum[Sin[j ArcCos[31/32]]Exp[-j^2/16]ChebyshevT[j,y]/j,{j,2,4,2}];ExportString[<|"isolated_degree4_gap1over64_exact"->ToString[InputForm[cheb[p,4]]],"endpoint_window_degree4_halfwidth31over32_smoothing2"->(ToString[InputForm[N[#,80]]]&/@cheb[w,4]),"classification"->"exact rational isolated coefficients and80digit endpoint window references"|>,"RawJSON"]

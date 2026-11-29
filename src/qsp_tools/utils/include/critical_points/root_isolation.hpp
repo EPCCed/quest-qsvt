@@ -39,7 +39,7 @@ enum struct UnresolvedReason : std::uint8_t {
 /** @brief Unvalidated input accepted by RootIsolationConfig::create. */
 template <interval_real T>
 struct RootIsolationOptions {
-	T target_width{T{1e-10}};
+	T target_width{static_cast<T>(1e-10)};
 	std::size_t max_work_items{8192};
 	std::size_t max_depth{50};
 	std::size_t max_iterations{1000};

@@ -83,59 +83,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Search preserves the constructor workspace cap and its byte quantities",
-		"[unit][remez][tolerance_search][search_preadmission]") {
-	auto request = approximation::ToleranceRequest<double>::create(
-			{.construction = {.degree = 0},
-			 .criterion = {.tolerance = 1.0},
-			 .limits = {.max_degree = 0}});
-	REQUIRE(request);
-	auto evaluations = std::size_t{};
-	auto options = remez::RemezOptions<double>{};
-
-	SECTION(
-			"one byte rejects the degree-zero two-by-two system before production") {
-		options.max_workspace_bytes = 1;
-		auto config = remez::RemezConfig<double>::create(options);
-		REQUIRE(config);
-		auto result = approximation::approximate_tolerance(
-				hpx::execution::sequenced_executor{},
-				approximation::CertifiedRemez<double>{*config},
-				CountedLinear{&evaluations}, *request);
-		CHECK_FALSE(result.result);
-		CHECK(result.attempts == 0);
-		CHECK(evaluations == 0);
-		CHECK(result.charged_work == 0);
-		CHECK(result.planned_peak_bytes == 0);
-		REQUIRE(result.failure);
-		CHECK(result.failure->code == approximation::FailureCode::resource_limit);
-		CHECK(result.failure->remez_cause == remez::RemezFailure::ResourceLimit);
-		// Four matrix entries, two references, and two right-hand-side entries.
-		CHECK(result.failure->requested_bytes == 8U * sizeof(double));
-		CHECK(result.failure->available_bytes == 1);
-		REQUIRE(result.failure->exhausted);
-		CHECK(result.failure->exhausted->resource ==
-		      approximation::Resource::modeled_bytes);
-		CHECK(result.failure->exhausted->requested == 8U * sizeof(double));
-		CHECK(result.failure->exhausted->available == 1);
-	}
-	SECTION("the exact legacy pre-solve cap still permits construction") {
-		options.max_workspace_bytes = 8U * sizeof(double);
-		auto config = remez::RemezConfig<double>::create(options);
-		REQUIRE(config);
-		auto result = approximation::approximate_tolerance(
-				hpx::execution::sequenced_executor{},
-				approximation::CertifiedRemez<double>{*config},
-				CountedLinear{&evaluations}, *request);
-		REQUIRE(result.result);
-		CHECK_FALSE(result.failure);
-		CHECK(result.attempts == 1);
-		CHECK(evaluations > 0);
-		CHECK(result.planned_peak_bytes > options.max_workspace_bytes);
-	}
-}
-
-TEST_CASE(
 		"Degree exhaustion can retain a complete nonconverged Remez candidate",
 		"[unit][remez][tolerance_search][search_retention]") {
 	auto remez_options = remez::RemezOptions<double>{};

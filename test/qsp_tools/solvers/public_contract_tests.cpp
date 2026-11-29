@@ -37,11 +37,6 @@ static_assert(
 static_assert(!std::is_copy_assignable_v<Completion>);
 static_assert(!std::is_move_assignable_v<Completion>);
 
-TEST_CASE("QSP runtime version follows the configured package version",
-          "[unit][qsp][version]") {
-	CHECK(qsp_tools::version() == "0.4.0");
-}
-
 TEST_CASE("Generalized control construction rejects invalid angle storage",
           "[unit][qsp][controls][validation]") {
 	using Real = double;

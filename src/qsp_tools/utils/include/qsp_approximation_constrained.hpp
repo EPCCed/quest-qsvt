@@ -304,7 +304,7 @@ auto solve(FixedDegreeRequest<double> const& request,
 			output.sampled_maximum =
 					SampledMaximum<double>{fitting_max, fitting_samples};
 			if (!violated)
-				return std::move(output);
+				return output;
 			// Cold restart after adding at most one witness from each fitting piece
 			// and from the global bound domain. No implicit rescaling or retry.
 		}

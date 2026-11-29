@@ -26,7 +26,7 @@ void check_linear_sine(Executor const& executor) {
 	REQUIRE(result->coefficients().size() == 2);
 	CHECK(std::abs(result->coefficients()[0]) < 1e-10);
 	// Independent equioscillation solution: cos(a)=c and
-	// sin(a)-a*c=c-sin(1), 0<a<1. See barycentric-output-oracles.wl.
+	// sin(a)-a*c=c-sin(1), 0<a<1.
 	CHECK(std::abs(result->coefficients()[1] -
 	               0.46875 * 0.88060405438812856099111530564484889) < 1e-10);
 	CHECK(result->method() == "barycentric_remez");

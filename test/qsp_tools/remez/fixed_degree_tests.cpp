@@ -170,7 +170,7 @@ TEST_CASE("Point callable results convert to the requested scalar precision",
 	auto evaluations = std::size_t{};
 	auto function = [&evaluations](float x) -> double {
 		++evaluations;
-		return 0.25 * x;
+		return 0.25 * static_cast<double>(x);
 	};
 	static_assert(approximation::PointFunction<decltype(function), float>);
 	static_assert(!remez::CertifyingRemezFunction<decltype(function), float>);

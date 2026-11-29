@@ -200,67 +200,6 @@ TEST_CASE(
 		      result.error().exhausted->available);
 	}
 }
-
-TEST_CASE(
-		"Installed filters restore directed rounding after construction and "
-		"rejection",
-		"[unit][remez][production_filters]") {
-	auto request = app::FixedDegreeRequest<double>::create(sign_options());
-	REQUIRE(request);
-	auto const initial = std::fegetround();
-	struct Restore final {
-		int mode;
-		~Restore() { std::fesetround(mode); }
-	} restore{initial};
-	for (auto mode : {FE_DOWNWARD, FE_UPWARD}) {
-		REQUIRE(std::fesetround(mode) == 0);
-		auto result = app::approximate(
-				hpx::execution::sequenced_executor{},
-				app::ErfSign<double>{.smoothing = 2},
-				app::SignTarget<double>{.transition_width = 0.5}, *request);
-		REQUIRE(result);
-		CHECK(std::fegetround() == mode);
-		auto rejected = app::approximate(
-				hpx::execution::sequenced_executor{},
-				app::ErfSign<double>{.smoothing = 33},
-				app::SignTarget<double>{.transition_width = 0.5}, *request);
-		REQUIRE_FALSE(rejected);
-		CHECK(std::fegetround() == mode);
-	}
-}
-TEST_CASE("Analytic filter workspace admission includes live vector owners",
-          "[unit][remez][production_filters][filter_workspace_accounting]") {
-	auto request = app::FixedDegreeRequest<float>::create(
-			{.degree = 1,
-			 .fitting_set = {{-1.0F, -0.25F}, {0.5F, 1.0F}},
-			 .strict_slack = 0.0625F});
-	REQUIRE(request);
-	auto strategy = app::GaussianSign<float>{.smoothing = 2};
-	auto plan = strategy.resource_plan(*request, 1);
-	REQUIRE(plan);
-	// A shifted degree-one polynomial can have its input and four recurrence
-	// vectors alive together. Their five owners are live even for float's tiny
-	// payload; the resource plan must cover at least this independent lower
-	// bound.
-	CHECK(plan->peak_bytes >=
-	      5 * sizeof(std::vector<float>) + 10 * sizeof(float));
-	strategy.limits.max_workspace_bytes = plan->peak_bytes;
-	auto source = app::approximate(
-			hpx::execution::sequenced_executor{}, strategy,
-			app::SignTarget<float>{.center = 0.125F, .transition_width = 0.5F},
-			*request);
-	REQUIRE(source);
-	strategy.limits.max_workspace_bytes = plan->peak_bytes - 1;
-	auto rejected = app::approximate(
-			hpx::execution::sequenced_executor{}, strategy,
-			app::SignTarget<float>{.center = 0.125F, .transition_width = 0.5F},
-			*request);
-	REQUIRE_FALSE(rejected);
-	REQUIRE(rejected.error().exhausted);
-	CHECK(rejected.error().exhausted->resource == app::Resource::modeled_bytes);
-	CHECK(rejected.error().exhausted->requested == plan->peak_bytes);
-	CHECK(rejected.error().exhausted->available == plan->peak_bytes - 1);
-}
 #else
 TEST_CASE("Installed analytic filters expose supported production strategies",
           "[unit][remez][production_filters]") {

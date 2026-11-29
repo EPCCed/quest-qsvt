@@ -16,9 +16,6 @@
 namespace qsvt_tools::backend::quest::detail {
 
 struct NumericalProofAccess;
-namespace testing {
-struct UnitaryProofProbe;
-}  // namespace testing
 
 enum class PreparedValueIssue : std::uint8_t {
 	invalid_axis,
@@ -121,7 +118,6 @@ class UnitaryProof final {
 	                                  ProjectorCoefficients const&,
 	                                  ProofContext const&)
 			-> std::expected<UnitaryProof, ProofIssue>;
-	friend struct testing::UnitaryProofProbe;
 	friend struct NumericalProofAccess;
 	friend class UnitaryCertificate;
 };
@@ -152,29 +148,6 @@ class UnitaryProof final {
                                          ProjectorCoefficients const&,
                                          ProofContext const&)
 		-> std::expected<UnitaryProof, ProofIssue>;
-
-namespace testing {
-
-struct ProjectorProofTerms final {
-	double diagonal_subtraction{};
-	double without_diagonal_subtraction{};
-	double required_epsilon{};
-};
-
-struct UnitaryProofProbe final {
-	[[nodiscard]] static auto uncertified(UnitaryProof proof) noexcept
-			-> UnitaryProof;
-};
-
-[[nodiscard]] auto projector_proof_terms(std::size_t dimension,
-                                         double antihermitian,
-                                         double idempotence,
-                                         double max_entry,
-                                         double max_row_norm,
-                                         ProjectorCoefficients const&)
-		-> std::expected<ProjectorProofTerms, ProofIssue>;
-
-}  // namespace testing
 
 [[nodiscard]] auto prepare_hadamard() noexcept -> PreparedCompMatr1;
 [[nodiscard]] auto prepare_t(gates::Orientation) noexcept -> PreparedDiagMatr1;

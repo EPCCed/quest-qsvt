@@ -1,9 +1,9 @@
 # File formats
 
-The drivers accept HDF5 for matrices, states, and serialized block encodings,
-and JSON for phases, generalized controls, and polynomial definitions. Reader
-validation establishes structural integrity. Transform and workflow factories
-then add normalization, geometry, parity, numerical, and route checks.
+The programs read matrices, states and serialized block encodings from HDF5, and
+phases, generalized controls and polynomials from JSON. The readers check the
+structure of the files; the transform and workflow factories then check
+normalization, geometry, parity, numerical properties and the route.
 
 ## Matrix HDF5
 
@@ -16,8 +16,8 @@ All matrix files use a root `/matrix` group with these attributes:
 | `format` | string, optional | `dense`, `csr`, or `csc`. |
 
 The reader returns a variant of dense or Eigen sparse matrices over `float`,
-`double`, `complex<float>`, and `complex<double>`. Drivers explicitly densify
-that result before current block-encoding construction.
+`double`, `complex<float>`, and `complex<double>`. The programs convert
+the result to a dense matrix before constructing a block encoding.
 
 ### Dense representation
 
@@ -54,14 +54,14 @@ integer vectors. HDF5 may convert a compatible stored integer type during that
 read, but the reader implements no second signed-64-bit read or fallback and
 does not preserve a 64-bit index width.
 
-### Matrix dtype behavior
+### Matrix dtype behaviour
 
 Canonical names are `float32`, `float64`, `complex64`, and `complex128`. The
 current parser also recognizes short aliases by substring (`f4`, `f8`, `c8`,
 and `c16`) and the real names `real32`/`real64`. Any value not recognized as
 complex-128, complex-64, or real-32 follows the reader's real-64 fallback.
 Producers should write a canonical name; the fallback is compatibility
-behavior, not a recommendation to invent dtype strings.
+behaviour, not a recommendation to invent dtype strings.
 
 Matrix failures use the `Error` variant. `IoError` covers file/open and generic
 read failures. `H5SparseError` covers missing group, representation detection,
@@ -77,7 +77,7 @@ A state file contains one one-dimensional dataset:
 
 The dataset must carry both attributes:
 
-| Attribute | Type | Contract |
+| Attribute | Type | Requirement |
 |---|---|---|
 | `length` | signed 64-bit integer | Nonnegative and exactly equal to the dataset extent. |
 | `dtype` | string | `complex128`/`c16` or `real64`/`float64`/`f8`, case-insensitive. |
@@ -179,14 +179,14 @@ Reader failures are diagnostic strings because Glaze structural errors and
 phase-factory semantic errors share one result. Applications should treat the
 text as human diagnostics rather than a stable machine-readable enum.
 
-## Vendored inverse catalog
+## Vendored inverse catalogue
 
-The catalog contains 21 families formed from \f$\kappa\f$ values
+The catalogue contains 21 families formed from \f$\kappa\f$ values
 `5`, `50`, `100`, `250`, `500`, `1000`, and `1500`, each with error buckets
 `0.001`, `0.01`, and `0.1`. Selection requires a positive finite measured
-condition number and one supported error value (matched within the catalog's
+condition number and one supported error value (matched within the catalogue's
 numeric tolerance). It chooses the smallest covering \f$\kappa\f$ and exposes
-candidates from the requested error toward looser buckets.
+candidates from the requested error towards looser buckets.
 
 Each family records coefficients, degree, error, \f$\kappa\f$, and reciprocal
 scale. Drivers retry only after synthesis failure and never change the selected
@@ -195,5 +195,5 @@ candidates fail synthesis, the workflow fails explicitly.
 
 The canonical source dataset is installed under
 `share/quest_qsvt/pennylane/inverse/inverse.h5`. Generated compiled tables are
-the runtime selection source; the catalog verification target regenerates them
+the runtime selection source; the catalogue verification target regenerates them
 in a temporary directory from the dataset and compares exact output.

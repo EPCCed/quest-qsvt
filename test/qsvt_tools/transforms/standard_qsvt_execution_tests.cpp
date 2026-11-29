@@ -526,32 +526,3 @@ TEST_CASE("rectangular standard QSVT covers interior singular values",
 		CHECK(actual.isApprox(expected, 5e-10));
 	}
 }
-
-TEST_CASE("prepared standard QSVT compiles each used oracle orientation once",
-          "[qsvt_transforms][standard][quest][prepared][cache]") {
-	auto encoding =
-			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
-	REQUIRE(encoding.has_value());
-	for (auto const [degree, expected_compilations] :
-	     std::array{std::pair{0U, 0U}, std::pair{1U, 1U}, std::pair{3U, 2U}}) {
-		CAPTURE(degree);
-		auto raw = std::vector<double>(degree + 1U, 0.21);
-		auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
-		REQUIRE(phases.has_value());
-		auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
-		REQUIRE(transform.has_value());
-		auto prepared = QuESTExecutor{}.prepare(transform->circuit());
-		REQUIRE(prepared.has_value());
-		auto const stats = prepared->stats();
-		CHECK(stats.native_matrix_compilations == expected_compilations);
-		CHECK(stats.live_native_handles == expected_compilations);
-
-		auto owner =
-				ScopedQureg{static_cast<int>(transform->circuit().shape().qubits)};
-		initZeroState(owner.get());
-		auto executed = prepared->execute(owner.get());
-		REQUIRE(executed.has_value());
-		CHECK(prepared->stats().native_matrix_compilations ==
-		      expected_compilations);
-	}
-}

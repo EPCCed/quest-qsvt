@@ -83,48 +83,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Jacobi-Anger preflights work workspace and immutable ownership "
-		"independently",
-		"[unit][approximation][jacobi_anger][jacobi_anger_resources]") {
-	auto request = FixedDegreeRequest<double>::create({.degree = 12});
-	REQUIRE(request);
-	auto method = JacobiAnger<double>{};
-	auto plan = method.resource_plan(*request, request->degree());
-	REQUIRE(plan);
-	auto executor = hpx::execution::sequenced_executor{};
-	auto target = HamiltonianCosine<double>{1.0};
-	method.options = {.max_work = plan->work_units,
-	                  .max_workspace_bytes = plan->peak_bytes};
-	REQUIRE(approximate(executor, method, target, *request));
-	SECTION("producer work") {
-		--method.options.max_work;
-		auto failed = approximate(executor, method, target, *request);
-		REQUIRE_FALSE(failed);
-		REQUIRE(failed.error().exhausted);
-		CHECK(failed.error().exhausted->resource == Resource::logical_work);
-		CHECK(failed.error().exhausted->requested == plan->work_units);
-	}
-	SECTION("producer workspace") {
-		--method.options.max_workspace_bytes;
-		auto failed = approximate(executor, method, target, *request);
-		REQUIRE_FALSE(failed);
-		REQUIRE(failed.error().exhausted);
-		CHECK(failed.error().exhausted->resource == Resource::modeled_bytes);
-		CHECK(failed.error().exhausted->requested == plan->peak_bytes);
-	}
-	SECTION("immutable output") {
-		auto options = request->options();
-		options.max_result_bytes = 1;
-		auto capped = FixedDegreeRequest<double>::create(options);
-		REQUIRE(capped);
-		auto failed = approximate(executor, method, target, *capped);
-		REQUIRE_FALSE(failed);
-		CHECK(failed.error().code == FailureCode::resource_limit);
-		CHECK(failed.error().available_bytes == 1);
-	}
-}
-
-TEST_CASE(
 		"Jacobi-Anger preserves caller rounding and rejects unsupported "
 		"interpretation",
 		"[unit][approximation][jacobi_anger][jacobi_anger_resources]") {

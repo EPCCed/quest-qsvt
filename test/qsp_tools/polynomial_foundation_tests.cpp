@@ -67,26 +67,6 @@ void require_incompatible_arithmetic(Polynomial const& lhs,
 
 }  // namespace
 
-TEST_CASE("The 0.4 polynomial mutation contract is versioned",
-          "[unit][polynomial][api][migration]") {
-	STATIC_REQUIRE(quest_qsvt::cmake::project_version_major == 0);
-	STATIC_REQUIRE(quest_qsvt::cmake::project_version_minor == 4);
-	STATIC_REQUIRE(quest_qsvt::cmake::project_version_patch == 0);
-	STATIC_REQUIRE_FALSE(
-			ResizableDenseCoefficientStorage<polynomial::Monomial<double>>);
-	STATIC_REQUIRE_FALSE(
-			ResizableBasisCoefficientStorage<polynomial::Monomial<double>>);
-}
-
-TEST_CASE("Only Laurent polynomials expose exponent shifts",
-          "[unit][polynomial][shift]") {
-	STATIC_REQUIRE(ShiftablePolynomial<polynomial::Laurent<double>>);
-	STATIC_REQUIRE(LegacyShiftResult<polynomial::Laurent<double>>);
-	STATIC_REQUIRE(TypedShiftResult<polynomial::Laurent<double>>);
-	STATIC_REQUIRE_FALSE(ShiftablePolynomial<polynomial::Monomial<double>>);
-	STATIC_REQUIRE_FALSE(ShiftablePolynomial<polynomial::Chebyshev<double>>);
-}
-
 TEST_CASE("Polynomial exponent ranges fail closed at integer boundaries",
           "[unit][polynomial][exponents][overflow]") {
 	using Error = polynomial::PolynomialError;

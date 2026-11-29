@@ -519,12 +519,6 @@ inline constexpr auto validation_dispatch =
 
 }  // namespace
 
-auto testing::projector_issue_as_instruction(ScratchIssue const& issue,
-                                             std::size_t instruction) noexcept
-		-> InstructionIssue {
-	return scratch_issue_as_instruction(issue, instruction);
-}
-
 auto checked_instruction(LoweredProgram const& program,
                          std::size_t instruction_index) noexcept
 		-> std::expected<InstructionView, InstructionIssue> {

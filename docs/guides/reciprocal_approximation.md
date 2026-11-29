@@ -1,79 +1,81 @@
 # Reciprocal approximation
 
-Include `qsp_approximation_reciprocal.hpp` through the installed
-`quest_qsvt::qsp_utils` target. In `qsp_tools::approximation`,
-`SunderhaufReciprocal<Real>` and `WindowedInverse<Real>` are explicit
-fixed-degree strategies for `ReciprocalTarget<Real>{.gap = g}`. They use the
-same immutable approximation, tolerance-search, and synthesis boundaries as
-the [general approximation interface](qsp_synthesis.md). Defaults remain
-unchanged; neither method is selected automatically.
+`qsp_approximation_reciprocal.hpp`, part of the installed
+`quest_qsvt::qsp_utils` target, provides two fixed-degree strategies in
+`qsp_tools::approximation` for the target `ReciprocalTarget<Real>{.gap = g}`:
+`SunderhaufReciprocal<Real>` and `WindowedInverse<Real>`. They return the same
+immutable approximation, and take part in tolerance search and synthesis in the
+same way, as the other methods described in [QSP synthesis](qsp_synthesis.md).
+Neither is selected automatically.
 
-## Physical promise and normalization
+## Domain and normalization
 
-The physical domain is [-R,R], with R>0 and a physical gap 0<g<R.
-The two ordered fitting intervals must lie in [-R,-g] and [g,R]; contained
-subintervals and singletons are allowed. The target is 1/x in the physical
-variable x. Nonzero map centers are unsupported even when parity is
-unrestricted: shifting the map would change the inverse being approximated.
+The physical domain is [-R,R], with R>0, and the gap is 0<g<R. The two
+ordered fitting intervals must lie within [-R,-g] and [g,R]; smaller
+intervals and single points are allowed. The target is 1/x in the physical
+variable x. A map with a non-zero centre is not supported, even with
+unrestricted parity, because shifting the map would change the inverse being
+approximated.
 
-The stored Chebyshev coefficients use y=x/R and are exactly odd. The requested
+The stored Chebyshev coefficients refer to y=x/R and are exactly odd. The
 degree must be positive and odd, with odd or unrestricted parity. With
-normalization M>0 and positive strict slack eta<1, the stored polynomial q
-represents s/x, where s=(1-eta)/M. Physical division by R is part of construction
-and is independent of this output scaling.
+normalization M>0 and strict slack 0<eta<1, the stored polynomial q represents
+s/x, where s=(1-eta)/M; the division by R belongs to the construction and is
+independent of this scaling.
 
-The immutable result retains the request, physical map, fitting set,
-normalization/slack, required admission margin, actual polynomial degree,
-method name, and native producing/stored precision. Construction reports no
-uniform fitting bound, minimax gap, or sampled error. Explicit tolerance search
-can add a sampled criterion observation; it cannot turn that observation into
-a proof.
+The result records the request, the physical map, the fitting set, the
+normalization and slack, the required admission margin, the degree actually
+attained, the method name and the native precisions of construction and
+storage. Construction reports no uniform fitting bound, minimax gap or sampled
+error. A tolerance search can add a sampled observation, but this does not
+become a proof.
 
-## Two constructions
+## The two constructions
 
-`SunderhaufReciprocal<Real>` implements the odd degree-2n-1 formula of
+`SunderhaufReciprocal<Real>` implements the odd polynomial of degree 2n-1 of
 [Sünderhauf et al., Theorem 1 and Section III](https://arxiv.org/abs/2507.15537).
-For a=g/R its exact polynomial has absolute inverse error
+With a=g/R, the exact polynomial has absolute error
 
 \f[
 E_{\mathrm{abs}}=\frac{(1-a)^n}{R\,a(1+a)^{n-1}}
 \f]
 
-on the full gapped set. This is an absolute-minimax theorem for the exact
-formula. It does not certify the rounded stored coefficients, residual error,
-central-gap growth, or complex-disc admissibility. The implementation uses a
-scaled Chebyshev recurrence and backward coefficient division, avoiding
-pointwise subtraction followed by division near zero. Evaluation uses Clenshaw.
+in the inverse on the whole gapped set. This minimax result concerns the exact
+formula; it does not cover the rounded stored coefficients, the residual error,
+the growth inside the central gap or admissibility on the complex disc. The
+implementation uses a scaled Chebyshev recurrence followed by division of the
+coefficients, rather than pointwise subtraction and division near zero, and
+evaluates by Clenshaw's method.
 
-`WindowedInverse<Real>{.window_degree = w, .smoothing = k}` uses
-the complete finite geometric inverse
+`WindowedInverse<Real>{.window_degree = w, .smoothing = k}` multiplies the
+truncated geometric series for the inverse,
 
 \f[
 g_b(y)=\frac{1-(1-y^2)^b}{y},\qquad b=(d-w+1)/2,
 \f]
 
-of odd degree d-w, multiplied by the high-pass complement of an
-integrated-Gaussian window. The nominal window edge is 3a/4. Its finite erf
-polynomial has odd degree w+1; affine Chebyshev composition gives an even
-degree-w window, followed by a full Chebyshev product of total degree d.
-The inverse coefficients use binomial probabilities and complete finite tails,
-without factorials or a monomial conversion. See
+of odd degree d-w, by the high-pass complement of an integrated Gaussian window
+with nominal edge 3a/4. The polynomial approximation of the error function has
+odd degree w+1; composing it with an affine Chebyshev map gives an even window
+of degree w, and a full Chebyshev product then gives total degree d. The
+coefficients of the inverse are computed from binomial probabilities and
+complete finite tails, without factorials or conversion to monomials. See
 [Martyn et al., Appendix C](https://doi.org/10.1103/PRXQuantum.2.040203) and
 [Low and Chuang, Appendix A, Eq. 70](https://arxiv.org/abs/1707.05391).
 
-The constructor computes an outward-rounded coefficient sum L for the stored
-window W. A finite positive L establishes that W/L is bounded on real [-1,1],
-including transitions. The compensating factor in the inverse is L, so the
-product remains g_b W: no hidden division changes the fitting target.
-This internal guard neither bounds product-rounding error nor replaces actual
-product admission. Fixed choices of d, w and k do not inherit the paper's
-coupled epsilon/degree theorem.
+The constructor computes an outward-rounded sum L of the absolute values of the
+window coefficients. A finite positive L shows that W/L is bounded on the real
+interval [-1,1], including the transitions. The inverse factor is multiplied by
+L in compensation, so the product is still g_b W and no hidden division alters
+the target. This check neither bounds the rounding error of the product nor
+replaces admission of the product. Fixed choices of d, w and k do not inherit
+the coupled bounds on error and degree proved in the paper.
 
 ## Construction and synthesis
 
-Link `quest_qsvt::qsp_solver` for the synthesis composition.
+Link `quest_qsvt::qsp_solver` to compose the construction with synthesis. The
+example is `docs/examples/qsp_reciprocals.cpp`.
 
-<!-- documentation-example: docs/examples/qsp_reciprocals.cpp -->
 ```cpp
 #include <qsp_approximation_reciprocal.hpp>
 #include <qsp_approximation_synthesis.hpp>
@@ -103,46 +105,47 @@ int main() {
 }
 ```
 
-To select the other method, pass
-`WindowedInverse<double>{.window_degree = 4, .smoothing = 2.0}`
-at total degree 7. Either strategy accepts sequenced and scheduled HPX
-executors. An active HPX runtime is required for a scheduled executor.
+The other method is selected by passing
+`WindowedInverse<double>{.window_degree = 4, .smoothing = 2.0}` at total degree
+7. Both strategies accept the sequenced and the scheduled HPX executor; the
+latter requires an active HPX runtime.
 
-Accurate fitting does not establish contractivity. The actual stored target
-is admitted by `run_approximation_qsp` or by the explicit
-`make_approximation_phase_request` / `admit_qsp` boundary.
-An admitted target may be reused at a covered margin through
-`make_admitted_phase_request`. Failed synthesis can retain the completed
-approximation when `retain_approximation_on_failure` is selected and its
-byte cap permits it. These rules also apply to targets with central-gap growth.
+An accurate fit does not establish contractivity. The stored target is
+admitted by `run_approximation_qsp`, or explicitly through
+`make_approximation_phase_request` or `admit_qsp`, and an admitted target may be
+reused for a margin it covers through `make_admitted_phase_request`. When
+`retain_approximation_on_failure` is selected and its storage limit allows, a
+failed synthesis keeps the completed approximation. These rules apply equally
+to targets that grow inside the central gap.
 
-`approximate_tolerance` accepts an explicit tuple of strategies and one
-shared work/retention budget. Use an additive degree step of two to retain odd
-degrees. Changing methods, normalization, precision, or a window parameter
-requires an explicit request; no implicit retry is performed.
+`approximate_tolerance` accepts a tuple of strategies sharing one budget for
+work and retention. An additive degree step of two keeps the degrees odd.
+Changing the method, normalization, precision or a window parameter requires a
+new request; nothing is retried implicitly.
 
 ## Limits and numerical scope
 
-`ReciprocalLimits` supplies degree, logical-work and modeled producer-workspace
-caps. A fixed implementation ceiling of degree 511 applies even when the caller
-raises its degree cap. Work accounting includes the bounded special-function
-iteration tariff for the windowed method; modeled bytes include live vector
-owners and payloads, separately from common immutable-result ownership.
+`ReciprocalLimits` bounds the degree, the logical work and the modelled
+workspace of the construction. A fixed ceiling of degree 511 applies even if
+the caller raises the degree limit. For the windowed method the work includes
+the bounded iterations of the special functions, and the modelled bytes
+include the live vectors and their contents, separately from the storage of the
+immutable result.
 
-The window degree must be even, at least two, and less than the requested odd
-total degree. Smoothing must be finite and positive. The effective erf
-smoothing k(1+3a/4) is at most 32, with the additional native exponent restriction
-that beta=k_eff^2/2 cannot exceed either 512 or
-`log(std::numeric_limits<Real>::max()) - 4`. Unsupported precision/range
-combinations return a typed failure instead of promoting precision silently.
+The window degree must be even, at least two and smaller than the odd total
+degree, and the smoothing must be finite and positive. The effective smoothing
+of the error function, k(1+3a/4), may not exceed 32, and beta=k_eff^2/2 may not
+exceed either 512 or `log(std::numeric_limits<Real>::max()) - 4`. Combinations of
+precision and range outside these limits fail with an error rather than
+silently raising the precision.
 
-Construction uses native `Real` and restores the calling thread's rounding
-mode. Nonfinite stored coefficients are rejected. Finite coefficients alone
-do not promise a requested fitting accuracy, especially for narrow gaps or
-rounded high-degree cancellations. No equispaced algebraic-grid/secant
-certificate is used.
+Construction works in the native type `Real` and restores the calling thread's
+rounding mode. Non-finite stored coefficients are rejected. Finite
+coefficients do not in themselves guarantee the requested accuracy, especially
+for narrow gaps or where rounding causes cancellation at high degree. No
+certificate on an equispaced algebraic grid or by secants is used.
 
-For the retained polynomial, the three fitting errors are distinct:
+For the retained polynomial, three fitting errors are distinguished:
 
 \f[
 E_{\mathrm{scaled}}=\|q-s/x\|_F,\qquad
@@ -150,17 +153,7 @@ E_{\mathrm{abs}}=\|q/s-1/x\|_F=E_{\mathrm{scaled}}/s,\qquad
 E_{\mathrm{residual}}=\|1-xq/s\|_F.
 \f]
 
-The focused tests in `reciprocal_construction_tests.cpp` and
-`reciprocal_composition_tests.cpp` cover exact low-degree examples,
-near-origin evaluation, narrow gaps, physical scaling, resource rejection,
-admission, retained ownership, and explicit retries. The installed consumer
-exercises both strategies and executors.
-
-`qsp_reciprocal_outputs` exports actual immutable coefficients for eight
-representative cases under both executors, including two extreme physical
-scalings with finite inverse targets and stored coefficients. The adjacent
-`test/qsp_tools/remez/reciprocal_outputs.wls` decodes exact binary64 inputs,
-compares independent primary formulas at 80 and 120 digits, and keeps scaled,
-absolute, residual, and central-gap observations separate. It rejects missing,
-duplicate, malformed, or discrepant outputs. These are numerical diagnostics,
-not a uniform certificate or a performance comparison.
+The tests in `test/qsp_tools/remez/reciprocal_construction_tests.cpp` and
+`test/qsp_tools/solvers/reciprocal_composition_tests.cpp` cover exact
+low-degree examples, evaluation near the origin, narrow gaps, physical scaling,
+resource limits, admission and explicit retries on both executors.

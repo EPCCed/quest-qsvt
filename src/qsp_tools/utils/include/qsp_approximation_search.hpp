@@ -28,7 +28,7 @@ enum class AcceptanceEvidence : std::uint8_t {
 /** Fitting set and normalization are those of the construction request. */
 template <critical_point::interval_real Real>
 struct AcceptanceCriterion final {
-	Real tolerance{Real{1e-10}};
+	Real tolerance{static_cast<Real>(1e-10)};
 	AcceptanceEvidence evidence{AcceptanceEvidence::uniform_bound};
 	FittingNorm norm{FittingNorm::scaled_absolute_maximum};
 	/** Used only by equispaced_samples; includes both interval endpoints. */

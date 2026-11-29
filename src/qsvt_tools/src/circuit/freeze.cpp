@@ -2,7 +2,7 @@
 
 #include "arena.hpp"
 #include "content_identity.hpp"
-#include "freeze_inspector.hpp"
+#include "circuit_access.hpp"
 #include "frozen_graph.hpp"
 
 #include <algorithm>
@@ -46,9 +46,19 @@ struct TracedSummary {
 	std::vector<GuardTrace> guards;
 };
 
-auto summary_trace_count(TracedSummary const& summary) noexcept
-		-> std::uint64_t {
-	return summary.used.size() + summary.targets.size() + summary.guards.size();
+// Frozen graphs address nodes and pool slices with 32-bit offsets.
+constexpr auto maximum_node_count =
+		std::uint64_t{std::numeric_limits<std::uint32_t>::max()} + 1U;
+constexpr auto maximum_slice_count =
+		std::uint64_t{std::numeric_limits<std::uint32_t>::max()};
+constexpr auto maximum_byte_count =
+		std::uint64_t{std::numeric_limits<std::size_t>::max()};
+
+constexpr auto pool_element_size(std::size_t ordinal) noexcept -> std::size_t {
+	constexpr std::array sizes{sizeof(NodeRef),       sizeof(Qubit),
+	                           sizeof(Control),       sizeof(double),
+	                           sizeof(std::uint32_t), sizeof(PayloadValue)};
+	return sizes[ordinal];
 }
 
 struct TopologyRef {
@@ -483,32 +493,24 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 			});
 	plan.pool_counts[5] = plan.payloads.size();
 
-	auto const& limits = testing::checked_count_limits();
-	auto const node_limit = std::min(limits.nodes, testing::maximum_node_count);
-	if (plan.node_count > node_limit) {
+	if (plan.node_count > maximum_node_count) {
 		return std::unexpected(error(FreezeErrorCode::node_id_overflow, {}, {},
 		                             {context_value(plan.node_count)}, 1U));
 	}
 	auto const import_count = plan.imports.size();
-	auto const import_limit =
-			std::min(limits.imports, testing::maximum_slice_count);
-	if (import_count > import_limit) {
+	if (import_count > maximum_slice_count) {
 		return std::unexpected(error(FreezeErrorCode::segment_slot_overflow, {}, {},
 		                             {context_value(import_count)}, 1U));
 	}
 	for (std::size_t ordinal = 0; ordinal < plan.pool_counts.size(); ++ordinal) {
 		auto const count = plan.pool_counts[ordinal];
-		auto const element_limit =
-				std::min(limits.pool_elements[ordinal], testing::maximum_slice_count);
-		if (count > element_limit) {
+		if (count > maximum_slice_count) {
 			return std::unexpected(error(
 					FreezeErrorCode::pool_offset_overflow, {}, {},
 					{static_cast<std::int64_t>(ordinal), context_value(count)}, 2U));
 		}
-		auto const element_size = testing::pool_element_size(ordinal);
-		auto const byte_limit =
-				std::min(limits.pool_bytes[ordinal], testing::maximum_byte_count);
-		if (count > byte_limit / element_size) {
+		auto const element_size = pool_element_size(ordinal);
+		if (count > maximum_byte_count / element_size) {
 			return std::unexpected(
 					error(FreezeErrorCode::byte_count_overflow, {}, {},
 			          {static_cast<std::int64_t>(ordinal), context_value(count),
@@ -645,9 +647,7 @@ class Emitter final {
 
 class FreezePlanner::Impl final {
  public:
-	explicit Impl(RegisterShape shape) : shape_(shape) {
-		testing::set_freeze_planner_summary_stats({});
-	}
+	explicit Impl(RegisterShape shape) : shape_(shape) {}
 
 	auto gate(ErasedGate gate, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
@@ -723,7 +723,6 @@ class FreezePlanner::Impl final {
 		auto frame = std::move(sequence_frames_.back());
 		sequence_frames_.pop_back();
 		assert(frame.completed_child_count == frame.expected_child_count);
-		live_sequence_summary_traces_ -= summary_trace_count(frame.summary);
 		sort_unique_qubits(frame.summary.used);
 		sort_unique_qubits(frame.summary.targets);
 		sort_unique_guards(frame.summary.guards);
@@ -965,11 +964,9 @@ class FreezePlanner::Impl final {
 	auto end_shared(SharedExpressionToken identity, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
 		results_.back().topology.barrier = true;
-		memo_summary_traces_ += summary_trace_count(results_.back().summary);
 		shared_.push_back(SharedMemo{.identity = identity,
 		                             .result = results_.back(),
 		                             .first_child_path = child_path(path, 0U)});
-		observe_retained_summary_traces();
 		return {};
 	}
 
@@ -1029,7 +1026,6 @@ class FreezePlanner::Impl final {
 			return valid;
 		}
 		auto const is_empty = graph->empty();
-		memo_summary_traces_ += summary_trace_count(summary);
 		imported_roots_.push_back(ImportedRootMemo{.segment = segment,
 		                                           .root = root,
 		                                           .graph = graph,
@@ -1053,13 +1049,9 @@ class FreezePlanner::Impl final {
 		if (auto valid = validate_summary(result.summary, 0); !valid) {
 			return std::unexpected(valid.error());
 		}
-		summary_stats_.retained_summary_traces_before_compaction =
-				summary_trace_count(result.summary) + live_result_summary_traces_ +
-				live_sequence_summary_traces_ + memo_summary_traces_;
 		auto root = std::move(result.topology);
 		compact(root);
 		if (root.imported && nodes_.empty()) {
-			testing::set_freeze_planner_summary_stats(summary_stats_);
 			if (root.graph->shape() == shape_) {
 				return root.graph;
 			}
@@ -1082,7 +1074,6 @@ class FreezePlanner::Impl final {
 		auto emitter = Emitter{nodes_, std::move(storage_plan).value()};
 		emitter.reserve();
 		emitter.emit();
-		testing::set_freeze_planner_summary_stats(summary_stats_);
 		assert(root.local <= std::numeric_limits<std::uint32_t>::max());
 		return std::make_shared<FrozenGraph const>(
 				shape_, std::move(emitter).segment(),
@@ -1141,7 +1132,6 @@ class FreezePlanner::Impl final {
 	}
 
 	auto append(PlannedNode node, bool empty) -> TopologyRef {
-		summary_stats_.topology_child_references += node.children.size();
 		auto const index = nodes_.size();
 		nodes_.push_back(std::move(node));
 		return TopologyRef{.imported = false,
@@ -1163,33 +1153,14 @@ class FreezePlanner::Impl final {
 		return PlannedResult{.topology = empty_ref(), .summary = {}};
 	}
 
-	void observe_retained_summary_traces(std::uint64_t transient_traces = 0U) {
-		summary_stats_.result_summary_trace_high_water =
-				std::max(summary_stats_.result_summary_trace_high_water,
-		             live_result_summary_traces_);
-		summary_stats_.memo_summary_traces = memo_summary_traces_;
-		if (!sequence_frames_.empty()) {
-			summary_stats_.sequence_summary_trace_high_water =
-					std::max(summary_stats_.sequence_summary_trace_high_water,
-			             live_sequence_summary_traces_ + live_result_summary_traces_ +
-			                 transient_traces);
-		}
-		summary_stats_.retained_summary_trace_high_water =
-				std::max(summary_stats_.retained_summary_trace_high_water,
-		             live_sequence_summary_traces_ + live_result_summary_traces_ +
-		                 memo_summary_traces_ + transient_traces);
-	}
 
 	void push_result(PlannedResult result) {
-		live_result_summary_traces_ += summary_trace_count(result.summary);
 		results_.push_back(std::move(result));
-		observe_retained_summary_traces();
 	}
 
 	auto pop_result() -> PlannedResult {
 		auto result = std::move(results_.back());
 		results_.pop_back();
-		live_result_summary_traces_ -= summary_trace_count(result.summary);
 		return result;
 	}
 
@@ -1274,21 +1245,8 @@ class FreezePlanner::Impl final {
 		return summary;
 	}
 
-	void update_live_sequence_summary_traces(std::uint64_t before,
-	                                         std::uint64_t after) {
-		if (after >= before) {
-			live_sequence_summary_traces_ += after - before;
-		} else {
-			assert(live_sequence_summary_traces_ >= before - after);
-			live_sequence_summary_traces_ -= before - after;
-		}
-	}
 
 	void fold_sequence_summary(SequenceFrame& frame, TracedSummary child) {
-		observe_retained_summary_traces(summary_trace_count(child));
-		auto const before = summary_trace_count(frame.summary);
-		summary_stats_.sequence_summary_trace_copy_work +=
-				child.used.size() + child.targets.size();
 		for (auto& trace : child.used) {
 			if (frame.used_coordinates.insert(trace.coordinate).second) {
 				frame.summary.used.push_back(std::move(trace));
@@ -1301,11 +1259,8 @@ class FreezePlanner::Impl final {
 		}
 		child.used.clear();
 		child.targets.clear();
-		auto const before_guards = summary_trace_count(frame.summary);
-		update_live_sequence_summary_traces(before, before_guards);
 
 		if (frame.logical_child_count == 0U) {
-			summary_stats_.sequence_summary_trace_copy_work += child.guards.size();
 			frame.summary.guards = std::move(child.guards);
 		} else {
 			auto intersection = std::vector<GuardTrace>{};
@@ -1314,15 +1269,8 @@ class FreezePlanner::Impl final {
 			std::ranges::set_intersection(frame.summary.guards, child.guards,
 			                              std::back_inserter(intersection),
 			                              guard_less);
-			summary_stats_.sequence_summary_trace_copy_work += intersection.size();
-			observe_retained_summary_traces(child.guards.size() +
-			                                intersection.size());
 			frame.summary.guards = std::move(intersection);
 		}
-
-		auto const after = summary_trace_count(frame.summary);
-		update_live_sequence_summary_traces(before_guards, after);
-		observe_retained_summary_traces();
 	}
 
 	void append_flattened_sequence_topology(std::vector<TopologyRef>& destination,
@@ -1359,10 +1307,6 @@ class FreezePlanner::Impl final {
 	std::vector<SequenceFrame> sequence_frames_;
 	std::vector<SharedMemo> shared_;
 	std::vector<ImportedRootMemo> imported_roots_;
-	testing::FreezePlannerSummaryStats summary_stats_{};
-	std::uint64_t live_sequence_summary_traces_{};
-	std::uint64_t live_result_summary_traces_{};
-	std::uint64_t memo_summary_traces_{};
 };
 
 FreezePlanner::FreezePlanner(RegisterShape shape)
@@ -1440,38 +1384,6 @@ auto FreezePlanner::finish()
 		-> std::expected<std::shared_ptr<FrozenGraph const>, FreezeError> {
 	return impl_->finish();
 }
-
-namespace testing {
-namespace {
-
-thread_local CheckedCountLimits active_limits{};
-thread_local FreezePlannerSummaryStats active_summary_stats{};
-
-}  // namespace
-
-void set_checked_count_limits(CheckedCountLimits limits) noexcept {
-	active_limits = std::move(limits);
-}
-
-void reset_checked_count_limits() noexcept {
-	active_limits = CheckedCountLimits{};
-}
-
-auto checked_count_limits() noexcept -> CheckedCountLimits const& {
-	return active_limits;
-}
-
-void set_freeze_planner_summary_stats(
-		FreezePlannerSummaryStats stats) noexcept {
-	active_summary_stats = stats;
-}
-
-auto freeze_planner_summary_stats() noexcept
-		-> FreezePlannerSummaryStats const& {
-	return active_summary_stats;
-}
-
-}  // namespace testing
 
 auto graph_shape(std::shared_ptr<FrozenGraph const> const& graph) noexcept
 		-> RegisterShape {

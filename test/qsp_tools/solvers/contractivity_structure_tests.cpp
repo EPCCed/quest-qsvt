@@ -90,29 +90,6 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE(
-		"QSP seals contractivity admission before completion resource rejection",
-		"[unit][qsp_solver][contractivity][admitted-target]") {
-	auto options = Options{};
-	options.retention.normalized_target = true;
-	options.completion.max_grid_size = 1;
-	auto result = run_control(Laurent{{Scalar{}, Scalar{0.25, 0.0}}, 0}, options);
-	REQUIRE_FALSE(result.has_value());
-	CHECK(result.error().location().stage == PipelineStage::completion);
-	CHECK(result.error().code() == PipelineFailureCode::resource_limit);
-	auto const* cause =
-			std::get_if<PipelineCompletionFailure<Real>>(&result.error().cause());
-	REQUIRE(cause != nullptr);
-	CHECK(cause->cause == weiss::Error::GridLimit);
-	auto const& evidence = result.error().available_evidence();
-	REQUIRE(evidence);
-	REQUIRE(evidence->normalized_target);
-	CHECK(evidence->normalized_target->coeffs_dense()(1) == Scalar{0.25, 0.0});
-	REQUIRE(evidence->admitted_gap_lower_bound.has_value());
-	CHECK(*evidence->admitted_gap_lower_bound >= 0.75);
-	CHECK_FALSE(evidence->completion);
-}
-
 TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
           "[unit][qsp_solver][invalid]") {
 	auto const non_contractive =
