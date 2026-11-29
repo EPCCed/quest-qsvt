@@ -51,6 +51,12 @@ target_link_libraries(
 					spdlog::spdlog
 )
 
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		SOURCE src/hadamard_driver.cpp
+		PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
+endif()
+
 if(MPI_FOUND)
 	target_link_libraries(hadamard_driver PUBLIC MPI::MPI_CXX)
 	target_link_libraries(hadamard_test_bin PRIVATE MPI::MPI_CXX)

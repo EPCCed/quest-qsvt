@@ -1,33 +1,40 @@
 # QSVT command-line workflows
 
-`qsvt_bin` exposes two intentionally different workflows. `solve` accepts an
-original-space matrix and right-hand side, applies reciprocal singular-value
-transformation, and reconstructs a physical solution. `embedded` exposes the
-raw block-encoded register and leaves interpretation to the caller.
+`qsvt_bin` offers two workflows that serve different purposes. `solve` takes a
+matrix and right-hand side in their original space, applies a reciprocal
+singular-value transformation and reconstructs the physical solution.
+`embedded` exposes the raw block-encoded register and leaves its
+interpretation to the user.
 
-<!-- documentation-executable: qsvt_bin -->
-
-The program requires exactly one subcommand. Root `--verbose` and `--quiet`
-options are mutually exclusive and may appear before or after a subcommand.
-Use the program's own help text as the final parser authority:
+Exactly one subcommand is required. The global options `--verbose` and
+`--quiet` exclude each other and may appear before or after the subcommand.
+The program's own help text is the definitive description of its options:
 
 ```bash
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin solve --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
+./out/build/debug/src/driver/qsvt/qsvt_bin --help
+./out/build/debug/src/driver/qsvt/qsvt_bin solve --help
+./out/build/debug/src/driver/qsvt/qsvt_bin embedded --help
 ```
 
 ## QSP execution and profiling
 
-`--qsp-workers auto|N` controls the caller-owned QSP executor used by either
-workflow. `auto` resolves to the local processing units available to the
-process. One effective worker uses the sequenced executor without starting
-HPX; a larger local count starts one stock local HPX runtime and uses its
-`default` pool with the `local-priority-fifo` scheduler. Distributed QuEST
-execution is restricted to one QSP worker.
+`--qsp-workers auto|N` sets the number of workers for QSP synthesis in either
+workflow; `auto` uses the processing units available to the process. With a
+single worker the sequenced executor is used and HPX is not started; with more,
+a local HPX runtime is started and its `default` pool used with the
+`local-priority-fifo` scheduler. With distributed QuEST execution only one QSP
+worker is allowed.
+
+Polynomial synthesis uses the numerical defaults, with mandatory contractivity
+admission and the usual stopping criterion for completion, and the program uses
+the resulting phases or controls only if synthesis completed cleanly. Response
+analysis and certified acceptance are available through the library but have
+no command-line options; see
+[CLI options and errors](../reference/cli_and_errors.md).
 
 A build configured with `quest_qsvt_ENABLE_CALIPER_PROFILING=ON` also accepts
-the paired root options `--caliper-config` and `--profile-output`. For example:
+the global options `--caliper-config` and `--profile-output`, which must be
+given together. For example:
 
 ```bash
 qsvt_bin \
@@ -40,20 +47,20 @@ qsvt_bin \
   --method classic
 ```
 
-The artifact covers the complete ordered QSP synthesis graph, including any
-inverse-catalog retries, and stops before QuEST preparation. Its metadata
-identifies the run/case, worker policy, MPI rank, executor, scheduler/pool, HPX
-and Caliper versions, and available HPX cumulative-counter deltas. Successful
-flush logs the artifact size and SHA-256. The driver selects either the
-concrete no-op or concrete Caliper graph specialization once at this CLI edge;
-profiling does not introduce dynamic dispatch into Remez, norm, Weiss, NLFT, or
-certificate nodes. The developer-facing build, schema, lifecycle, and artifact
-contract is documented in
+The profile covers the whole QSP synthesis graph, including any retries with
+other inverse-catalogue families, and ends before QuEST preparation. Its
+metadata records the run and case, the worker policy, the MPI rank, the
+executor, scheduler and pool, the HPX and Caliper versions, and any available
+changes in HPX's cumulative counters. After a successful flush the size and
+SHA-256 digest of the file are logged. The program chooses between the plain and
+the Caliper-instrumented graph once, when the command line is parsed, so
+profiling introduces no dynamic dispatch into the numerical stages. The build,
+schema and life cycle of profiles are described in
 [Profiling QSP and QSVT](../development/profiling.md).
 
-## Solve a square system
+## Solving a square system
 
-A minimal catalog-driven run has this shape:
+A minimal run using the built-in inverse catalogue looks like this:
 
 ```bash
 qsvt_bin solve \
@@ -65,51 +72,53 @@ qsvt_bin solve \
   --solution-output solution.h5
 ```
 
-`--matrix` is required. Exactly one of `--rhs-state-file` and `--init-state`
-is required; presets are `zero`, `plus`, and `random`. The current solve
-contract requires a full-rank square matrix. Rectangular, singular, and
-numerically rank-deficient inputs are rejected instead of being assigned a
-least-squares meaning.
+`--matrix` is required, together with exactly one of `--rhs-state-file` and
+`--init-state` (whose presets are `zero`, `plus` and `random`). The matrix must
+be square and of full rank: rectangular, singular and numerically
+rank-deficient matrices are rejected rather than given a least-squares
+interpretation.
 
-The implementation measures the singular values, transforms the adjoint
+The program computes the singular values, transforms the adjoint
 \f$A^\dagger\f$ with a reciprocal polynomial, embeds the normalized right-hand
-side, preserves the generalized route's absolute postselection mass, extracts
-the logical output, and reconstructs \f$x\f$. Reconstruction uses the original
-right-hand-side norm, source singular-value normalization, reciprocal
-polynomial scale, output layout, and original matrix width.
+side, keeps the absolute postselection probability of the generalized route,
+extracts the logical output and reconstructs \f$x\f$. The reconstruction uses
+the norm of the original right-hand side, the normalization of the singular
+values, the scale of the reciprocal polynomial, the output layout and the
+width of the original matrix.
 
-`--state-output` writes the normalized original-space solution state.
-`--solution-output` writes the reconstructed physical vector. These are not
-interchangeable when the solution norm matters.
+`--state-output` writes the normalized solution state in the original space,
+and `--solution-output` the reconstructed physical vector. The two differ
+whenever the norm of the solution matters.
 
-### Catalog versus explicit synthesis
+### The inverse catalogue and explicit phases
 
-If `--qsp` is absent, the driver chooses the smallest vendored inverse-family
-`kappa` bucket that covers the measured condition number. It starts at the
-requested `--inverse-max-error` bucket and retries progressively looser
-families within that same `kappa` after NLFT synthesis failures. Supported
-error buckets are `0.001`, `0.01`, and `0.1`.
+Without `--qsp`, the program chooses the smallest condition-number bucket of the
+built-in inverse families that covers the measured condition number. It starts
+with the bucket for the requested `--inverse-max-error` and, if NLFT synthesis
+fails, tries progressively less accurate families with the same condition
+number. The available error buckets are `0.001`, `0.01` and `0.1`. They describe
+the accuracy of the catalogue approximations, not a certificate for synthesis
+or for the executed transform.
 
-If `--qsp` is present, that payload takes precedence. The effective reciprocal
-transform scale—an explicit `--transform-scale` value or the default of one—must
-be finite with magnitude greater than `1e-15`; the default passes, and physical
-solution reconstruction uses that value. The inverse error option is then
-ignored with a warning. An explicit solve polynomial must support the odd
-reciprocal route. JSON shapes are listed in
-[file formats](../reference/file_formats.md).
+With `--qsp`, the given phases or polynomial are used instead, and
+`--inverse-max-error` is ignored with a warning. The scale of the reciprocal
+transform, given by `--transform-scale` or defaulting to one, must be finite
+with magnitude greater than `1e-15`, and is used to reconstruct the physical
+solution. The polynomial must support the odd reciprocal route. The JSON formats
+are given in [File formats](../reference/file_formats.md).
 
 ### Method and route
 
-`--method` is `generalized` by default and also accepts `classic`.
-`--generalized-strategy` accepts `auto`, `direct-hermitian`, `hermitianized`,
-or `multiplication`. `auto` selects a compatible admitted route from source
-geometry and control parity. A strategy string cannot force an incompatible
-transform through factory admission.
+`--method` defaults to `generalized` and also accepts `classic`.
+`--generalized-strategy` accepts `auto`, `direct-hermitian`, `hermitianized` or
+`multiplication`; `auto` chooses a compatible route from the shape of the source
+and the parity of the controls. Naming a strategy cannot force an incompatible
+transform past the checks in its factory.
 
-## Run an embedded simulation
+## Running an embedded simulation
 
-An embedded run requires an explicit phase, generalized-control, or polynomial
-payload:
+An embedded run requires explicit phases, generalized controls or a
+polynomial:
 
 ```bash
 qsvt_bin embedded \
@@ -122,60 +131,60 @@ qsvt_bin embedded \
   --state-output final-register.h5
 ```
 
-Choose exactly one operator source:
+Exactly one operator source must be given:
 
 - `--matrix` constructs a projected block encoding; or
-- `--embedded-operator-file` loads canonical `U`, `PiL`, and `PiR` data.
+- `--embedded-operator-file` loads the canonical `U`, `PiL` and `PiR` data.
 
-Choose exactly one state source:
+Exactly one state source must be given:
 
-- `--state-file` supplies a normalized state of the complete physical
-  register;
-- `--data-state-file` supplies a normalized logical vector, which is padded
-  and embedded through the transform input layout; or
-- `--init-state` initializes the raw register with `zero`, `plus`, or
-  `random`.
+- `--state-file` supplies a normalized state of the whole physical register;
+- `--data-state-file` supplies a normalized logical vector, which is padded and
+  embedded according to the input layout of the transform; or
+- `--init-state` initialises the raw register to `zero`, `plus` or `random`.
 
-`--state-output` writes the complete final register. It does not crop or
-reconstruct an original-space solution.
+`--state-output` writes the whole final register, without cropping it or
+reconstructing a solution in the original space.
 
-Generalized postselection modes are `auto`, `odd`, `even`, and `none`. A mode
-other than `none` applies the selected logical projection and conditions the
-embedded output after a successful staged execution. Classic QSVT has no
-route-level projection: explicit `odd` or `even` is rejected and `auto`
-resolves to `none`.
+The generalized postselection modes are `auto`, `odd`, `even` and `none`. Any
+mode other than `none` applies the corresponding logical projection and
+conditions the output after a successful staged execution. Classic QSVT has no
+projection of its own: `odd` and `even` are rejected, and `auto` resolves to
+`none`.
 
-## State and probability semantics
+## States and probabilities
 
-Input state files must use the exact HDF5 state schema and satisfy the
-workflow's dimension and normalization checks. `solve` deliberately retains a
-subnormalised generalized output until physical reconstruction so success
-probability is not erased. `embedded` may condition after reporting the staged
-result. The distinction is essential when comparing raw state vectors,
-success probabilities, and reconstructed answers.
+Input state files must follow the HDF5 state format exactly and pass the
+dimension and normalization checks of the workflow. `solve` keeps the
+generalized output unnormalized until the physical solution is reconstructed,
+so that the success probability is not lost, whereas `embedded` may condition
+the output after reporting the staged result. The distinction matters when
+comparing raw state vectors, success probabilities and reconstructed
+solutions.
 
-The QuEST environment, prepared owner, and `Qureg` all have nested lifetimes.
-Prepared resources and registers are destroyed before finalization. MPI ranks
-prepare rank-local owners and execute the same workflow.
+The QuEST environment, the prepared circuits and every `Qureg` have nested
+lifetimes, and prepared resources and registers are destroyed before the
+environment is finalised. Under MPI each rank prepares its own circuits and
+runs the same workflow.
 
 ## MPI restrictions
 
-Distributed execution currently rejects:
+Distributed execution does not currently support:
 
-- the complete `solve` workflow;
-- either state or solution output; and
-- verbose full-state reporting.
+- the `solve` workflow;
+- state or solution output; or
+- verbose reporting of the full state.
 
-Those features require a rank-safe full-state gather and single-writer policy.
-An embedded run without them may proceed, subject to the executor's local
-dense-target limits. Non-root logging is disabled.
+Each of these would need the full state to be gathered safely across ranks and
+written by a single rank. An embedded run without them may proceed, within the
+executor's limits on local dense targets. Ranks other than the root do not log.
 
 ## Diagnosing failures
 
-CLI11 rejects missing, duplicate, mutually exclusive, and invalid enum options
-before execution. Later failures preserve the relevant boundary: file readers
-return schema categories, phase and transform factories return typed admission
-errors, preparation returns resource or environment errors, and execution
-returns preflight or application errors. The process exits nonzero on either a
-parse or workflow failure. See [CLI and errors](../reference/cli_and_errors.md)
-for the option matrix and error taxonomy.
+Missing, repeated, mutually exclusive and invalid options are rejected before
+anything is executed. Later failures are reported at the stage where they
+arise: the file readers report format errors, the phase and transform factories
+report validation errors, preparation reports resource or environment errors,
+and execution reports failed checks or failed instructions. The program exits
+with a non-zero status after any parsing or workflow failure. The options and
+error categories are listed in [CLI options and errors](../reference/cli_and_errors.md).

@@ -219,56 +219,6 @@ TEST_CASE("none postselection executes only the admitted unitary",
 	          .norm() < 1e-12);
 }
 
-TEST_CASE("explicit generalized controls do not acquire a parallel QSP runtime",
-          "[qsvt-driver][qsp-execution][lazy][explicit-controls]") {
-	auto sandbox = TestSandbox{"driver-test"};
-	using namespace qsvt::driver::impl;
-	auto evidence = driver_common::resolve_qsp_worker_request(
-			std::size_t{2}, std::size_t{2}, false);
-	REQUIRE(evidence.has_value());
-	auto execution = driver_common::QspExecutionOwner::create(*evidence);
-	REQUIRE(execution.has_value());
-
-	auto const matrix = Eigen::Matrix2cd::Identity().eval();
-	auto const input = OperatorInput{
-			.matrix = matrix,
-			.geometry = describe_matrix_geometry(matrix),
-			.factory = {},
-			.alpha = 0.0,
-	};
-	json_input const explicit_controls{json_gqsp_angles{
-			.phi = {0.2, -0.1, 0.3},
-			.psi = {0.0, 0.1, -0.2},
-	}};
-	auto built = make_gqsvt_spec(*execution, explicit_controls, input,
-	                             WorkflowMode::Embedded, PostselectionMode::None,
-	                             qsvt_tools::GQSVTStrategy::Hermitianized);
-	REQUIRE(built.has_value());
-	CHECK_FALSE(execution->started());
-	REQUIRE(execution->finish().has_value());
-}
-
-TEST_CASE("explicit classic phases do not acquire a parallel QSP runtime",
-          "[qsvt-driver][qsp-execution][lazy][explicit-phases]") {
-	using namespace qsvt::driver::impl;
-	auto evidence = driver_common::resolve_qsp_worker_request(
-			std::size_t{2}, std::size_t{2}, false);
-	REQUIRE(evidence.has_value());
-	auto execution = driver_common::QspExecutionOwner::create(*evidence);
-	REQUIRE(execution.has_value());
-
-	auto const phases =
-			qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
-					std::array{0.125, -0.5, 0.125});
-	REQUIRE(phases.has_value());
-	json_input const explicit_phases{*phases};
-	auto payload = resolve_classic_payload(*execution, explicit_phases);
-	REQUIRE(payload.has_value());
-	CHECK(phase_count_of(*payload) == 3U);
-	CHECK_FALSE(execution->started());
-	REQUIRE(execution->finish().has_value());
-}
-
 TEST_CASE("Auto hermitianizes postselected Hermitian polynomials",
           "[qsvt-driver][integration][poly][route][direct][hermitianized]") {
 	auto sandbox = TestSandbox{"driver-test"};

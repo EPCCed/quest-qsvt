@@ -5,6 +5,7 @@ target_sources(
 	qsvt_driver
 	PRIVATE src/build_specs.cpp
 				src/controls.cpp
+				src/controls_classic.cpp
 				src/polynomial.cpp
 				src/run.cpp
 				src/setup.cpp
@@ -52,10 +53,24 @@ target_link_libraries(
 )
 
 if(quest_qsvt_ENABLE_CALIPER_PROFILING)
-	target_sources(qsvt_driver PRIVATE src/controls_profiled.cpp)
+	target_sources(
+		qsvt_driver
+		PRIVATE src/controls_profiled.cpp
+				src/controls_classic_profiled.cpp)
 	target_compile_definitions(
 		qsvt_driver PRIVATE QUEST_QSVT_ENABLE_CALIPER_PROFILING=1)
 	target_link_libraries(qsvt_driver PRIVATE qsp_caliper_profile)
+endif()
+
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		SOURCE src/controls.cpp src/controls_classic.cpp
+		PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
+	if(quest_qsvt_ENABLE_CALIPER_PROFILING)
+		set_property(
+			SOURCE src/controls_profiled.cpp src/controls_classic_profiled.cpp
+			PROPERTY JOB_POOL_COMPILE quest_qsvt_heavy_compile)
+	endif()
 endif()
 
 add_executable(qsvt_bin)

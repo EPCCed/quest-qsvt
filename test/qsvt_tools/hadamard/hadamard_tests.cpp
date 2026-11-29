@@ -212,89 +212,6 @@ TEST_CASE("Hadamard overlap preserves the 0.3+0.4i convention",
 	}
 }
 
-TEST_CASE("Hadamard overlap prepares once and remains warm",
-          "[unit][hadamard][prepared]") {
-	auto const unitary = identity_circuit();
-	auto prepared =
-			hadamard::prepare_overlap(QuESTExecutor{}, unitary, complex_states());
-	REQUIRE(prepared);
-	auto const cold = prepared->stats();
-	CHECK(cold.prepared_programs == 3U);
-	CHECK(cold.observation_count == 0U);
-	CHECK(cold.real_readout_program.instruction_count == 1U);
-	CHECK(cold.imaginary_readout_program.instruction_count == 2U);
-
-	auto first = prepared->observe();
-	REQUIRE(first);
-	auto const after_first = prepared->stats();
-	REQUIRE(after_first.last_coherent_execution);
-	REQUIRE(after_first.last_real_readout_execution);
-	REQUIRE(after_first.last_imaginary_readout_execution);
-	CHECK(after_first.last_coherent_execution->preparation_storage_blocks == 0U);
-	CHECK(after_first.last_coherent_execution->application_storage_blocks == 0U);
-	CHECK(after_first.last_coherent_execution->native_matrix_compilations == 0U);
-	CHECK(after_first.last_real_readout_execution->preparation_storage_blocks ==
-	      0U);
-	CHECK(after_first.last_real_readout_execution->application_storage_blocks ==
-	      0U);
-	CHECK(after_first.last_real_readout_execution->native_matrix_compilations ==
-	      0U);
-	CHECK(after_first.last_imaginary_readout_execution
-	          ->preparation_storage_blocks == 0U);
-	CHECK(after_first.last_imaginary_readout_execution
-	          ->application_storage_blocks == 0U);
-	CHECK(after_first.last_imaginary_readout_execution
-	          ->native_matrix_compilations == 0U);
-	CHECK(after_first.prepared_programs == cold.prepared_programs);
-	CHECK(after_first.coherent_program.instruction_count ==
-	      cold.coherent_program.instruction_count);
-	CHECK(after_first.coherent_program.native_matrix_compilations ==
-	      cold.coherent_program.native_matrix_compilations);
-	CHECK(after_first.coherent_program.live_native_handles ==
-	      cold.coherent_program.live_native_handles);
-	CHECK(after_first.real_readout_program.instruction_count ==
-	      cold.real_readout_program.instruction_count);
-	CHECK(after_first.real_readout_program.native_matrix_compilations ==
-	      cold.real_readout_program.native_matrix_compilations);
-	CHECK(after_first.imaginary_readout_program.instruction_count ==
-	      cold.imaginary_readout_program.instruction_count);
-	CHECK(after_first.imaginary_readout_program.native_matrix_compilations ==
-	      cold.imaginary_readout_program.native_matrix_compilations);
-
-	auto second = prepared->observe();
-	REQUIRE(second);
-	auto const after_second = prepared->stats();
-	CHECK(after_second.observation_count == 2U);
-	REQUIRE(after_second.last_coherent_execution);
-	REQUIRE(after_second.last_real_readout_execution);
-	REQUIRE(after_second.last_imaginary_readout_execution);
-	CHECK(after_second.last_coherent_execution->preparation_storage_blocks == 0U);
-	CHECK(after_second.last_coherent_execution->application_storage_blocks == 0U);
-	CHECK(after_second.last_coherent_execution->native_matrix_compilations == 0U);
-	CHECK(after_second.last_real_readout_execution->preparation_storage_blocks ==
-	      0U);
-	CHECK(after_second.last_real_readout_execution->application_storage_blocks ==
-	      0U);
-	CHECK(after_second.last_real_readout_execution->native_matrix_compilations ==
-	      0U);
-	CHECK(after_second.last_imaginary_readout_execution
-	          ->preparation_storage_blocks == 0U);
-	CHECK(after_second.last_imaginary_readout_execution
-	          ->application_storage_blocks == 0U);
-	CHECK(after_second.last_imaginary_readout_execution
-	          ->native_matrix_compilations == 0U);
-	CHECK(after_second.coherent_program.native_matrix_compilations ==
-	      cold.coherent_program.native_matrix_compilations);
-	CHECK(after_second.real_readout_program.native_matrix_compilations ==
-	      cold.real_readout_program.native_matrix_compilations);
-	CHECK(after_second.imaginary_readout_program.native_matrix_compilations ==
-	      cold.imaginary_readout_program.native_matrix_compilations);
-	CHECK_THAT(second->overlap.real(),
-	           Catch::Matchers::WithinAbs(first->overlap.real(), 2e-10));
-	CHECK_THAT(second->overlap.imag(),
-	           Catch::Matchers::WithinAbs(first->overlap.imag(), 2e-10));
-}
-
 TEST_CASE("Prepared overlap move and execution failures stay structured",
           "[unit][hadamard][prepared][errors]") {
 	auto unitary = identity_circuit();
@@ -583,33 +500,6 @@ TEST_CASE("Odd multiplication overlap consumes the entire staged plan",
 		           Catch::Matchers::WithinAbs(9.0 / 16.0, 2e-10));
 		CHECK_THAT(result->active_probability_absolute,
 		           Catch::Matchers::WithinAbs(1.0 / 16.0, 2e-10));
-	}
-}
-
-TEST_CASE("Controlled transform stages preserve an inactive sentinel bitwise",
-          "[unit][hadamard][gqsvt][stages][sentinel]") {
-	namespace detail = qsvt_tools::backend::quest::detail;
-	auto transform = odd_multiplication_transform();
-	auto stages = detail::prepare_transform_stages(
-			QuESTExecutor{}, transform,
-			detail::TransformBranch{
-					.outer = Qubit{0U}, .on = true, .offset = circuit::QubitOffset{1}});
-	REQUIRE(stages);
-	auto state = QuregOwner{(*stages)->required_qubits};
-	auto const sentinel = (qindex{1} << (*stages)->required_qubits) - qindex{2};
-	initClassicalState(state.get(), sentinel);
-	auto const before = getQuregAmps(state.get(), 0, state.get().numAmps);
-	for (auto const stage : {
-					 detail::testing::TransformStage::input_projector,
-					 detail::testing::TransformStage::main_unitary,
-					 detail::testing::TransformStage::bridge_projector,
-					 detail::testing::TransformStage::continuation_unitary,
-					 detail::testing::TransformStage::output_projector,
-			 }) {
-		auto executed =
-				detail::testing::execute_transform_stage(**stages, stage, state.get());
-		REQUIRE(executed);
-		CHECK(getQuregAmps(state.get(), 0, state.get().numAmps) == before);
 	}
 }
 

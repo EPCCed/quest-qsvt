@@ -4,21 +4,38 @@
 let
   inherit (pkgs) lib;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
-  stdenv = if darwin then pkgs.llvmPackages_22.libcxxStdenv else pkgs.stdenv;
+  stdenv = if darwin then pkgs.llvmPackages_23.libcxxStdenv else pkgs.stdenv;
   sameCompiler = package: if darwin then package.override { inherit stdenv; } else package;
+  hpxSource = pkgs.fetchFromGitHub {
+    owner = "TheHPXProject"; repo = "hpx"; tag = "v2.0.0";
+    hash = "sha256-9ot3584DGSbT2Bqp0ejS8KyWzQn0fy1aYHcQ6TP1Bho=";
+  };
   base = final: {
-    cudaPackages = pkgs.cudaPackages_13_2;
+    cudaPackages = pkgs.cudaPackages;
     eigen = pkgs.eigen_5;
     catch2 = sameCompiler pkgs.catch2_3;
     boost = sameCompiler pkgs.boost190;
+    jemalloc = sameCompiler pkgs.jemalloc;
+    hwloc = pkgs.hwloc;
+    openssl = pkgs.openssl;
+    asio = pkgs.asio;
+    stdexec = pkgs.callPackage ./stdexec.nix { inherit hpxSource; };
     # HPX's installed C++ API and shared libraries must use the same runtime as
     # consumers. Keep its local task runtime independent of MPI/networking and
-    # optional allocator libraries; QuEST controls MPI separately.
-    hpx = (pkgs.hpx.override { inherit stdenv; boost = final.boost; }).overrideAttrs (old: {
-      buildInputs = [ pkgs.asio final.boost ];
+    # QuEST's MPI policy. Use jemalloc consistently in builds and consumers.
+    hpx = (pkgs.hpx.override { inherit stdenv; inherit (final) boost hwloc asio; }).overrideAttrs (old: {
+      version = "2.0.0";
+      src = hpxSource;
+      # The nixpkgs HPX 1.11 Asio patch is already incorporated upstream.
+      patches = [ ./hpx-external-stdexec.patch ];
+      buildInputs = [ final.asio final.boost ];
+      propagatedBuildInputs = (old.propagatedBuildInputs or []) ++ [ final.stdexec final.jemalloc ];
       cmakeFlags = (old.cmakeFlags or []) ++ [
         "-DHPX_WITH_CXX_STANDARD=20"
-        "-DHPX_WITH_MALLOC=system"
+        "-DHPX_WITH_CXX_MODULES=OFF"
+        "-DHPX_WITH_MALLOC=jemalloc"
+        "-DJEMALLOC_ROOT=${lib.getDev final.jemalloc}"
+        "-DStdexec_ROOT=${final.stdexec}"
         "-DHPX_WITH_NETWORKING=OFF"
         "-DHPX_WITH_EXAMPLES=OFF"
         "-DHPX_WITH_TESTS=OFF"
@@ -32,7 +49,7 @@ let
     });
     fftw = pkgs.fftw.override {
       inherit stdenv;
-      llvmPackages = if darwin then pkgs.llvmPackages_22 else pkgs.llvmPackages;
+      llvmPackages = if darwin then pkgs.llvmPackages_23 else pkgs.llvmPackages;
     };
     fftwFloat = final.fftw.override { precision = "single"; };
     fftwLongDouble = final.fftw.override { precision = "long-double"; };
@@ -78,8 +95,8 @@ let
     };
     range-v3 = pkgs.range-v3;
     cli11 = pkgs.cli11;
-    glaze = pkgs.glaze;
-    openmp = if darwin then pkgs.llvmPackages_22.openmp else pkgs.llvmPackages.openmp;
+    glaze = pkgs.glaze.override { inherit (final) openssl; };
+    openmp = if darwin then pkgs.llvmPackages_23.openmp else pkgs.llvmPackages.openmp;
     mpi = (pkgs.mpich.override { inherit stdenv; }).overrideAttrs (old:
       lib.optionalAttrs darwin {
         # Native Darwin's sockets provider hangs in OFI finalization; the TCP
@@ -143,38 +160,6 @@ let
     quest = pkgs.callPackage ./quest.nix ({ inherit stdenv; inherit (final) openmp mpi cudaPackages; } // questOptions);
     quest-with-nvidia = pkgs.callPackage ./quest-with-nvidia.nix {};
     python = import ./python.nix { inherit pkgs; };
-    graphviz = pkgs.graphviz.overrideAttrs (old: {
-      version = "14.1.4";
-      postPatch = old.postPatch + ''
-        chmod +x lib/common/make_colortbl.py lib/common/entities.py
-        patchShebangs lib/common/make_colortbl.py lib/common/entities.py
-      '';
-      src = pkgs.fetchFromGitLab {
-        owner = "graphviz"; repo = "graphviz"; tag = "14.1.4";
-        hash = "sha256-ZVeHoEOF5aE0/DjHq+/MBEWs45bU2r0UScb+j99U5UQ=";
-      };
-    });
-    browser = if darwin then pkgs.google-chrome else pkgs.chromium;
-    # Preserve the complete renderer closure used for committed SVGs, including
-    # Mermaid 11.16.1 and Puppeteer 25.5.0 beneath CLI 11.16.0.
-    mermaid = pkgs.buildNpmPackage {
-      pname = "mermaid-cli";
-      version = "11.16.0";
-      src = ./mermaid;
-      npmDepsHash = "sha256-OkEiRnktJc2uRxWvrcGh2gxdtOCV0KNHdbabVtz89Ss=";
-      dontNpmBuild = true;
-      env.PUPPETEER_SKIP_DOWNLOAD = "true";
-      installPhase = ''
-        runHook preInstall
-        mkdir -p $out/lib/mermaid-cli $out/bin
-        cp -r node_modules $out/lib/mermaid-cli/
-        makeWrapper ${lib.getExe pkgs.nodejs} $out/bin/mmdc \
-          --add-flags "$out/lib/mermaid-cli/node_modules/@mermaid-js/mermaid-cli/src/cli.js" \
-          --set PUPPETEER_EXECUTABLE_PATH ${lib.getExe final.browser}
-        runHook postInstall
-      '';
-      meta.mainProgram = "mmdc";
-    };
     doxygen-awesome-css = pkgs.fetchFromGitHub {
       owner = "jothepro"; repo = "doxygen-awesome-css";
       rev = "d52eafe3e9303399fda15661f3d7bb8fe3d7eabc";
@@ -182,18 +167,29 @@ let
     };
   };
   dependencies = lib.fix (final: let previous = base final; in previous // packageOverrides previous);
-  cmakeDependencies = with dependencies; [ eigen catch2 boost hpx fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
-    ++ dependencies.quest.cmakeDependencies;
-  packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
-    ++ (with dependencies; [ python graphviz mermaid browser ])
+  cmakeDependencies = with dependencies; [ eigen catch2 boost hpx stdexec jemalloc fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
+    ++ dependencies.quest.cmakeDependencies
+    # HPX records hwloc's dev root, but its find module also needs the split
+    # library output when CMAKE_LIBRARY_PATH from Nix setup hooks is absent.
+    # Select lib explicitly: getDev below preserves an already selected output.
+    ++ [ dependencies.hwloc (lib.getLib dependencies.hwloc) ]
+    # Glaze's installed SSL-enabled config discovers OpenSSL at consumer time.
+    ++ [ dependencies.openssl (lib.getLib dependencies.openssl) ]
+    # HPX's public targets also export Asio headers to consumers.
+    ++ [ dependencies.asio ];
+  packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen graphviz git ])
+    ++ [ dependencies.python ]
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
-    ++ lib.optionals darwin [ pkgs.llvmPackages_22.clang-tools ];
+    ++ lib.optionals darwin [ pkgs.llvmPackages_23.clang-tools ];
   env = {
-    CMAKE_PREFIX_PATH = lib.makeSearchPath "" (map lib.getDev cmakeDependencies);
+    # Keep development discovery order, then expose split libraries from the
+    # same direct package values. Do not derive getLib from selected dev outputs.
+    CMAKE_PREFIX_PATH = lib.makeSearchPath "" (lib.unique (map toString (
+      (map lib.getDev cmakeDependencies) ++ (map lib.getLib cmakeDependencies)
+    )));
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
     PYTHONNOUSERSITE = "1";
-    PUPPETEER_EXECUTABLE_PATH = lib.getExe dependencies.browser;
   };
 in {
   inherit stdenv dependencies cmakeDependencies packages env;

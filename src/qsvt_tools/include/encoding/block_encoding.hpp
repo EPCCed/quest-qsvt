@@ -7,7 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <complex>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <optional>
 #include <range/v3/algorithm/any_of.hpp>
 #include <range/v3/core.hpp>
@@ -199,20 +199,27 @@ auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
  * @brief Compute the "matrix square root" of a Hermitian (or real symmetric)
  *        positive-semidefinite matrix.  If the matrix has eigenvalues
  *        < -tol, we return nullopt.  Otherwise, negative eigenvalues
- *        above -tol are clamped to zero, and the rest are sqrt'ed.
+ *        at or above -tol are clamped to zero; positive eigenvalues are
+ *        preserved when taking their square roots.
  *
  * @tparam Derived     An Eigen matrix type (e.g. MatrixXd or MatrixXcd).
  * @param mat          The input matrix (must be square and
  * Hermitian/symmetric).
- * @param tol          Numerical tolerance for deciding "too negative".
+ * @param tol          Finite nonnegative tolerance for deciding "too negative".
  * @return std::optional<MatrixType>
  *         - Has a value if the operation succeeds,
- *         - nullopt if the matrix is not decomposable or is not approx PSD.
+ *         - nullopt for an invalid tolerance, decomposition failure, or a
+ *           matrix that is not approximately PSD.
  */
 template <typename Derived>
 auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 		-> std::optional<typename Derived::PlainObject> {
 	using MatrixType = typename Derived::PlainObject;
+	using RealScalar = typename MatrixType::RealScalar;
+
+	if (!std::isfinite(tol) || tol < 0.0) {
+		return std::nullopt;
+	}
 
 	// Must be hermitian
 	if (!utils::matrix::is_hermitian(mat)) {
@@ -232,15 +239,12 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 		return std::nullopt;
 	}
 
-	// Additionally, if |z| < tol, clamp to 0 to avoid sqrt of negative round-off.
-
-	auto sqrtVal =
-			es.eigenvalues()
-					.unaryExpr([tol](auto x) { return (std::abs(x) < tol) ? 0 : x; })
-					.cwiseSqrt();
+	// Clip only admitted negative roundoff, including the -tol endpoint.
+	auto const sqrt_values =
+			es.eigenvalues().cwiseMax(RealScalar{0}).cwiseSqrt().eval();
 
 	// 3) Reconstruct sqrt(M) = V * diag(sqrt(evals)) * V^dagger
-	return (es.eigenvectors() * sqrtVal.asDiagonal() *
+	return (es.eigenvectors() * sqrt_values.asDiagonal() *
 	        es.eigenvectors().adjoint())
 	    .eval();
 }
@@ -347,7 +351,8 @@ using block_encoding_return_t =
  * \frac{A}{\alpha}\f$; zero/effectively-zero matrices use \f$\alpha=1\f$.
  * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n −
  * A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal square
- * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
+ * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$ using the same singular values and
+ * left/right singular vectors from the normalization SVD.
  * - Assemble
  *  \f[
  *  U = \begin{bmatrix}
@@ -366,7 +371,7 @@ using block_encoding_return_t =
  * @tparam Derived  Eigen matrix base type of A.
  * @param A_in      Input matrix A (real or complex).
  * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on
- * failure (e.g., nonzero \f$\alpha\f$ below tolerance or non‑PSD B/C).
+ * invalid matrix data, decomposition failure, or invalid normalization.
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
@@ -411,34 +416,51 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	auto const n = A.cols();
 
 	constexpr RealScalar norm_tolerance = RealScalar{1e-12};
-	auto alphaOpt = spectral_norm(A, norm_tolerance);
-	if (!alphaOpt) {
-		if (A.size() == 0 || A.cwiseAbs().maxCoeff() > norm_tolerance) {
+	if (A.size() == 0 || !A.allFinite()) {
+		return std::nullopt;
+	}
+	Eigen::BDCSVD<Padded_Matrix, Eigen::ComputeFullU | Eigen::ComputeFullV> svd(
+			A);
+	if (svd.info() != Eigen::Success || svd.singularValues().size() == 0) {
+		return std::nullopt;
+	}
+	RealScalar alpha = svd.singularValues().maxCoeff();
+	if (!std::isfinite(alpha)) {
+		return std::nullopt;
+	}
+	if (alpha < norm_tolerance) {
+		if (A.cwiseAbs().maxCoeff() > norm_tolerance) {
 			return std::nullopt;
 		}
-		alphaOpt = RealScalar{1};
+		alpha = RealScalar{1};
 	}
-	RealScalar alpha = *alphaOpt;
 
 	Padded_Matrix Aprime = A / alpha;
 
+	// Both complements must intertwine with Aprime. Independent eigensolves
+	// of I-AA* and I-A*A amplify inconsistent endpoint roundoff through sqrt.
+	// The shared singular values give matching roots and exact zero at
+	// sigma=alpha.
+	auto const complements =
+			svd.singularValues()
+					.unaryExpr([alpha](RealScalar sigma) {
+						return std::sqrt(((alpha - sigma) / alpha) *
+						                 (RealScalar{1} + sigma / alpha));
+					})
+					.eval();
+	auto left_complements =
+			Eigen::Matrix<RealScalar, M_padded, 1>::Ones(m).eval();
+	auto right_complements =
+			Eigen::Matrix<RealScalar, N_padded, 1>::Ones(n).eval();
+	left_complements.head(complements.size()) = complements;
+	right_complements.head(complements.size()) = complements;
+
 	using BMatrix = Eigen::Matrix<Scalar, M_padded, M_padded, Options>;
-	BMatrix B = BMatrix::Identity(m, m) - Aprime * Aprime.adjoint();
-
+	BMatrix const sqrtB =
+			svd.matrixU() * left_complements.asDiagonal() * svd.matrixU().adjoint();
 	using CMatrix = Eigen::Matrix<Scalar, N_padded, N_padded, Options>;
-	CMatrix C = CMatrix::Identity(n, n) - Aprime.adjoint() * Aprime;
-
-	auto sqrtB_opt = matrix_sqrt(B);
-	if (!sqrtB_opt) {
-		return std::nullopt;
-	}
-	BMatrix const sqrtB = *sqrtB_opt;
-
-	auto sqrtC_opt = matrix_sqrt(C);
-	if (!sqrtC_opt) {
-		return std::nullopt;
-	}
-	CMatrix const sqrtC = *sqrtC_opt;
+	CMatrix const sqrtC =
+			svd.matrixV() * right_complements.asDiagonal() * svd.matrixV().adjoint();
 
 	using u_matrix_t = typename encoding_t::UMatrix;
 	using pi_l_t = typename encoding_t::PiLMatrix;
@@ -474,5 +496,28 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	return result;
 }
+
+/** @cond INTERNAL */
+#ifndef QUEST_QSVT_DEFINING_BLOCK_ENCODING
+extern template auto spectral_norm<Eigen::MatrixXd>(
+		Eigen::MatrixBase<Eigen::MatrixXd> const&, double) -> std::optional<double>;
+extern template auto spectral_norm<Eigen::MatrixXcd>(
+		Eigen::MatrixBase<Eigen::MatrixXcd> const&, double) -> std::optional<double>;
+
+extern template auto matrix_sqrt<Eigen::MatrixXd>(
+		Eigen::EigenBase<Eigen::MatrixXd> const&, double)
+		-> std::optional<Eigen::MatrixXd>;
+extern template auto matrix_sqrt<Eigen::MatrixXcd>(
+		Eigen::EigenBase<Eigen::MatrixXcd> const&, double)
+		-> std::optional<Eigen::MatrixXcd>;
+
+extern template auto create_block_encoding<Eigen::MatrixXd>(
+		Eigen::EigenBase<Eigen::MatrixXd> const&)
+		-> block_encoding_return_t<Eigen::MatrixXd>;
+extern template auto create_block_encoding<Eigen::MatrixXcd>(
+		Eigen::EigenBase<Eigen::MatrixXcd> const&)
+		-> block_encoding_return_t<Eigen::MatrixXcd>;
+#endif
+/** @endcond */
 
 }  // namespace qsvt_tools::block_encoding

@@ -24,7 +24,7 @@
 
 #include <spdlog/spdlog.h>
 #include <autodiff/forward/dual.hpp>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 
 #include "chebyshev.hpp"
 #include "critical_points/root_isolation.hpp"
@@ -81,11 +81,11 @@ enum struct ErrorSign : std::uint8_t { Negative, Positive, Inconclusive };
 /** @brief Unvalidated construction options for RemezConfig. */
 template <critical_point::interval_real Real>
 struct RemezOptions {
-	Real absolute_tolerance{Real{1e-12}};
-	Real relative_tolerance{Real{1e-12}};
+	Real absolute_tolerance{static_cast<Real>(1e-12)};
+	Real relative_tolerance{static_cast<Real>(1e-12)};
 	std::size_t max_iterations{100};
 	Real qr_rank_tolerance{std::sqrt(std::numeric_limits<Real>::epsilon())};
-	Real solve_residual_tolerance{Real{1e-10}};
+	Real solve_residual_tolerance{static_cast<Real>(1e-10)};
 	std::size_t exchange_grid_size{129};
 	critical_point::RootIsolationConfig<Real> root_isolation{};
 	bool verbose{false};
@@ -181,8 +181,7 @@ struct AlternationSystemResources {
 }
 
 template <critical_point::interval_real Real>
-[[nodiscard]] auto admit_alternation_system(int degree,
-                                            RemezConfig<Real> const& config)
+[[nodiscard]] auto size_alternation_system(int degree)
 		-> std::expected<AlternationSystemResources, RemezFailure> {
 	if (degree < 0) {
 		return std::unexpected(RemezFailure::InvalidDegree);
@@ -217,11 +216,22 @@ template <critical_point::interval_real Real>
 	if (!workspace_bytes) {
 		return std::unexpected(RemezFailure::ResourceOverflow);
 	}
-	if (*workspace_bytes > config.max_workspace_bytes()) {
-		return std::unexpected(RemezFailure::ResourceLimit);
-	}
 	return AlternationSystemResources{count, static_cast<Eigen::Index>(count),
 	                                  *workspace_bytes};
+}
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto admit_alternation_system(int degree,
+                                            RemezConfig<Real> const& config)
+		-> std::expected<AlternationSystemResources, RemezFailure> {
+	auto resources = size_alternation_system<Real>(degree);
+	if (!resources) {
+		return std::unexpected(resources.error());
+	}
+	if (resources->workspace_bytes > config.max_workspace_bytes()) {
+		return std::unexpected(RemezFailure::ResourceLimit);
+	}
+	return resources;
 }
 }  // namespace detail
 
@@ -382,7 +392,30 @@ class RemezDomainMap final {
 	[[nodiscard]] auto center() const noexcept -> Real { return center_; }
 	[[nodiscard]] auto scale() const noexcept -> Real { return scale_; }
 
+	/**
+	 * @brief Map an integral point after conversion to the owning Real type.
+	 *
+	 * The integral type's range must fit in finite Real values. Conversion can
+	 * round large integers; subsequent arithmetic follows Real semantics.
+	 */
+	template <typename Integer>
+		requires(std::integral<std::remove_cvref_t<Integer>> &&
+		         std::numeric_limits<std::remove_cvref_t<Integer>>::radix == 2 &&
+		         std::numeric_limits<Real>::radix == 2 &&
+		         std::numeric_limits<std::remove_cvref_t<Integer>>::digits <
+		             std::numeric_limits<Real>::max_exponent)
+	[[nodiscard]] auto standard_argument(Integer const& value) const -> Real {
+		return standard_argument(static_cast<Real>(value));
+	}
+
+	/** @brief Map a scalar while materializing its owning result type. */
 	template <typename Scalar>
+		requires(!std::integral<std::remove_cvref_t<Scalar>> &&
+		         !std::is_reference_v<Scalar> &&
+		         requires(Scalar const& value, Real constant) {
+			         Scalar{constant};
+			         Scalar{(value - Scalar{constant}) / Scalar{constant}};
+		         })
 	[[nodiscard]] auto standard_argument(Scalar const& value) const -> Scalar {
 		return Scalar{(value - Scalar{center_}) / Scalar{scale_}};
 	}
@@ -452,6 +485,11 @@ class RemezPolynomial {
 	[[nodiscard]] auto coefficients() const noexcept -> vector_type const& {
 		return coefficients_;
 	}
+	/** Consume the owned standard-variable coefficients, without the domain map.
+	 */
+	[[nodiscard]] auto into_coefficients() && noexcept -> vector_type {
+		return std::move(coefficients_);
+	}
 	[[nodiscard]] auto domain() const noexcept
 			-> critical_point::interval_t<Real> const& {
 		return domain_map_.domain();
@@ -461,9 +499,13 @@ class RemezPolynomial {
 		return domain_map_;
 	}
 
+	/** @brief Evaluate at a physical point, promoting integral inputs to Real. */
 	template <typename Scalar>
+		requires requires(RemezDomainMap<Real> const& map, Scalar const& value) {
+		map.standard_argument(value);
+	}
 	[[nodiscard]] auto evaluate(Scalar const& value) const {
-		Scalar const standard{domain_map_.standard_argument(value)};
+		auto const standard = domain_map_.standard_argument(value);
 		return chebyshev::evaluate_chebyshev(coefficients_, standard);
 	}
 
@@ -733,6 +775,10 @@ class RemezReport final {
 			-> RemezPolynomial<Real> const& {
 		return polynomial_;
 	}
+	/** Consume the polynomial without copying its coefficient storage. */
+	[[nodiscard]] auto into_polynomial() && noexcept -> RemezPolynomial<Real> {
+		return std::move(polynomial_);
+	}
 	[[nodiscard]] auto alternation() const noexcept
 			-> std::vector<AlternationWitness<Real>> const& {
 		return alternation_;
@@ -859,7 +905,9 @@ template <critical_point::interval_real Real>
 }
 
 template <critical_point::interval_real Real, typename Function>
-	requires CertifyingRemezFunction<Function, Real>
+	requires requires(Function const& function, Real point) {
+		{ std::invoke(function, point) } -> std::convertible_to<Real>;
+	}
 [[nodiscard]] auto point_value(Function const& function, Real point)
 		-> std::expected<Real, RemezFailure> {
 	try {
@@ -1223,7 +1271,7 @@ template <critical_point::interval_real Real>
 		auto endpoints = std::size_t{};
 		for (std::size_t index = begin; index < end; ++index) {
 			minimum = std::min(minimum, collapsed[index].magnitude_lower_bound());
-			endpoints += collapsed[index].endpoint() ? 1 : 0;
+			endpoints += collapsed[index].endpoint() ? 1U : 0U;
 		}
 		if (!best_begin || minimum > best_minimum ||
 		    (minimum == best_minimum && endpoints > best_endpoints)) {

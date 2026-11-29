@@ -8,7 +8,7 @@ find_dependency(Eigen3 5.0.1 CONFIG)
 find_dependency(range-v3 0.12.0 CONFIG)
 find_dependency(Boost 1.90 CONFIG COMPONENTS headers)
 find_dependency(autodiff 1.1.2 EXACT CONFIG)
-find_dependency(HPX 1.11 CONFIG)
+find_dependency(HPX 2.0 CONFIG)
 @QUEST_QSVT_FFT_DEPENDENCY_BLOCK@
 
 if(@OpenMP_CXX_FOUND@)
@@ -17,6 +17,24 @@ endif()
 if(@MPI_CXX_FOUND@)
 	find_dependency(MPI COMPONENTS CXX)
 endif()
+
+# The library is built without C++ module scanning; with scanning, GCC 16
+# crashes on the HPX and stdexec headers included by the QSP solver.
+set(_quest_qsvt_module_scan "${CMAKE_CXX_SCAN_FOR_MODULES}")
+if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES AND POLICY CMP0155)
+	cmake_policy(GET CMP0155 _quest_qsvt_scan_policy)
+	string(COMPARE EQUAL "${_quest_qsvt_scan_policy}" NEW _quest_qsvt_module_scan)
+endif()
+if(_quest_qsvt_module_scan)
+	message(WARNING
+		"quest_qsvt is built without C++ module scanning, which this project "
+		"enables (CMAKE_CXX_SCAN_FOR_MODULES or policy CMP0155). With scanning, "
+		"GCC 16 fails with an internal compiler error in the HPX and stdexec "
+		"headers used by the QSP solver. Set CMAKE_CXX_SCAN_FOR_MODULES to OFF "
+		"before creating targets that use quest_qsvt.")
+endif()
+unset(_quest_qsvt_module_scan)
+unset(_quest_qsvt_scan_policy)
 
 set(quest_qsvt_WITH_QUEST @quest_qsvt_ENABLE_QUEST@)
 set(quest_qsvt_FFT_BACKEND "@quest_qsvt_FFT_BACKEND@")

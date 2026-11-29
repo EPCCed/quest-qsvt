@@ -1,10 +1,16 @@
 #pragma once
 
+#include "config/eigen.hpp"
+
+#include "detail/nlft_types.hpp"
+#include "detail/weiss_types.hpp"
+#include "interval_derivative.hpp"
+#include "polynomial.hpp"
 #include "qsp_control_sequence.hpp"
 #include "qsp_direct_certificate.hpp"
 #include "qsp_executor.hpp"
 #include "qsp_phase_convention.hpp"
-#include "qsp_utils.hpp"
+#include "remez.hpp"
 
 #include <hpx/modules/executors.hpp>
 #include <hpx/modules/futures.hpp>
@@ -22,6 +28,7 @@
 #include <new>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -38,8 +45,10 @@ concept PipelineReal =
 /** @cond INTERNAL */
 namespace detail {
 namespace graph = qsp_tools::detail::graph_execution;
-struct PipelineReportFactory;
 struct PipelineRequestFactory;
+struct PipelineAdmittedTargetFactory;
+struct PipelineFailureAccess;
+struct PipelineCertificateFactory;
 template <typename Request>
 struct PipelineBuilder;
 }  // namespace detail
@@ -108,6 +117,8 @@ enum class PipelineInfrastructureFailureKind : std::uint8_t {
 	floating_environment_restore,
 	allocation_failure,
 	length_error,
+	retention_limit,
+	retention_allocation_failure,
 	unexpected_exception,
 };
 
@@ -122,7 +133,11 @@ struct PipelineInfrastructureFailure final {
 template <PipelineReal Real>
 struct PipelineApproximationFailure final {
 	std::optional<remez::RemezFailure> cause;
-	std::optional<remez::RemezReport<Real>> report;
+	/** Complete report sharing its preallocated source owner, when available. */
+	std::shared_ptr<remez::RemezReport<Real> const> report;
+	/** Actual completed constructor stopping status, even without full retention.
+	 */
+	std::optional<remez::RemezTermination> termination;
 };
 
 enum class PipelineToleranceKind : std::uint8_t {
@@ -142,18 +157,29 @@ struct PipelineToleranceFailure final {
 };
 
 template <PipelineReal Real>
+struct PipelineCompletionFailure final {
+	weiss::Error cause;
+	weiss::CompletionProgress<Real> facts;
+};
+
+template <PipelineReal Real>
 using PipelineFailureCause = std::variant<PipelineRequestFailure,
                                           PipelineApproximationFailure<Real>,
                                           PipelineToleranceFailure<Real>,
                                           polynomial::PolynomialError,
                                           polynomial::SupNormFailure,
                                           weiss::Error,
+                                          PipelineCompletionFailure<Real>,
                                           nlft::Error,
                                           direct_certificate::Failure,
                                           QSPPhaseError,
                                           PipelineInfrastructureFailure>;
 
-/** Independent preprocessing resource policy. */
+/**
+ * Independent preprocessing resource policy. Reusing an admitted target charges
+ * its dense execution copy: N coefficients, their complex payload bytes and N
+ * copy operations. Failure-retention owners have a separate byte policy.
+ */
 struct PipelinePreparationOptions final {
 	std::size_t max_coefficients{std::size_t{1} << 20U};
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
@@ -171,6 +197,41 @@ struct PipelineNormOptions final {
 struct PipelineLoweringOptions final {
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
 	std::size_t max_work{std::size_t{1} << 33U};
+	/** Required immutable output and publication ownership, excluding allocator
+	 * metadata. */
+	std::size_t max_output_bytes{std::size_t{1} << 30U};
+};
+
+/** Explicitly selected upstream failure evidence, bounded independently of
+ * required numerical output and selected additional analysis. */
+struct PipelineRetentionOptions final {
+	bool source{false};
+	bool normalized_target{false};
+	/** Retain the completed unit-disc bound and its exact normalized target. */
+	bool norm_bound{false};
+	/** Retain reusable admission together with its source, target and bound. */
+	bool admitted_target{false};
+	bool completion{false};
+	/** Retain completed inverse coefficients without selecting response analysis.
+	 */
+	bool reflection_coefficients{false};
+	/** Cumulative admitted payload/owner bytes, excluding allocator metadata. */
+	std::size_t max_bytes{std::size_t{1} << 30U};
+};
+
+/** Independent, opt-in response-analysis selection and resource policy. */
+struct PipelineAnalysisOptions final {
+	bool phase_certificate{false};
+	/** Original-source total; also selects the phase-response prerequisite. */
+	bool phase_total_certificate{false};
+	bool reflection_certificate{false};
+	bool fast_diagnostic{false};
+	direct_certificate::Options direct_certificate{};
+	nlft::Options forward_nlft{};
+	/** Cumulative selected-analysis payload and exact associations, including
+	 * original-source evidence for a total certificate; excludes mandatory
+	 * numerical output and allocator metadata. */
+	std::size_t max_owned_bytes{std::size_t{1} << 30U};
 };
 
 /** Complete per-stage policy for one unified QSP graph. */
@@ -178,25 +239,21 @@ template <PipelineReal Real>
 struct PipelineOptions final {
 	remez::RemezOptions<Real> remez{};
 	Real projection_tolerance{static_cast<Real>(1e-12)};
-	// Intermediate certified Weiss stopping budget for the committed catalog;
-	// final reflection/phase response is independently certified below.
+	// Mandatory certified Weiss stopping budget; selected response analysis
+	// has independent resource policy and explicit post-synthesis acceptance.
 	Real completion_tolerance{static_cast<Real>(2e-12)};
-	// These are fixed direct-certificate acceptance budgets, separate from the
-	// approximation and completion tolerances. Reports retain the actual
-	// outward bounds, and the exported phase bound enters the application total.
-	Real gamma_reconstruction_tolerance{static_cast<Real>(1e-11)};
-	Real gamma_response_tolerance{static_cast<Real>(1e-11)};
-	Real phase_response_tolerance{static_cast<Real>(1e-11)};
+	/** Positive required gap on the actual stored target, independent of residual
+	 * stopping. */
+	Real required_contractivity_margin{static_cast<Real>(2e-12)};
 	PipelinePreparationOptions preparation{};
 	PipelineNormOptions norm{};
 	weiss::Options completion{};
 	nlft::Options nlft{};
-	direct_certificate::Options direct_certificate{};
 	PipelineLoweringOptions lowering{};
+	PipelineRetentionOptions retention{};
+	PipelineAnalysisOptions analysis{};
 	std::size_t max_graph_transient_workspace_bytes{
 			std::numeric_limits<std::size_t>::max()};
-	std::optional<Real> max_outward_response_error;
-	bool collect_fast_diagnostic{true};
 	bool verbose{false};
 };
 
@@ -223,8 +280,93 @@ template <PipelineReal Real>
 using PipelineSourceEvidence =
 		std::variant<FunctionSourceEvidence<Real>, PolynomialSourceSnapshot<Real>>;
 
+/**
+ * Immutable prepared analytic polynomial and its established unit-disc gap.
+ * The route records the phase lift or analytic control interpretation. Copies
+ * and moves share the exact source, prepared coefficients and bound evidence.
+ */
+template <PipelineReal Real>
+class AdmittedSynthesisTarget final {
+ public:
+	using real_type = Real;
+	using polynomial_type = qsp_tools::polynomial::Laurent<std::complex<Real>>;
+
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget const&) noexcept = default;
+	AdmittedSynthesisTarget(AdmittedSynthesisTarget&& other) noexcept
+			: AdmittedSynthesisTarget{other} {}
+	auto operator=(AdmittedSynthesisTarget const&)
+			-> AdmittedSynthesisTarget& = delete;
+	auto operator=(AdmittedSynthesisTarget&&)
+			-> AdmittedSynthesisTarget& = delete;
+
+	[[nodiscard]] auto route() const noexcept -> PipelineRoute { return route_; }
+	[[nodiscard]] auto polynomial() const noexcept -> polynomial_type const& {
+		return *target_;
+	}
+	[[nodiscard]] auto source() const noexcept
+			-> PipelineSourceEvidence<Real> const& {
+		return *source_;
+	}
+	[[nodiscard]] auto norm_enclosure() const noexcept
+			-> qsp_tools::polynomial::SupNormEnclosure<Real> const& {
+		return enclosure_;
+	}
+	/** Outward lower bound on one minus the closed-unit-disc supremum. */
+	[[nodiscard]] auto gap_lower_bound() const noexcept -> Real { return gap_; }
+	[[nodiscard]] auto covers_margin(Real margin) const noexcept -> bool {
+		return std::isfinite(margin) && margin > Real{} && margin <= gap_;
+	}
+	[[nodiscard]] auto original_support_shift() const noexcept -> int {
+		return original_support_shift_;
+	}
+	[[nodiscard]] auto projection_upper_bound() const noexcept -> Real {
+		return projection_upper_bound_;
+	}
+
+ private:
+	friend struct detail::PipelineAdmittedTargetFactory;
+	friend struct detail::PipelineRequestFactory;
+	AdmittedSynthesisTarget(
+			PipelineRoute route,
+			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
+			std::shared_ptr<polynomial_type const> target,
+			qsp_tools::polynomial::SupNormEnclosure<Real> enclosure,
+			Real gap,
+			std::size_t admission_work,
+			Real projection,
+			int shift,
+			bool outward_total_available)
+			: route_{route},
+				source_{std::move(source)},
+				target_{std::move(target)},
+				enclosure_{std::move(enclosure)},
+				gap_{gap},
+				admission_work_{admission_work},
+				projection_upper_bound_{projection},
+				original_support_shift_{shift},
+				outward_total_available_{outward_total_available} {}
+
+	PipelineRoute route_;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source_;
+	std::shared_ptr<polynomial_type const> target_;
+	qsp_tools::polynomial::SupNormEnclosure<Real> enclosure_;
+	Real gap_;
+	std::size_t admission_work_;
+	Real projection_upper_bound_;
+	int original_support_shift_;
+	bool outward_total_available_;
+};
+
 /** Public summary of the admitted gamma-only NLFT plan and workspace. */
 enum class PipelineNlftOperation : std::uint8_t { gamma };
+
+/** Measurements captured after inverse execution releases its workspace. */
+struct PipelineNlftTelemetry final {
+	std::size_t resident_coefficients_bytes{};
+	std::size_t leased_physical_bytes{};
+	std::size_t active_coefficient_leases{};
+	std::size_t active_leases{};
+};
 
 struct PipelineNlftEvidence final {
 	PipelineNlftOperation operation{PipelineNlftOperation::gamma};
@@ -240,10 +382,7 @@ struct PipelineNlftEvidence final {
 	std::size_t work_score_evaluations{};
 	std::size_t forward_transforms{};
 	std::size_t inverse_transforms{};
-	std::size_t final_resident_coefficients_bytes{};
-	std::size_t final_leased_physical_bytes{};
-	std::size_t final_active_coefficient_leases{};
-	std::size_t final_active_leases{};
+	std::optional<PipelineNlftTelemetry> final_telemetry;
 };
 
 /** Available non-authoritative fast-transform diagnostic bounds. */
@@ -260,120 +399,399 @@ enum class FastDiagnosticFailure : std::uint8_t {
 using FastDiagnosticFailureCause =
 		std::variant<nlft::Error, FastDiagnosticFailure>;
 
-/** Disabled, available, or attempted-but-unavailable fast diagnostic. */
 template <PipelineReal Real>
-using FastReconstructionDiagnostic = std::optional<
-		std::expected<FastReconstructionBounds<Real>, FastDiagnosticFailureCause>>;
+struct NumericalPhaseResult;
+template <PipelineReal Real>
+struct NumericalControlResult;
 
-/** Complete evidence shared by phase and control outcomes. */
 template <PipelineReal Real>
-struct PipelineReflectionEvidence final {
-	weiss::CompletionReport<std::complex<Real>> completion;
-	polynomial::Laurent<std::complex<Real>> normalized_target;
-	std::shared_ptr<std::vector<std::complex<Real>> const>
-			reflection_coefficients;
-	direct_certificate::Report<Real> direct_certificate;
-	PipelineNlftEvidence nlft;
-	FastReconstructionDiagnostic<Real> fast_diagnostic;
+struct PipelinePartialEvidence;
+
+/** Compact facts established by mandatory numerical synthesis. Workspace values
+ * are algorithmic models; final NLFT telemetry remains separately optional. */
+template <PipelineReal Real>
+struct PipelineNumericalFacts final {
+	Real admitted_gap_lower_bound{};
+	Real completion_residual_upper_bound{};
+	std::size_t completion_iterations{};
+	std::size_t completion_final_grid_size{};
+	std::size_t completion_peak_grid_size{};
+	std::size_t completion_final_workspace_bytes{};
+	std::size_t completion_peak_workspace_bytes{};
+	std::size_t completion_charged_work{};
+	std::size_t output_owned_bytes{};
+	PipelineNlftEvidence inverse;
 	int original_support_shift{};
-};
-
-/** Atomic and derived evidence for a classic phase outcome. */
-template <PipelineReal Real>
-struct PhasePipelineEvidence final {
 	Real projection_upper_bound{};
-	direct_certificate::Report<Real> exported_phase_certificate;
-	std::optional<Real> outward_total_upper_bound;
 };
 
+/** Numerical classic phases; this value makes no response-error guarantee. */
 template <PipelineReal Real>
-struct PhasePipelineOutcome final {
+struct NumericalPhaseResult final {
 	WxSymmetricPhases<Real> phases;
-	PhasePipelineEvidence<Real> evidence;
+	PipelineNumericalFacts<Real> facts;
 };
 
-/** Generalized controls with explicitly pre-lowering evidence only. */
+/** Numerical generalized controls; reflection bounds do not certify these
+ * gates. */
 template <PipelineReal Real>
-struct ControlPipelineOutcome final {
+struct NumericalControlResult final {
 	GQSPControlSequence<Real> controls;
+	PipelineNumericalFacts<Real> facts;
 };
 
-template <PipelineReal Real>
-using PipelineOutcome =
-		std::variant<PhasePipelineOutcome<Real>, ControlPipelineOutcome<Real>>;
+/** Selected analysis cannot establish its requested mathematical scope. */
+enum class PipelineAnalysisUnavailable : std::uint8_t {
+	source_scope,
+	phase_prerequisite,
+};
 
-/** Complete immutable report produced after every required graph node joins. */
+/** Scalar failure facts available after numerical output has completed. */
+using PipelineExecutionFailureCause =
+		std::variant<direct_certificate::Failure,
+		             nlft::Error,
+		             FastDiagnosticFailure,
+		             PipelineAnalysisUnavailable,
+		             PipelineInfrastructureFailure>;
+
+/** Recoverable execution failure after numerical completion, including root
+ * publication and analysis scheduling; this is independent of analysis
+ * selection. */
+struct PipelineExecutionFailure final {
+	PipelineFailureLocation location;
+	PipelineFailureCode code;
+	PipelineExecutionFailureCause cause;
+};
+
+/** Selected additional analysis is unavailable, including planner failure. */
 template <PipelineReal Real>
-class PipelineReport final {
+struct PipelineAnalysisFailure final {
+	PipelineFailureLocation location;
+	PipelineFailureCode code;
+	PipelineExecutionFailureCause cause;
+};
+
+/** Unrequested, completed, or selected-but-unavailable additional analysis. */
+template <typename Value, PipelineReal Real>
+using AnalysisOutcome =
+		std::optional<std::expected<Value, PipelineAnalysisFailure<Real>>>;
+
+/** Bound on the exported classic phase response for this exact target/output.
+ */
+template <PipelineReal Real>
+class PhaseResponseCertificate final {
  public:
-	PipelineReport(PipelineReport const&) = default;
-	PipelineReport(PipelineReport&&) noexcept = default;
-	auto operator=(PipelineReport const&) -> PipelineReport& = delete;
-	auto operator=(PipelineReport&&) noexcept -> PipelineReport& = delete;
-
-	[[nodiscard]] auto source() const noexcept
-			-> PipelineSourceEvidence<Real> const& {
-		return source_;
+	[[nodiscard]] auto report() const noexcept
+			-> direct_certificate::Report<Real> const& {
+		return report_;
 	}
-	[[nodiscard]] auto reflection() const noexcept
-			-> PipelineReflectionEvidence<Real> const& {
-		return reflection_;
+	[[nodiscard]] auto target() const noexcept
+			-> polynomial::Laurent<std::complex<Real>> const& {
+		return *target_;
 	}
-	[[nodiscard]] auto outcome() const noexcept -> PipelineOutcome<Real> const& {
-		return outcome_;
-	}
-	/** Consume the route-specific result without copying phase/control storage.
-	 */
-	[[nodiscard]] auto into_outcome() && noexcept -> PipelineOutcome<Real> {
-		return std::move(outcome_);
-	}
-	[[nodiscard]] auto options() const noexcept -> PipelineOptions<Real> const& {
-		return options_;
-	}
-	[[nodiscard]] auto outward_total_upper_bound() const noexcept
-			-> std::optional<Real> {
-		if (auto const* phase =
-		        std::get_if<PhasePipelineOutcome<Real>>(&outcome_)) {
-			return phase->evidence.outward_total_upper_bound;
-		}
-		return std::nullopt;
+	[[nodiscard]] auto numerical() const noexcept
+			-> std::shared_ptr<NumericalPhaseResult<Real> const> const& {
+		return numerical_;
 	}
 
  private:
-	friend struct detail::PipelineReportFactory;
-	template <typename Request>
-	friend struct detail::PipelineBuilder;
-
-	PipelineReport(PipelineSourceEvidence<Real> source,
-	               PipelineReflectionEvidence<Real> reflection,
-	               PipelineOutcome<Real> outcome,
-	               PipelineOptions<Real> options)
-			: source_{std::move(source)},
-				reflection_{std::move(reflection)},
-				outcome_{std::move(outcome)},
-				options_{std::move(options)} {}
-
-	PipelineSourceEvidence<Real> source_;
-	PipelineReflectionEvidence<Real> reflection_;
-	PipelineOutcome<Real> outcome_;
-	PipelineOptions<Real> options_;
+	friend struct detail::PipelineCertificateFactory;
+	PhaseResponseCertificate(
+			direct_certificate::Report<Real> report,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			std::shared_ptr<NumericalPhaseResult<Real> const> numerical)
+			: report_{std::move(report)},
+				target_{std::move(target)},
+				numerical_{std::move(numerical)} {}
+	direct_certificate::Report<Real> report_;
+	std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target_;
+	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_;
 };
+
+/** Reflection-response bound whose mathematical scope ends before lowering.
+ * Exact target, completed factor, and reflection coefficients remain owned;
+ * numerical() associates this analysis with its originating numerical result.
+ */
+template <PipelineReal Real, PipelineRoute Route = PipelineRoute::controls>
+class ReflectionResponseCertificate final {
+	using Numerical = std::conditional_t<Route == PipelineRoute::phases,
+	                                     NumericalPhaseResult<Real>,
+	                                     NumericalControlResult<Real>>;
+
+ public:
+	[[nodiscard]] auto report() const noexcept
+			-> direct_certificate::Report<Real> const& {
+		return report_;
+	}
+	[[nodiscard]] auto target() const noexcept
+			-> polynomial::Laurent<std::complex<Real>> const& {
+		return *target_;
+	}
+	[[nodiscard]] auto reflection_coefficients() const noexcept
+			-> std::span<std::complex<Real> const> {
+		return *reflection_;
+	}
+	[[nodiscard]] auto completion() const noexcept
+			-> weiss::CompletionReport<std::complex<Real>> const& {
+		return *completion_;
+	}
+	[[nodiscard]] auto numerical() const noexcept
+			-> std::shared_ptr<Numerical const> const& {
+		return numerical_;
+	}
+
+ private:
+	friend struct detail::PipelineCertificateFactory;
+	ReflectionResponseCertificate(
+			direct_certificate::Report<Real> report,
+			std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target,
+			std::shared_ptr<std::vector<std::complex<Real>> const> reflection,
+			std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
+					completion,
+			std::shared_ptr<Numerical const> numerical)
+			: report_{std::move(report)},
+				target_{std::move(target)},
+				reflection_{std::move(reflection)},
+				completion_{std::move(completion)},
+				numerical_{std::move(numerical)} {}
+	direct_certificate::Report<Real> report_;
+	std::shared_ptr<polynomial::Laurent<std::complex<Real>> const> target_;
+	std::shared_ptr<std::vector<std::complex<Real>> const> reflection_;
+	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const>
+			completion_;
+	std::shared_ptr<Numerical const> numerical_;
+};
+
+/** Original-source approximation, projection, and phase-response bound. The
+ * source interpretation and exact phase certificate remain immutably owned. */
+template <PipelineReal Real>
+class PhaseTotalCertificate final {
+ public:
+	[[nodiscard]] auto upper_bound() const noexcept -> Real {
+		return upper_bound_;
+	}
+	[[nodiscard]] auto source() const noexcept
+			-> PipelineSourceEvidence<Real> const& {
+		return *source_;
+	}
+	[[nodiscard]] auto phase_certificate() const noexcept
+			-> PhaseResponseCertificate<Real> const& {
+		return phase_;
+	}
+	[[nodiscard]] auto numerical() const noexcept
+			-> std::shared_ptr<NumericalPhaseResult<Real> const> const& {
+		return phase_.numerical();
+	}
+
+ private:
+	friend struct detail::PipelineCertificateFactory;
+	PhaseTotalCertificate(
+			Real upper_bound,
+			std::shared_ptr<PipelineSourceEvidence<Real> const> source,
+			PhaseResponseCertificate<Real> phase)
+			: upper_bound_{upper_bound},
+				source_{std::move(source)},
+				phase_{std::move(phase)} {}
+	Real upper_bound_;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source_;
+	PhaseResponseCertificate<Real> phase_;
+};
+
+template <PipelineReal Real>
+struct ControlAnalysis final {
+	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
+			reflection_certificate;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
+};
+
+template <PipelineReal Real>
+struct PhaseAnalysis final {
+	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<PhaseTotalCertificate<Real>, Real> total_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
+	                Real>
+			reflection_certificate;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
+};
+
+/** Classic synthesis with immutable completed numerical ownership. */
+template <PipelineReal Real>
+struct PhaseSynthesisResult final {
+	std::shared_ptr<NumericalPhaseResult<Real> const> numerical;
+	PhaseAnalysis<Real> analysis;
+	std::optional<PipelineExecutionFailure> execution_failure;
+	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
+};
+
+/** Generalized synthesis with immutable completed numerical ownership. */
+template <PipelineReal Real>
+struct ControlSynthesisResult final {
+	std::shared_ptr<NumericalControlResult<Real> const> numerical;
+	ControlAnalysis<Real> analysis;
+	std::optional<PipelineExecutionFailure> execution_failure;
+	std::shared_ptr<PipelinePartialEvidence<Real> const> retained;
+};
+
+template <PipelineReal Real, PipelineRoute Route>
+using PipelineSynthesisValue =
+		std::conditional_t<Route == PipelineRoute::phases,
+		                   PhaseSynthesisResult<Real>,
+		                   ControlSynthesisResult<Real>>;
 
 /** Evidence retained when a downstream stage fails after upstream success. */
 template <PipelineReal Real>
 struct PipelinePartialEvidence final {
-	std::optional<PipelineSourceEvidence<Real>> source;
-	std::optional<polynomial::Laurent<std::complex<Real>>> normalized_target;
+	std::shared_ptr<PipelineSourceEvidence<Real> const> source;
+	std::shared_ptr<polynomial::Laurent<std::complex<Real>> const>
+			normalized_target;
 	std::optional<int> original_support_shift;
 	std::optional<Real> projection_upper_bound;
-	std::optional<weiss::CompletionReport<std::complex<Real>>> completion;
+	std::optional<Real> admitted_gap_lower_bound;
+	/** Completed bound for normalized_target on its stated disc, without an
+	 * admission claim when the required gap was not established. */
+	std::shared_ptr<polynomial::SupNormEnclosure<Real> const> norm_bound;
+	/** Present only after the requested margin was established. */
+	std::shared_ptr<AdmittedSynthesisTarget<Real> const> admitted_target;
+	std::shared_ptr<weiss::CompletionReport<std::complex<Real>> const> completion;
 	std::optional<PipelineNlftEvidence> nlft;
 	std::shared_ptr<std::vector<std::complex<Real>> const>
 			reflection_coefficients;
 	std::optional<direct_certificate::Report<Real>> direct_certificate;
-	FastReconstructionDiagnostic<Real> fast_diagnostic;
+	AnalysisOutcome<FastReconstructionBounds<Real>, Real> fast_diagnostic;
 	std::optional<WxSymmetricPhases<Real>> lowered_phases;
+	std::shared_ptr<GQSPControlSequence<Real> const> lowered_controls;
+	AnalysisOutcome<PhaseResponseCertificate<Real>, Real> phase_certificate;
+	AnalysisOutcome<PhaseTotalCertificate<Real>, Real> total_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real>, Real>
+			reflection_certificate;
+	AnalysisOutcome<ReflectionResponseCertificate<Real, PipelineRoute::phases>,
+	                Real>
+			phase_reflection_certificate;
+	std::optional<PipelineExecutionFailure> execution_failure;
+	std::shared_ptr<NumericalPhaseResult<Real> const> numerical_phases;
+	std::shared_ptr<NumericalControlResult<Real> const> numerical_controls;
 };
+
+/** A certified requirement is evaluated without repeating synthesis or
+ * analysis. */
+enum class CertifiedAcceptanceFailure : std::uint8_t {
+	invalid_requirement,
+	analysis_unrequested,
+	analysis_unavailable,
+	output_mismatch,
+	bound_exceeded,
+};
+
+template <PipelineReal Real>
+struct PhaseRequirements final {
+	Real max_response_error{static_cast<Real>(1e-11)};
+	std::optional<Real> max_total_error;
+};
+
+template <PipelineReal Real>
+struct CertifiedPhaseResult final {
+	PhaseSynthesisResult<Real> result;
+};
+
+template <PipelineReal Real>
+struct PhaseAcceptanceFailure final {
+	CertifiedAcceptanceFailure reason;
+	PhaseSynthesisResult<Real> result;
+	std::optional<Real> established_upper_bound;
+};
+
+/** Accept a completed phase bound, retaining the supplied result on rejection.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto require_certified(PhaseSynthesisResult<Real> result,
+                                     PhaseRequirements<Real> requirements = {})
+		-> std::expected<CertifiedPhaseResult<Real>, PhaseAcceptanceFailure<Real>> {
+	auto reject =
+			[&](CertifiedAcceptanceFailure reason,
+			    std::optional<Real> bound =
+			        std::nullopt) -> std::expected<CertifiedPhaseResult<Real>,
+			                                       PhaseAcceptanceFailure<Real>> {
+		return std::unexpected(
+				PhaseAcceptanceFailure<Real>{reason, std::move(result), bound});
+	};
+	if (!std::isfinite(requirements.max_response_error) ||
+	    requirements.max_response_error < Real{} ||
+	    (requirements.max_total_error &&
+	     (!std::isfinite(*requirements.max_total_error) ||
+	      *requirements.max_total_error < Real{})))
+		return reject(CertifiedAcceptanceFailure::invalid_requirement);
+	auto const& analysis = result.analysis.phase_certificate;
+	if (!analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unrequested);
+	if (!*analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+	if (!result.numerical || analysis->value().numerical() != result.numerical)
+		return reject(CertifiedAcceptanceFailure::output_mismatch);
+	auto bound = analysis->value().report().response_upper_bound();
+	if (bound > requirements.max_response_error)
+		return reject(CertifiedAcceptanceFailure::bound_exceeded, bound);
+	if (requirements.max_total_error) {
+		auto const& total = result.analysis.total_certificate;
+		if (!total)
+			return reject(CertifiedAcceptanceFailure::analysis_unrequested);
+		if (!*total)
+			return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+		if (total->value().numerical() != result.numerical)
+			return reject(CertifiedAcceptanceFailure::output_mismatch);
+		auto const total_bound = total->value().upper_bound();
+		if (total_bound > *requirements.max_total_error)
+			return reject(CertifiedAcceptanceFailure::bound_exceeded, total_bound);
+	}
+	return CertifiedPhaseResult<Real>{std::move(result)};
+}
+
+/** Acceptance of the recovered reflection response, without a gate-response
+ * claim. */
+template <PipelineReal Real>
+struct ReflectionRequirements final {
+	Real max_response_error{static_cast<Real>(1e-11)};
+};
+template <PipelineReal Real>
+struct CertifiedReflectionResult final {
+	ControlSynthesisResult<Real> result;
+};
+template <PipelineReal Real>
+struct ReflectionAcceptanceFailure final {
+	CertifiedAcceptanceFailure reason;
+	ControlSynthesisResult<Real> result;
+	std::optional<Real> established_upper_bound;
+};
+
+/** Accept a reflection bound while preserving the supplied controls on
+ * rejection. */
+template <PipelineReal Real>
+[[nodiscard]] auto require_certified(
+		ControlSynthesisResult<Real> result,
+		ReflectionRequirements<Real> requirements = {})
+		-> std::expected<CertifiedReflectionResult<Real>,
+		                 ReflectionAcceptanceFailure<Real>> {
+	auto reject = [&](CertifiedAcceptanceFailure reason,
+	                  std::optional<Real> bound = std::nullopt)
+			-> std::expected<CertifiedReflectionResult<Real>,
+			                 ReflectionAcceptanceFailure<Real>> {
+		return std::unexpected(
+				ReflectionAcceptanceFailure<Real>{reason, std::move(result), bound});
+	};
+	if (!std::isfinite(requirements.max_response_error) ||
+	    requirements.max_response_error < Real{})
+		return reject(CertifiedAcceptanceFailure::invalid_requirement);
+	auto const& analysis = result.analysis.reflection_certificate;
+	if (!analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unrequested);
+	if (!*analysis)
+		return reject(CertifiedAcceptanceFailure::analysis_unavailable);
+	if (!result.numerical || analysis->value().numerical() != result.numerical)
+		return reject(CertifiedAcceptanceFailure::output_mismatch);
+	auto bound = analysis->value().report().response_upper_bound();
+	if (bound > requirements.max_response_error)
+		return reject(CertifiedAcceptanceFailure::bound_exceeded, bound);
+	return CertifiedReflectionResult<Real>{std::move(result)};
+}
 
 /** Deterministic typed failure from one unified QSP graph. */
 template <PipelineReal Real>
@@ -403,17 +821,25 @@ class PipelineFailure final {
 			-> std::shared_ptr<PipelinePartialEvidence<Real> const> const& {
 		return evidence_;
 	}
+	/** Already captured completion progress, including on later infrastructure
+	 * failures. Absence means no progress snapshot was captured. */
+	[[nodiscard]] auto completion_progress() const noexcept
+			-> std::optional<weiss::CompletionProgress<Real>> const& {
+		return completion_progress_;
+	}
 
  private:
+	friend struct detail::PipelineFailureAccess;
 	PipelineFailureLocation location_{};
 	PipelineFailureCode code_{PipelineFailureCode::unknown_failure};
 	PipelineFailureCause<Real> cause_;
 	std::shared_ptr<PipelinePartialEvidence<Real> const> evidence_;
+	std::optional<weiss::CompletionProgress<Real>> completion_progress_;
 };
 
-template <PipelineReal Real>
+template <PipelineReal Real, PipelineRoute Route = PipelineRoute::phases>
 using PipelineResult =
-		std::expected<PipelineReport<Real>, PipelineFailure<Real>>;
+		std::expected<PipelineSynthesisValue<Real, Route>, PipelineFailure<Real>>;
 
 /** @cond INTERNAL */
 namespace detail {
@@ -456,8 +882,7 @@ template <PipelineReal Real>
 [[nodiscard]] auto valid_common_options(PipelineOptions<Real> const& options)
 		-> bool {
 	return valid_tolerance(options.completion_tolerance) &&
-	       valid_tolerance(options.gamma_reconstruction_tolerance) &&
-	       valid_tolerance(options.gamma_response_tolerance) &&
+	       valid_tolerance(options.required_contractivity_margin) &&
 	       options.preparation.max_coefficients != 0 &&
 	       options.preparation.max_workspace_bytes != 0 &&
 	       options.preparation.max_work != 0 && options.norm.max_grid_size != 0 &&
@@ -465,11 +890,11 @@ template <PipelineReal Real>
 	       options.completion.max_iterations != 0 &&
 	       options.completion.max_grid_size != 0 &&
 	       options.completion.max_workspace_bytes != 0 &&
-	       options.completion.max_work != 0 && options.nlft.max_work != 0 &&
-	       options.nlft.max_resident_bytes != 0 &&
-	       options.direct_certificate.max_work != 0 &&
-	       options.direct_certificate.max_workspace_bytes != 0 &&
+	       options.completion.max_work != 0 &&
+	       options.completion.block_execution.valid() &&
+	       options.nlft.max_work != 0 && options.nlft.max_resident_bytes != 0 &&
 	       options.lowering.max_workspace_bytes != 0 &&
+	       options.lowering.max_output_bytes != 0 &&
 	       options.lowering.max_work != 0 &&
 	       options.max_graph_transient_workspace_bytes != 0;
 }
@@ -478,11 +903,7 @@ template <PipelineReal Real>
 [[nodiscard]] auto valid_phase_options(PipelineOptions<Real> const& options)
 		-> bool {
 	return valid_common_options(options) &&
-	       valid_tolerance(options.projection_tolerance) &&
-	       valid_tolerance(options.phase_response_tolerance) &&
-	       (!options.max_outward_response_error ||
-	        (std::isfinite(*options.max_outward_response_error) &&
-	         *options.max_outward_response_error >= Real{}));
+	       valid_tolerance(options.projection_tolerance);
 }
 
 template <typename Poly>
@@ -653,10 +1074,46 @@ class PolynomialControlRequest final {
 	PipelineOptions<real_type> options_;
 };
 
+/** A statically routed synthesis request sharing an already admitted target. */
+template <PipelineReal Real, PipelineRoute Route>
+class AdmittedSynthesisRequest final {
+ public:
+	using real_type = Real;
+	static constexpr auto route = Route;
+	[[nodiscard]] auto target() const noexcept
+			-> AdmittedSynthesisTarget<Real> const& {
+		return target_;
+	}
+	[[nodiscard]] auto options() const noexcept -> PipelineOptions<Real> const& {
+		return options_;
+	}
+
+ private:
+	friend struct detail::PipelineRequestFactory;
+	AdmittedSynthesisRequest(AdmittedSynthesisTarget<Real> target,
+	                         PipelineOptions<Real> options)
+			: target_{std::move(target)}, options_{std::move(options)} {}
+	AdmittedSynthesisTarget<Real> target_;
+	PipelineOptions<Real> options_;
+};
+
 /** @cond INTERNAL */
 namespace detail {
 
 struct PipelineRequestFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto has_certified_total_scope(
+			AdmittedSynthesisTarget<Real> const& target) noexcept -> bool {
+		return target.outward_total_available_;
+	}
+
+	template <PipelineReal Real, PipelineRoute Route>
+	[[nodiscard]] static auto admitted(AdmittedSynthesisTarget<Real> target,
+	                                   PipelineOptions<Real> options)
+			-> AdmittedSynthesisRequest<Real, Route> {
+		return {std::move(target), std::move(options)};
+	}
+
 	template <PipelineReal Real, typename Callable>
 	[[nodiscard]] static auto function(Callable callable,
 	                                   int degree,
@@ -747,8 +1204,6 @@ template <typename Polynomial>
 												 std::remove_cvref_t<Polynomial>>::real_type>> {
 	using Poly = std::remove_cvref_t<Polynomial>;
 	using Real = typename detail::PolynomialRequestTraits<Poly>::real_type;
-	constexpr auto has_certified_total_scope =
-			Poly::basis_v == polynomial::Basis::Chebyshev;
 	try {
 		auto owned = Poly{std::forward<Polynomial>(polynomial)};
 		if (!detail::finite_polynomial(owned)) {
@@ -756,9 +1211,7 @@ template <typename Polynomial>
 					owned.size() == 0 ? PipelineRequestFailure::empty_polynomial
 					                  : PipelineRequestFailure::non_finite_polynomial));
 		}
-		if (!detail::valid_phase_options(options) ||
-		    (options.max_outward_response_error &&
-		     !has_certified_total_scope)) {
+		if (!detail::valid_phase_options(options)) {
 			return std::unexpected(detail::request_failure<Real>(
 					PipelineRequestFailure::invalid_stage_policy,
 					PipelineFailureCode::invalid_configuration));
@@ -796,8 +1249,7 @@ template <typename Polynomial>
 					                  : PipelineRequestFailure::non_finite_polynomial));
 		}
 		// Remez and phase-only fields are intentionally unreachable on this route.
-		if (!detail::valid_common_options(options) ||
-		    options.max_outward_response_error.has_value()) {
+		if (!detail::valid_common_options(options)) {
 			return std::unexpected(detail::request_failure<Real>(
 					PipelineRequestFailure::invalid_stage_policy,
 					PipelineFailureCode::invalid_configuration));
@@ -815,6 +1267,70 @@ template <typename Polynomial>
 	}
 }
 
+/** @cond INTERNAL */
+namespace detail {
+template <PipelineRoute Route, PipelineReal Real>
+[[nodiscard]] auto make_admitted_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options)
+		-> std::expected<AdmittedSynthesisRequest<Real, Route>,
+		                 PipelineFailure<Real>> {
+	auto const valid = Route == PipelineRoute::phases
+	                       ? valid_phase_options(options)
+	                       : valid_common_options(options);
+	if (!valid || target.route() != Route) {
+		return std::unexpected(
+				request_failure<Real>(PipelineRequestFailure::invalid_stage_policy,
+				                      PipelineFailureCode::invalid_configuration));
+	}
+	if constexpr (Route == PipelineRoute::phases) {
+		if (target.projection_upper_bound() > options.projection_tolerance) {
+			return std::unexpected(PipelineFailure<Real>{
+					{.stage = PipelineStage::preparation, .index = 0},
+					PipelineFailureCode::invalid_polynomial,
+					PipelineToleranceFailure<Real>{
+							.kind = PipelineToleranceKind::projection,
+							.upper_bound = target.projection_upper_bound(),
+							.tolerance = options.projection_tolerance,
+							.direct_report = std::nullopt}});
+		}
+	}
+	if (!target.covers_margin(options.required_contractivity_margin)) {
+		return std::unexpected(
+				PipelineFailure<Real>{{.stage = PipelineStage::norm, .index = 0},
+				                      PipelineFailureCode::convergence_failure,
+				                      weiss::Error::InsufficientContractivityMargin});
+	}
+	return PipelineRequestFactory::admitted<Real, Route>(target,
+	                                                     std::move(options));
+}
+}  // namespace detail
+/** @endcond */
+
+/** Reuse a phase target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_phase_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::phases>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::phases>(
+			target, std::move(options));
+}
+
+/** Reuse a control target when its established gap covers the requested margin.
+ */
+template <PipelineReal Real>
+[[nodiscard]] auto make_admitted_control_request(
+		AdmittedSynthesisTarget<Real> const& target,
+		PipelineOptions<Real> options = {})
+		-> std::expected<AdmittedSynthesisRequest<Real, PipelineRoute::controls>,
+		                 PipelineFailure<Real>> {
+	return detail::make_admitted_request<PipelineRoute::controls>(
+			target, std::move(options));
+}
+
 template <typename Request>
 concept QSPPipelineRequest = requires(Request const& request) {
 	typename Request::real_type;
@@ -825,14 +1341,47 @@ concept QSPPipelineRequest = requires(Request const& request) {
 	} -> std::same_as<PipelineOptions<typename Request::real_type> const&>;
 };
 
+/** Prepare and admit a polynomial without completion or response analysis. */
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
+	requires requires(Request const& request) {
+		typename Request::polynomial_type;
+		request.polynomial();
+	}
+[[nodiscard]] auto admit_qsp(Executor executor, Request request)
+		-> std::expected<AdmittedSynthesisTarget<typename Request::real_type>,
+		                 PipelineFailure<typename Request::real_type>>;
+
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto submit_qsp(Executor executor, Request request)
-		-> hpx::future<PipelineResult<typename Request::real_type>>;
+		-> hpx::future<PipelineResult<typename Request::real_type, Request::route>>;
 
 template <qsp_tools::execution::QSPExecutor Executor,
           QSPPipelineRequest Request>
 [[nodiscard]] auto run_qsp(Executor executor, Request request)
-		-> PipelineResult<typename Request::real_type>;
+		-> PipelineResult<typename Request::real_type, Request::route>;
 
 }  // namespace qsp_tools::solvers
+
+/** @cond INTERNAL */
+#define QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES 1
+#ifndef QUEST_QSVT_QSP_DEFINING_ENTRY_TEMPLATES
+#define QUEST_QSVT_QSP_ENTRY_ADMIT(Exec, Req)                               \
+	extern template auto admit_qsp<Exec, Req>(Exec, Req)                       \
+			-> std::expected<AdmittedSynthesisTarget<typename Req::real_type>,     \
+			                 PipelineFailure<typename Req::real_type>>;
+#define QUEST_QSVT_QSP_ENTRY_SUBMIT(Exec, Req)                              \
+	extern template auto submit_qsp<Exec, Req>(Exec, Req)                      \
+			-> hpx::future<                                                        \
+					PipelineResult<typename Req::real_type, Req::route>>;
+#define QUEST_QSVT_QSP_ENTRY_RUN(Exec, Req)                                 \
+	extern template auto run_qsp<Exec, Req>(Exec, Req)                         \
+			-> PipelineResult<typename Req::real_type, Req::route>;
+#endif
+#include "detail/qsp_pipeline_instantiations.inc"
+#undef QUEST_QSVT_QSP_PIPELINE_DECLARE_ALIASES
+#undef QUEST_QSVT_QSP_ENTRY_ADMIT
+#undef QUEST_QSVT_QSP_ENTRY_SUBMIT
+#undef QUEST_QSVT_QSP_ENTRY_RUN
+/** @endcond */

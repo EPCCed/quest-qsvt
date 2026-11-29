@@ -216,8 +216,8 @@ enum struct CoefficientTailPolicy : std::uint8_t { ExactZero, Threshold };
 /** @brief Unvalidated options for a certified disc-norm calculation. */
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 struct SupNormOptions {
-	Real absolute_tolerance{Real{1e-12}};
-	Real relative_tolerance{Real{1e-12}};
+	Real absolute_tolerance{static_cast<Real>(1e-12)};
+	Real relative_tolerance{static_cast<Real>(1e-12)};
 	CoefficientTailPolicy tail_policy{CoefficientTailPolicy::ExactZero};
 	Real coefficient_threshold{};
 	std::size_t minimum_grid_size{16};

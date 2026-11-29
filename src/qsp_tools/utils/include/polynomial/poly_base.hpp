@@ -3,6 +3,10 @@
 #include "basis.hpp"
 #include "fft_lifecycle.hpp"
 
+#include <cstdint>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
+
 namespace qsp_tools::polynomial {
 
 // ------------------------------------------------------------------------------------------
@@ -248,10 +252,16 @@ struct PolyBase {
 							[](real_type x) { return complex_type(x, real_type{0}); });
 				}
 
-				// 2) fold to length n via strided row-sums (layout-proof)
+				// 2) fold absolute exponents into length-n FFT bins, preserving
+				// the strided summation order within each residue class.
 				Vec folded = Vec::Zero(static_cast<Eigen::Index>(n));
 				Eigen::Index const rows = static_cast<Eigen::Index>(n);
 				Eigen::Index const upto = std::min<Eigen::Index>(rows, L);
+				auto first_bin = static_cast<Eigen::Index>(
+						static_cast<std::int64_t>(emin) % static_cast<std::int64_t>(rows));
+				if (first_bin < 0) {
+					first_bin += rows;
+				}
 				for (Eigen::Index r = 0; r < upto; ++r) {
 					// elements: c[r], c[r+n], c[r+2n], ...
 					auto const remaining = L - r;
@@ -259,9 +269,13 @@ struct PolyBase {
 							(remaining / rows) + ((remaining % rows) != 0 ? 1 : 0);
 					Eigen::Map<Vec const, 0, Eigen::InnerStride<>> strided(
 							c.data() + r, len, Eigen::InnerStride<>(rows));
-					folded[r] = strided.sum();
+					// Euclidean modular addition without overflowing r+first_bin.
+					auto const bin = r < rows - first_bin
+					                     ? r + first_bin
+					                     : r - (rows - first_bin);
+					folded[bin] = strided.sum();
 				}
-				// (r >= L) remain zero by initialization
+				// Unassigned bins remain zero by initialization.
 
 				// 3) positive-exponent DFT: F[j] = Σ_r folded[r] e^{+i 2π j r / n}
 				Vec F(static_cast<Eigen::Index>(n));
@@ -275,16 +289,11 @@ struct PolyBase {
 					fft.inv(F, folded);  // Eigen's inv is unscaled and uses +i phase
 				}
 
-				// 4) global shift by emin: multiply by ω^{j·emin} using a recurrence
+				// 4) the bins already include emin, so no floating phase shift
+				// can accumulate error across the samples.
 				std::vector<complex_type> out(n);
-				real_type const theta =
-						(real_type(2) * std::numbers::pi_v<real_type> / real_type(n)) *
-						real_type(emin);
-				complex_type const w(std::cos(theta), std::sin(theta));
-				complex_type phase(1, 0);
 				for (std::size_t j = 0; j < n; ++j) {
-					out[j] = phase * F(static_cast<Eigen::Index>(j));
-					phase *= w;
+					out[j] = F(static_cast<Eigen::Index>(j));
 				}
 				return out;
 			}

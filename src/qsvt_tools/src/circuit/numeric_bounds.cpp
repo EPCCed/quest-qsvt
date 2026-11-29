@@ -178,15 +178,10 @@ auto binary_search_sqrt_bracket(double value) -> SqrtBracket {
 	                  : std::nextafter(down, positive_infinity)};
 }
 
-auto sqrt_bracket_from_candidate(double value,
-                                 double candidate,
-                                 testing::DirectedSqrtWork* work)
+auto sqrt_bracket_from_candidate(double value, double candidate)
 		-> std::expected<SqrtBracket, NumericBoundIssue> {
 	if (!std::isfinite(value) || value < 0.0) {
 		return std::unexpected{NumericBoundIssue::invalid_input};
-	}
-	if (work != nullptr) {
-		++work->calls;
 	}
 	if (value == 0.0) {
 		return SqrtBracket{};
@@ -220,18 +215,15 @@ auto sqrt_bracket_from_candidate(double value,
 		}
 	}
 
-	if (work != nullptr) {
-		++work->binary_search_fallbacks;
-	}
 	return binary_search_sqrt_bracket(value);
 }
 
-auto sqrt_bracket(double value, testing::DirectedSqrtWork* work)
+auto sqrt_bracket(double value)
 		-> std::expected<SqrtBracket, NumericBoundIssue> {
 	if (!std::isfinite(value) || value < 0.0) {
 		return std::unexpected{NumericBoundIssue::invalid_input};
 	}
-	return sqrt_bracket_from_candidate(value, std::sqrt(value), work);
+	return sqrt_bracket_from_candidate(value, std::sqrt(value));
 }
 
 }  // namespace
@@ -324,43 +316,13 @@ auto size_to_down(std::size_t value) -> NumericBound {
 }
 
 auto sqrt_down(double value) -> NumericBound {
-	auto const bracket = sqrt_bracket(value, nullptr);
+	auto const bracket = sqrt_bracket(value);
 	return bracket ? NumericBound{bracket->down}
 	               : NumericBound{std::unexpected{bracket.error()}};
 }
 
 auto sqrt_up(double value) -> NumericBound {
-	auto const bracket = sqrt_bracket(value, nullptr);
-	return bracket ? NumericBound{bracket->up}
-	               : NumericBound{std::unexpected{bracket.error()}};
-}
-
-auto testing::sqrt_down_with_work(double value, DirectedSqrtWork& work)
-		-> NumericBound {
-	auto const bracket = sqrt_bracket(value, &work);
-	return bracket ? NumericBound{bracket->down}
-	               : NumericBound{std::unexpected{bracket.error()}};
-}
-
-auto testing::sqrt_up_with_work(double value, DirectedSqrtWork& work)
-		-> NumericBound {
-	auto const bracket = sqrt_bracket(value, &work);
-	return bracket ? NumericBound{bracket->up}
-	               : NumericBound{std::unexpected{bracket.error()}};
-}
-
-auto testing::sqrt_down_with_candidate(double value,
-                                       double candidate,
-                                       DirectedSqrtWork& work) -> NumericBound {
-	auto const bracket = sqrt_bracket_from_candidate(value, candidate, &work);
-	return bracket ? NumericBound{bracket->down}
-	               : NumericBound{std::unexpected{bracket.error()}};
-}
-
-auto testing::sqrt_up_with_candidate(double value,
-                                     double candidate,
-                                     DirectedSqrtWork& work) -> NumericBound {
-	auto const bracket = sqrt_bracket_from_candidate(value, candidate, &work);
+	auto const bracket = sqrt_bracket(value);
 	return bracket ? NumericBound{bracket->up}
 	               : NumericBound{std::unexpected{bracket.error()}};
 }

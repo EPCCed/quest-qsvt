@@ -14,7 +14,7 @@ using namespace qsp_tools;
 using namespace qsp_tools::solvers;
 using namespace test::qsp_solvers;
 
-TEST_CASE("Typed phase route exports certified Wx action",
+TEST_CASE("Typed phase route exports numerical Wx action",
           "[unit][qsp][pipeline][classic][action]") {
 	for (int degree = 0; degree <= 5; ++degree) {
 		Eigen::VectorX<Scalar> coefficients =
@@ -26,8 +26,7 @@ TEST_CASE("Typed phase route exports certified Wx action",
 		REQUIRE(outcome != nullptr);
 		REQUIRE(outcome->phases.values().size() ==
 		        static_cast<std::size_t>(degree + 1));
-		CHECK(outcome->evidence.exported_phase_certificate.response_upper_bound() <=
-		      result->options().phase_response_tolerance);
+		CHECK_FALSE(result->analysis.phase_certificate);
 
 		for (int sample = 0; sample <= 40; ++sample) {
 			auto const x = -1.0 + 2.0 * static_cast<Real>(sample) / 40.0;
@@ -41,22 +40,24 @@ TEST_CASE("Typed phase route exports certified Wx action",
 
 TEST_CASE("Typed classic route synthesizes a nonzero constant response",
           "[unit][qsp][pipeline][classic][constant][weiss-integration]") {
-	auto result = run_phase(Monomial{{Scalar{0.5, 0.0}}});
+	auto options = Options{};
+	options.retention = {
+			.source = true, .normalized_target = true, .completion = true};
+	auto result = run_phase(Monomial{{Scalar{0.5, 0.0}}}, options);
 
 	REQUIRE(result.has_value());
 	auto const* outcome = phase_outcome(*result);
 	REQUIRE(outcome != nullptr);
 	REQUIRE(outcome->phases.values().size() == 1U);
-	CHECK(result->reflection().completion.termination() ==
+	CHECK(result->retained->completion->termination() ==
 	      weiss::Termination::ExactConstant);
-	CHECK(result->reflection().normalized_target.offset() == 0);
-	CHECK(result->reflection().normalized_target.size() == 1);
-	CHECK(result->reflection().normalized_target.at(0) == Scalar{0.5, 0.0});
-	CHECK(outcome->evidence.exported_phase_certificate.response_upper_bound() <=
-	      result->options().phase_response_tolerance);
+	CHECK(result->retained->normalized_target->offset() == 0);
+	CHECK(result->retained->normalized_target->size() == 1);
+	CHECK(result->retained->normalized_target->at(0) == Scalar{0.5, 0.0});
+	CHECK_FALSE(result->analysis.phase_certificate);
 
-	auto const* source =
-			std::get_if<PolynomialSourceSnapshot<Real>>(&result->source());
+	auto const* source = std::get_if<PolynomialSourceSnapshot<Real>>(
+			result->retained->source.get());
 	REQUIRE(source != nullptr);
 	CHECK(source->basis == polynomial::Basis::Monomial);
 	CHECK(source->offset == 0);

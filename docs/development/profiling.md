@@ -1,60 +1,40 @@
 # Profiling QSP and QSVT
 
-QuEST-QSVT profiles QSP synthesis and QSVT execution as related but distinct
-workloads. The current Caliper observer covers the ordered QSP synthesis graph
-used by `qsvt_bin`; it stops before circuit construction, QuEST preparation,
-projection, and state-vector execution. Do not interpret one QSP `.cali` file
-as an end-to-end QSVT profile.
+QSP synthesis and QSVT execution are profiled as related but separate
+workloads. The Caliper observer covers the QSP synthesis graph run by
+`qsvt_bin`, and ends before circuit construction, QuEST preparation, projection
+and execution on the state vector; a QSP `.cali` file is therefore not a profile
+of a whole QSVT run.
 
-Profiling is observational. It must not change the phase convention, graph
-dependencies, executor specialization, floating-point environment, resource
-accounting, termination decision, or certificate. Every profiled run still
-needs the same correctness and residual evidence as its unprofiled comparison.
+Profiling only observes. It must not change the phase convention, the
+dependencies of the graph, the executor, the floating-point environment, the
+resource accounting, the decisions to terminate or the certificates, and a
+profiled run needs the same evidence of correctness and the same residuals as
+the corresponding run without profiling.
 
-## Configure and build
+## Building with profiling
 
-Caliper support is off by default:
-
-```bash
-cmake --preset=unix-clang-release \
-  -Dquest_qsvt_ENABLE_CALIPER_PROFILING=OFF
-cmake --build out/build/unix-clang-release --parallel 4
-```
-
-With this option off, CMake does not discover Caliper and ordinary QSP uses the
-concrete `NoopObserver` specialization. A QuEST-enabled `qsvt_bin` still
-diagnoses a supplied `--caliper-config`/`--profile-output` pair as unsupported;
-it never silently ignores a profiling request.
-
-Enable profiling only in a build whose Caliper package provides the `caliper`
-CMake target:
+Caliper support is disabled by default. With
+`quest_qsvt_ENABLE_CALIPER_PROFILING=OFF` CMake does not look for Caliper and
+synthesis uses the `NoopObserver` variant; a QuEST-enabled `qsvt_bin` then
+reports `--caliper-config` and `--profile-output` as unsupported rather than
+ignoring them. To enable profiling, the Caliper package must provide the
+`caliper` CMake target:
 
 ```bash
-cmake --preset=unix-clang-release \
-  -Dquest_qsvt_ENABLE_CALIPER_PROFILING=ON
-cmake --build out/build/unix-clang-release --parallel 4 --target \
-  unit_tests_qsp_caliper_profile nlft_qsp_profile_harness qsvt_bin
+cmake --preset release -Dquest_qsvt_ENABLE_CALIPER_PROFILING=ON
+cmake --build --preset release --target qsvt_bin
 ```
 
-The option builds the private `qsp_caliper_profile` observer library, the
-registered `unit_tests_qsp_caliper_profile` executable, and the explicit
-`nlft_qsp_profile_harness` developer target. It also adds the profiled concrete
-path to `qsvt_driver`. The observer library and Caliper types are not exported
-as numerical-library API. An installed `qsvt_bin` from a profiling-enabled
-build retains its executable capability; the installed
-`test/install/qsp_graph_consumer` fixture checks that numerical consumers see
-the required QSP/HPX targets but no Caliper observer target.
+The option builds the internal `qsp_caliper_profile` observer library and adds
+the instrumented path to `qsvt_driver`. Neither the observer library nor
+Caliper's types are exported as part of the numerical libraries; an installed
+`qsvt_bin` from such a build keeps its profiling options.
 
-Run the focused observer contract directly when required:
+## The observer
 
-```bash
-./out/build/unix-clang-release/test/qsp_tools/unit_tests_qsp_caliper_profile
-```
-
-## Static observer boundary
-
-The observer is a concrete graph template argument, not a virtual interface or
-an erased callable. The driver chooses one of these types before submitting a
+The observer is a template argument of the graph, not a virtual interface or a
+type-erased callable. The driver chooses one of these types before it submits a
 graph:
 
 ```cpp
@@ -64,7 +44,7 @@ using ProfiledQspExecution =
     ObservedQspExecution<profiling::CaliperObserver>;
 ```
 
-Graph event dispatch makes the corresponding compile-time choice:
+Dispatch of graph events makes the corresponding choice at compile time:
 
 ```cpp
 if constexpr (std::same_as<Observer, NoopObserver>) {
@@ -76,181 +56,157 @@ if constexpr (std::same_as<Observer, NoopObserver>) {
 }
 ```
 
-The no-op specialization therefore does not instantiate the Caliper or
-observer floating-environment branch. Remez retains its callable type; norm,
-Weiss, NLFT, lowering, and certification retain their concrete executor and
-numeric types. Instrumentation does not turn any numerical node into dynamic
-dispatch. Performance claims about the remaining empty observer call still
-require measurement rather than an assumption about generated code.
+The no-op variant therefore never instantiates the Caliper code or the
+handling of the floating-point environment for observers. The Remez callable
+keeps its type, and the norm, Weiss, NLFT, lowering and certification stages keep
+their concrete executor and numeric types; instrumentation introduces no dynamic
+dispatch into any numerical step. Whether the remaining empty observer call
+costs anything must be measured rather than assumed from the generated code.
 
-## Record a QSP graph
+## Recording a QSP graph
 
-The small build-tree harness is the fastest structural check:
-
-```bash
-./out/build/unix-clang-release/test/qsp_tools/nlft_qsp_profile_harness \
-  --caliper-config event-trace \
-  --profile-output profiles/qsp-graph.cali \
-  --workers 4 \
-  --degree 1 \
-  --run-id local-profile \
-  --case-id odd-dyadic-polynomial
-```
-
-It runs one certified `FunctionPhaseRequest`. One effective worker uses the
-sequenced executor; more than one uses a caller-owned, unmodified HPX runtime
-with the `local-priority-fifo` scheduler and `default` pool. The harness checks
-Remez and Weiss termination, resource evidence, the direct reflection
-certificate, and the lowered phase certificate before reporting success.
-
-To observe the graph selected by a real QSVT workflow, pass the paired root
-options to a profiling-enabled driver:
+Pass both profiling options to a driver built with profiling:
 
 ```bash
-./out/build/unix-clang-release/src/driver/qsvt/qsvt_bin \
+./out/build/release/src/driver/qsvt/qsvt_bin \
   --qsp-workers 4 \
   --caliper-config event-trace \
   --profile-output profiles/cavity-classic.cali \
   solve \
-  --matrix test/data/matrices/orig/cavity-pc-8x8-i100.h5 \
+  --matrix test/data/matrices/orig/cavity-pc-4x4-i10.h5 \
   --init-state plus \
   --method classic
 ```
 
-The driver starts the selected QSP executor first, starts Caliper before the
-first synthesis submission, samples HPX totals, runs and joins the complete
-ordered synthesis/retry body, samples the totals again, then flushes and stops
-Caliper. It flushes even when synthesis returns a typed failure, so the
-artifact can retain the failing path; the driver still returns that numerical
-failure after profiling finishes.
+The driver starts the QSP executor, then Caliper, before the first synthesis
+request; it samples the HPX totals, runs the whole synthesis, including any
+retries, and waits for it to finish, samples the totals again, and finally
+flushes and stops Caliper. The profile is flushed even when synthesis fails, so
+that it records the failing path, and the driver still reports the failure
+afterwards.
 
-## Schema and scheduler counters
+## Contents of a profile
 
-Schema version 1 attaches global `qsp.profile.*` metadata for the Caliper
-configuration and resolved output, build/run/case/scope/backend/attempt,
-requested and effective workers, MPI rank and size, scheduler policy and pool,
-and HPX and Caliper versions.
+Version 1 of the schema attaches global `qsp.profile.*` metadata recording the
+Caliper configuration and resolved output; the build, run, case, scope,
+backend and attempt; the requested and effective numbers of workers; the MPI
+rank and size; the scheduler policy and pool; and the HPX and Caliper versions.
 
-Point events carry the following groups:
+Point events carry the following groups of attributes:
 
 | Group | Principal attributes |
 |---|---|
-| Event identity | `qsp.event.schema`, `qsp.event`, `qsp.graph.id`, node stage/index/semantic, outcome, and correlation ID. |
-| Dependency | source stage/index, source-present flag, and deterministic edge ID. |
-| Root and retry | domain, instance, attempt, route, catalog flag/index, and retry tier. |
-| Execution | requested/effective workers, executor kind, and scheduler kind. |
-| Deterministic cost | logical work and transient-workspace weight, each paired with an explicit availability flag. |
+| Event identity | `qsp.event.schema`, `qsp.event`, `qsp.graph.id`, the stage, index and kind of node, the outcome and a correlation identifier. |
+| Dependency | The stage and index of the source, whether a source is present, and a deterministic edge identifier. |
+| Root and retry | Domain, instance, attempt, route, catalogue flag and index, and retry tier. |
+| Execution | Requested and effective workers, and the kinds of executor and scheduler. |
+| Deterministic cost | Logical work and transient-workspace weight, each with a flag stating whether it is available. |
 
-The exact pairs are `qsp.task.logical_work` with
-`qsp.task.has_logical_work`, and
+The pairs are `qsp.task.logical_work` with `qsp.task.has_logical_work`, and
 `qsp.task.transient_workspace_weight_bytes` with
-`qsp.task.has_transient_workspace_weight_bytes`. A zero whose availability
-flag is true is an authoritative zero; a zero whose flag is false is only the
-placeholder for an unavailable metric. Fixed-plan work can therefore appear
-on submit, start, and finish events, whereas work derived from a successful
-Remez, norm, certificate, or lowering result first appears on `task.finish`.
-Aggregate one lifecycle class—normally successful `task.finish`—rather than
-summing all lifecycle events. Joins and orchestration nodes remain unavailable
-when no trustworthy node-local model exists.
+`qsp.task.has_transient_workspace_weight_bytes`. A zero whose flag is true is a
+genuine zero; a zero whose flag is false merely stands in for an unavailable
+value. Work fixed by the plan can therefore appear on the submit, start and finish
+events, whereas work derived from the result of a Remez, norm, certificate or
+lowering step first appears on `task.finish`. Aggregate over a single kind of
+event, normally successful `task.finish`, rather than summing over all of them.
+Joins and orchestration nodes report no cost where no reliable local model
+exists.
 
-Logical work is deterministic algorithm-model or certificate evidence. It is
-not CPU instructions, elapsed time, bytes, RSS, or necessarily work completed
-before a failed task. The transient-workspace field is the task's admission
-weight against the graph gate, not its total allocation or retained storage.
+Logical work is a deterministic count from the algorithm's model or from a
+certificate; it is not a count of CPU instructions, time, bytes or memory, nor
+necessarily the work completed before a task failed. The transient-workspace
+field is the weight with which a task is admitted against the graph's limit, not
+its total allocation or retained storage.
 
-The emitted event names are `graph.start`, `graph.finish`, `task.submit`,
-`task.start`, `task.finish`, and `dependency.edge`. Task start/finish pairs use
-the correlation ID; dependency events use the edge ID. Intentionally skipped
-tasks do not emit a Caliper point. Stage and semantic names distinguish Remez,
-materialization/preparation, norm batches, Weiss work, inverse NLFT, fast and
-direct reconstruction, lowering, and report construction.
+The events are `graph.start`, `graph.finish`, `task.submit`, `task.start`,
+`task.finish` and `dependency.edge`. Start and finish events of a task share a
+correlation identifier, and dependency events carry the edge identifier. Tasks
+skipped on purpose emit no event. The names of stages and node kinds distinguish
+Remez, materialization and preparation, norm batches, Weiss work, the inverse
+NLFT, fast and direct reconstruction, lowering and the construction of reports.
 
-When a scheduled local HPX runtime exposes both cumulative-thread and stealing
-counts, the session records before, after, and delta values for:
+When a scheduled local HPX runtime provides cumulative counters of threads and
+of work stealing, the profile records their values before and after, and the
+difference, for
 
 - executed threads;
 - executed thread phases;
 - stealing from pending and from staged work; and
 - stealing to pending and to staged work.
 
-Each value has an `.available` attribute. Unavailable counters are therefore
-different from measured zeroes. The source is recorded as
-`hpx.node_local_thread_manager.cumulative_totals`, and the window as
-`complete_joined_qsp_graph_or_retry_body`. These are public, node-local HPX
-cumulative counters sampled without resetting the runtime. They are not wall
-time, logical-work evidence, memory consumption, or exclusive attribution when
-unrelated work shares the runtime.
+Each value has an `.available` attribute, so an unavailable counter is
+distinguished from a measured zero. The source is recorded as
+`hpx.node_local_thread_manager.cumulative_totals` and the window as
+`complete_joined_qsp_graph_or_retry_body`. These are HPX's public node-local
+cumulative counters, sampled without resetting the runtime; they are not times,
+logical work or memory, and cannot be attributed to the synthesis alone when
+other work shares the runtime.
 
-## Floating-point and lifecycle contract
+## Floating-point environment and life cycle
 
-Caliper is observational and does not participate in numerical computation.
-Each active observer callback captures and restores the complete native
-floating-point environment. Session
-start, flush, stop, and cleanup do the same around Caliper lifecycle calls, and
-the graph layer separately restores the environment around every non-no-op
-observer dispatch. Ordinary Caliper exceptions are contained by the observer
-and cannot change a numerical result.
+Caliper takes no part in the numerical computation. Each active observer
+callback saves and restores the complete floating-point environment, as do the
+start, flush, stop and clean-up of a profiling session around Caliper's own
+calls, and the graph restores the environment again around every call of an
+observer other than the no-op one. Ordinary Caliper exceptions are caught by the
+observer and cannot alter a numerical result.
 
-A session-level restoration failure is returned as an explicit error. An
-observer or noexcept-cleanup restoration failure is fail-stop: continuing the
-graph in an unknown environment would violate the strict floating-point
-contract. This does not replace the existing interval rounding guards or the
-captured environment installed by numerical graph leaves.
+If the environment cannot be restored at the level of a session, an error is
+returned. If it cannot be restored within an observer or in clean-up that may
+not throw, the program stops, since continuing the graph in an unknown
+environment would break the strict floating-point guarantees. This is in
+addition to the rounding guards of interval code and the environment that each
+numerical task of the graph sets.
 
-`ProfileSession::finish()` first disables event publication under its lifecycle
-lock, attaches the scheduler window, flushes, and stops the manager. It accepts
-the result only when the output is a non-empty artifact whose byte count and
-SHA-256 can be read.
+`ProfileSession::finish()` first stops the publication of events under its
+lock, attaches the scheduler window, flushes and stops Caliper's manager. It
+accepts the result only if the output is a non-empty file whose size and SHA-256
+digest can be read.
 
-## Artifact paths and reproducibility
+## Output files
 
-A profile configuration must resolve to exactly one filesystem artifact;
-`stdout`, `stderr`, and configurations selecting multiple outputs are rejected.
-Missing parent directories are created. The resolved path has explicit
-replace-on-run semantics: an existing file is truncated before Caliper starts.
-This is ordinary local-output replacement, not crash-atomic publication; use a
-distinct output path when an interrupted run must not destroy an earlier
-artifact.
+A profiling configuration must write exactly one file; `stdout`, `stderr` and
+configurations with several outputs are rejected. Missing parent directories are
+created. The file is replaced on each run, being truncated before Caliper
+starts; this is not an atomic replacement, so use a new path whenever an
+interrupted run must not destroy an earlier profile.
 
-MPI aggregation is disabled. A multi-rank path such as `trace.cali` becomes
-`trace.rank-0-of-4.cali`, `trace.rank-1-of-4.cali`, and so on, whether the path
-comes from `--profile-output` or the Caliper configuration. Global metadata
-also records `mpi_rank` and `mpi_size`.
+Caliper's MPI aggregation is disabled. Under MPI a path such as `trace.cali`
+becomes `trace.rank-0-of-4.cali`, `trace.rank-1-of-4.cali` and so on, whether it
+was given by `--profile-output` or in the Caliper configuration, and the global
+metadata also records `mpi_rank` and `mpi_size`.
 
-After a successful flush, the harness or driver reports the resolved path,
-byte count, and SHA-256. These values identify the exact measured bytes for
-comparison and provenance. They do not authenticate the file, establish a
-trust boundary, or prove mathematical correctness. QuEST-QSVT treats profile
-files as ordinary locally produced scientific outputs; validation is aimed at
-programming mistakes, stale or mismatched runs, backend failures, and resource
-or numerical failures.
+After a successful flush the driver reports the resolved path, the size of the
+file and its SHA-256 digest. These identify the exact bytes for comparison and
+provenance; they do not authenticate the file or say anything about the
+correctness of the mathematics. Profiles are treated as ordinary local
+scientific output, and the checks described here are aimed at programming
+errors, stale or mismatched runs, backend failures, and resource or numerical
+failures.
 
-## Separate QSP and QSVT measurements
+## Measuring QSP and QSVT separately
 
-For performance work, retain at least these non-overlapping boundaries:
+For performance work, measure at least the following stages separately:
 
-1. numerical admission, QSP synthesis, and certificate/evidence construction;
-2. circuit expression construction and freezing;
-3. lowering, validation, and resource planning;
-4. native-resource preparation and cache construction;
-5. warm prepared-circuit execution;
-6. projection, continuation, postselection, and conditioning; and
-7. total end-to-end execution.
+1. numerical admission and QSP synthesis, noting any analysis and retention
+   requested;
+2. construction and freezing of circuit expressions;
+3. lowering, validation and resource planning;
+4. preparation of native resources and caches;
+5. repeated execution of the prepared circuit;
+6. projection, continuation, postselection and conditioning; and
+7. the whole run.
 
-The current Caliper graph covers the first boundary. The opt-in
-`circuit_benchmarks` executable separates expression construction, freeze,
-cold execution, preparation, and warm prepared execution. Neither measurement
-should be relabelled as the other. QSVT execution remains on QuEST's selected
-CPU, MPI, or GPU backend; this profiler does not add HPX tasking around QuEST
-kernels or create nested parallelism.
+The Caliper graph covers only the first of these and should not be presented as
+a measurement of the others. QSVT execution runs on QuEST's chosen CPU, MPI or
+GPU backend; the profiler adds no HPX tasks around QuEST's kernels and creates no
+nested parallelism.
 
-For every comparison record the exact revisions, compiler and build type,
-strict floating-point flags, CPU/NUMA placement, worker count and affinity,
-QuEST backend and MPI/GPU configuration, problem dimensions and QSVT degree,
-timing distribution, peak RSS or modeled storage category, and the associated
-correctness/residual evidence. Compare profiled and no-op builds separately so
-instrumentation overhead is visible.
-
-The focused commands, performance-campaign contract, and QSVT circuit
-benchmarks are indexed in
-[Testing, oracles, and benchmarks](../reference/testing_oracles_and_benchmarks.md).
+For every comparison, record the exact revisions, the compiler and build type,
+the strict floating-point flags, the CPU and NUMA placement, the number and
+affinity of workers, the QuEST backend and its MPI or GPU configuration, the
+problem dimensions and QSVT degree, the distribution of times, the peak memory
+or modelled storage, and the corresponding evidence of correctness and
+residuals. Compare builds with profiling and with the no-op observer
+separately, so that the overhead of instrumentation is visible.

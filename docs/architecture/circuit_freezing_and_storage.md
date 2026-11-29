@@ -1,21 +1,22 @@
 # Circuit freezing, segmented storage, and identity
 
-`freeze()` converts an owned expression tree into an immutable, compact DAG.
-The public result is `Circuit<Caps>`; every planner record, arena bank, digest,
-and cursor described below is source-private implementation. They explain the
-observable invariants but are not supported consumer APIs.
+`freeze()` converts an expression tree into a compact, immutable directed
+acyclic graph. The public result is a `Circuit<Caps>`; the planner records,
+storage banks, digests and cursors described below are internal. They explain
+the behaviour that can be observed, but are not part of the supported
+interface.
 
 ![The freeze planner canonicalizes and validates before a separately counted emitter publishes the graph.](../figures/circuit_two_pass_freeze.svg)
 
 ## The two-pass freeze
 
-The public template dispatcher walks expression categories in deterministic
-source order. Sequence children receive path components `0, 1, ...`; every
-unary wrapper contributes child component `0`. It erases registered gate data
-to an ordinal, name, targets, scalars, payload handles, and any trait-validation
-error, then calls the source-private planner.
+The public template dispatcher visits the expression in a deterministic order.
+The children of a sequence receive the path components `0, 1, ...`, and every
+unary wrapper contributes the component `0` for its child. Each gate is reduced
+to its ordinal, name, targets, scalars, payload handles and any error from its
+traits, and passed to the internal planner.
 
-The implementation can be summarized as follows:
+In outline, the implementation is:
 
 ```text
 plan(expression, shape):
@@ -43,45 +44,47 @@ emit(planned):
     publish FrozenGraph(shape, segment, root, summary, empty)
 ```
 
-“Two pass” here means that retained storage is completely planned before
-emission: graph planning/canonicalization produces reachable `PlannedNode`s,
-and `make_storage_plan()` derives exact bank counts and retained objects before
-`Emitter` writes the arena. The emitter does not discover new topology.
+"Two passes" means that the storage is planned completely before anything is
+written: planning and canonicalization produce the reachable `PlannedNode`s,
+`make_storage_plan()` derives the exact size of every bank and the objects to be
+retained, and only then does the `Emitter` write the storage. The emitter never
+discovers new structure.
 
-### Deterministic validation and failure reporting
+### Validation and errors
 
-`FreezeError` carries a code, an `ExpressionPath`, an optional gate name,
-bounded integer context, and an optional originating `BuildError`. A bad gate
-reports `invalid_gate` at its source path and retains the trait-validation
-cause. Qubit errors report original/resolved coordinate information. A copied
-share reuses topology but rebases the saved trace path to the current
-occurrence before validation, so diagnostics still identify that occurrence.
+A `FreezeError` carries a code, an `ExpressionPath`, an optional gate name, a
+bounded amount of integer context and, optionally, the `BuildError` from which it
+arose. An invalid gate reports `invalid_gate` at its path, with the cause
+reported by its traits, and qubit errors give both the original and the
+resolved coordinates. A copied shared expression reuses its structure, but its
+recorded path is rebased to the current occurrence before validation, so that
+the diagnostic identifies that occurrence.
 
-Validation has the following layers:
+Validation takes place at several levels:
 
 | Layer | Checks |
 |---|---|
-| Factory and `Controls` admission | Numeric environment, dimensions, finiteness, algebraic payload property, Pauli alphabet, projector structure, duplicate controls. |
+| Factories and `Controls::make()` | Floating-point environment, dimensions, finiteness, algebraic property of the payload, Pauli alphabet, projector structure, repeated controls. |
 | Gate traits at dispatch | Arity, duplicate/empty targets, finite scalars, payload presence, payload/target dimensions. |
 | Occurrence planner | Shift arithmetic, unsigned-qubit representability, register bounds, control/target overlap, and contradictory nested root guards. |
-| Storage plan | 32-bit node IDs, import slots and slice offsets/counts; pool byte-count overflow; configured test limits. |
-| Semantic consumers | Defensive reference, slice, ordinal, cycle, shift, qubit, control, and instruction-limit checks, even though a successfully frozen graph satisfies them. |
+| Storage plan | 32-bit node identifiers, import slots, and the offsets and lengths of ranges; overflow of byte counts. |
+| Consumers of the graph | Defensive checks of references, ranges, ordinals, cycles, shifts, qubits, controls and instruction limits, although a successfully frozen graph always passes them. |
 
-No `Circuit` is published until planning, root validation, reachability
-compaction, storage counting, all reserves, and emission complete. An expected
-freeze failure leaves existing expressions, shared memos, imported circuits,
-and caller-visible circuits unchanged. Allocation exceptions can still
-propagate according to the standard containers, but the in-progress segment
-is privately owned and unwinds without publishing a partial graph. This is the
-strong guarantee boundary; it is not an assertion that freezing cannot
-allocate or throw.
+No `Circuit` is returned until planning, validation of the root, removal of
+unreachable nodes, counting of storage, every reservation and the emission have
+all completed. A freeze that fails with an error leaves existing expressions,
+shared memos, imported circuits and the caller's circuits unchanged. Allocation
+failures can still raise the exceptions of the standard containers, but the
+segment under construction is owned privately and is released without exposing
+a partial graph. This is the strong exception guarantee; freezing may still
+allocate and may throw.
 
 ## Canonical rewrites and barriers
 
-Canonicalization is deliberately narrow. The following table is the live rule
-set, not a general algebraic optimizer.
+Canonicalization is intentionally limited. The table lists every rule
+implemented; there is no general algebraic optimization.
 
-| Input shape | Canonical result | Boundary |
+| Input | Canonical result | Scope |
 |---|---|---|
 | Empty sequence or a wrapper around an empty expression | Empty result; a whole empty circuit is represented by one reachable empty node. | Local. |
 | Singleton sequence | Its one child. | Local. |
@@ -97,19 +100,19 @@ set, not a general algebraic optimizer.
 
 ![Local rewrites stop at explicit shared roots and frozen-import roots.](../figures/circuit_rewrite_barriers.svg)
 
-A shared expression is canonicalized before its first root becomes a barrier;
-this permits harmless identities inside the shared subtree to disappear.
-Consumers outside the share cannot subsequently flatten or merge through that
-root. Independently created shares remain independent even when their values
-are equal. Frozen imports are never crossed by local canonicalization unless a
-future live implementation rule explicitly proves that operation safe.
+A shared expression is canonicalized before its root becomes a barrier, so that
+harmless identities inside the shared subtree can still be removed; the
+enclosing expression cannot afterwards flatten or merge through that root.
+Shared expressions created independently remain distinct even when their values
+are equal. Local canonicalization never crosses a frozen import, unless a rule is
+added in future that is proved safe for that case.
 
 ## Summaries and guards
 
-Topology references intentionally do not retain semantic summaries. The
-planner carries a `TracedSummary` only in live results, sequence frames, share
-memos, and import-root memos; this keeps high-degree topology storage from
-duplicating qubit traces.
+References to structure do not carry summaries of their qubits. The planner
+keeps a `TracedSummary` only in its current results, sequence frames and the
+memos for shared and imported roots, so that the stored structure of
+high-degree circuits does not duplicate the qubit traces.
 
 | Expression | `used` and `targets` | Root guards |
 |---|---|---|
@@ -122,41 +125,41 @@ duplicating qubit traces.
 | Frozen import | Reconstructed from the imported graph's compact `SemanticSummary`; the imported nodes stay opaque. | Preserved. |
 | Empty | Empty. | Empty. |
 
-At publication the path/gate provenance is discarded and the graph retains
-only sorted `used_qubits`, `target_qubits`, and `root_guards`. These summaries
-support compatible shape aliases and occurrence validation without opening an
-imported arena.
+When the graph is completed, the record of paths and gates is discarded and only
+the sorted `used_qubits`, `target_qubits` and `root_guards` are kept. These
+summaries allow compatible aliases with a new shape, and the validation of
+occurrences, without inspecting an imported segment.
 
-## Reachability, exact counts, and publication
+## Reachability, counts and completion
 
 Canonical rewrites can leave provisional nodes unreachable. Before any
-fixed-width limit is applied, the planner marks the local closure of the final
-root, moves reachable nodes in their original child-before-parent order, and
-remaps local child IDs. An imported or empty canonical root clears all
-provisional local nodes. Consequently, eliminated wrappers do not consume node
-IDs, flattened sequence edges are counted only in their final form, and merged
-controls occupy one retained slice.
+fixed-width limit is applied, the planner marks the nodes reachable from the
+final root, moves them in their original order (children before parents) and
+renumbers their local references; a root that is imported or empty discards all
+provisional local nodes. Wrappers that were eliminated therefore use no node
+identifiers, flattened sequences are counted only in their final form, and
+merged controls occupy a single stored range.
 
-The storage plan then counts six compact pools in a fixed order: edges, qubits,
-controls, scalars, payload indices, and payload-table entries. It also counts
-nodes and distinct imported arena segments. Each vector receives exactly one
-`reserve(planned_count)` call. The tested postcondition is that every emitted
-size equals its planned count and every capacity is at least that count; the
-standard library may choose a larger capacity.
+The storage plan then counts six compact pools in a fixed order (edges, qubits,
+controls, scalars, payload indices and payload-table entries), together with the
+nodes and the distinct imported segments. Each vector receives exactly one call
+of `reserve(planned_count)`; every emitted size equals its planned count, and
+every capacity is at least that count, the standard library being free to choose
+more.
 
-Imports and the payload table are retained before node records are appended.
-Only after all records exist does `finish()` allocate the immutable
-`FrozenGraph` owner with its shape, `SegmentHandle`, 32-bit root ID, semantic
-summary, and empty flag. If the root is solely an import, no new arena is
-needed: a same-shape result returns the imported graph, while a different
-compatible shape creates only a new graph shell that shares the old segment.
+Imports and the payload table are stored before the node records are appended.
+Only once all records exist does `finish()` allocate the immutable `FrozenGraph`,
+with its shape, `SegmentHandle`, 32-bit root identifier, summary and flag for
+emptiness. If the root is just an import, no new storage is needed: with the same
+shape the imported graph itself is returned, and with a different compatible
+shape a new graph object sharing the old segment is created.
 
 ## Frozen graph and arena layout
 
 ![A frozen graph roots one local arena whose NodeRefs can resolve through deduplicated import slots.](../figures/circuit_segmented_dag.svg)
 
-`FrozenGraph` is a small immutable root object. `ArenaSegment` is the retained
-storage unit and owns these compact banks:
+`FrozenGraph` is a small immutable root object. `ArenaSegment` is the unit of
+storage and owns the following compact banks:
 
 | Bank | Element | Role |
 |---|---|---|
@@ -184,28 +187,29 @@ not be inferred from vector position: it is an explicit `FrozenGraph::root()`.
 This matters for graph aliases and source-private test fixtures that select a
 subroot while retaining a larger arena allocation.
 
-### Ownership and teardown
+### Ownership and destruction
 
-An `ArenaSegment` begins with one intrusive 64-bit atomic reference. A
-pointer-sized `SegmentHandle` retains/releases that count; `FrozenGraph` owns
-one handle and each import bank owns more. Retain uses relaxed atomic
-increment. Release uses an acquire-release decrement and, when it reaches
-zero, schedules that segment on an intrusive `release_next_` work list.
+An `ArenaSegment` holds an intrusive 64-bit atomic reference count, which
+pointer-sized `SegmentHandle`s increment and decrement; a `FrozenGraph` holds one
+handle and each import bank holds others. Incrementing uses a relaxed atomic
+operation. Decrementing uses an acquire–release operation and, when the count
+reaches zero, places the segment on an intrusive work list linked through
+`release_next_`.
 
-Before deleting a ready segment, release steals each imported raw pointer out
-of its handle and schedules the dependency if its reference count also reaches
-zero. This loop requires no recursive destructor calls and allocates no
-teardown stack or heap work queue. It therefore handles deep import chains,
-fan-in, diamonds, and concurrent last releases without stack growth. The
-segment itself remains immutable after publication; only its ownership count
-and teardown link mutate.
+Before deleting a segment from the list, the release loop takes the raw pointer
+out of each of its import handles and adds the imported segment to the list if
+its count has also reached zero. The loop involves no recursive destructor calls
+and allocates neither a stack nor a work queue, so deep chains of imports,
+shared imports, diamonds and concurrent final releases are handled without
+growth of the call stack. A segment is immutable once completed; only its
+reference count and its link in the release list change.
 
 ## Payload content identity
 
-Every accepted identity first includes a payload-kind tag. Numerical factories
-reject non-finite values; for accepted components, exact identity compares the
-canonical IEEE binary64 bits. Both signs of zero map to the same zero word and
-all other finite values retain their exact bits.
+Every identity begins with a tag for the kind of payload. Numerical factories
+reject non-finite values, and the identity of accepted components compares their
+canonical IEEE binary64 bits: both signs of zero map to the same word, and every
+other finite value keeps its exact bits.
 
 | Payload kind | Exact content identity |
 |---|---|
@@ -218,55 +222,54 @@ all other finite values retain their exact bits.
 | Isometry-backed projector | Projector alternative plus exact content identity of the nested isometry. |
 | Dense-projector-backed projector | Projector alternative plus exact content identity of the nested dense projector. |
 
-The private digest has two 64-bit lanes. It is only a lookup prefilter. A match
-always runs kind-specific exact equality, including dimensions and the complete
-coordinate sequence, so a collision can increase comparisons but cannot merge
-unequal content.
+The private digest has two 64-bit parts and serves only to narrow the search: a
+match is always confirmed by an exact comparison appropriate to the kind,
+including the dimensions and the full coordinate sequence, so a collision can
+cost extra comparisons but can never merge unequal content.
 
-Descriptor-pointer maps provide a fast path for repeated aliases. Within one
-freeze storage plan, equal unitary, isometry, diagonal, and dense-projector
-values share immutable matrix/vector content while each independently admitted
-descriptor keeps its evidence. Coordinate-projector descriptors with equal
-structure are pooled to one retained coordinate descriptor. Projector wrappers
-over isometry/dense content are rebuilt only as needed to point to the retained
-nested descriptor.
+Maps keyed by descriptor address recognize repeated uses of the same
+descriptor quickly. Within the storage plan of one freeze, equal unitary,
+isometry, diagonal and dense-projector values share their immutable content,
+while each descriptor validated independently keeps its own evidence.
+Coordinate-projector descriptors with equal structure are merged into a single
+stored descriptor, and projectors backed by an isometry or a dense projector
+are rebuilt only where necessary to refer to the stored inner descriptor.
 
-The Pauli nuance is important: the live freeze `ContentPool` does not run
-independently admitted `PauliHandle`s through its exact-content pooling pass.
-Repeated uses of the same Pauli descriptor alias one payload-table entry, but
-two equal independently admitted Pauli descriptors can remain separately
-retained by that segment. Exact storage statistics still report one logical
-Pauli content identity, and the later preparation catalog does exact-content
-canonicalization for Pauli words. It would be incorrect to infer from those
-facts that every equal Pauli payload is freeze-pooled.
+Pauli words are an exception: the freeze `ContentPool` does not merge
+`PauliHandle`s validated independently. Repeated uses of the same Pauli
+descriptor share one entry of the payload table, but two equal descriptors
+validated independently can both be stored in the segment. The storage
+statistics nevertheless report one logical Pauli content, and the preparation
+catalogue later deduplicates Pauli words by their exact content; neither fact
+implies that equal Pauli payloads are merged when freezing.
 
-Frozen imports are not re-pooled. Importing two independent segments with
-equal matrices performs no digest work and retains both physical allocations;
-exact logical stats can still recognize one value identity over the retained
-closure.
+Frozen imports are not merged again. Importing two independent segments with
+equal matrices involves no digest computation and keeps both allocations,
+although the logical statistics still recognize a single value across the
+stored closure.
 
-## Four identity domains
+## Four notions of identity
 
-![Expression sharing, retained content, traversal keys, and preparation IDs have deliberately separate lifetimes.](../figures/circuit_identity_domains.svg)
+![Expression sharing, retained content, traversal keys, and preparation IDs have separate lifetimes.](../figures/circuit_identity_domains.svg)
 
-| Domain | Identity and lifetime | What it must not be used for |
+| Notion | Identity and lifetime | Must not be used for |
 |---|---|---|
-| Freeze-local expression sharing | Private pointer token from one `SharedExpr`; valid only in one planner build. | Cross-freeze equality or persistent naming. |
-| Retained descriptors and content | Typed owning handles; descriptor identity preserves evidence, content identity is exact by kind/value. Segment identity deduplicates an import table. | A serialized or cross-process identifier. |
-| Traversal-local inspection/recording | `NodeKey` names a physical `(segment,node)` first encountered by one public structural walk. `PayloadKey` names a typed descriptor alias first encountered by that walk or recording emission. | Comparison between independent walks/recordings. |
-| Preparation-local content catalog | `ContentId` is assigned in exact-content first-encounter order across the complete lowering/preparation traversal on one MPI rank. | Persistence, serialization, UUID semantics, digest semantics, or cross-rank comparison. |
+| Sharing within one freeze | A private token derived from the address held by one `SharedExpr`; valid only while one planner builds one graph. | Equality between freezes or persistent naming. |
+| Stored descriptors and content | Typed owning handles; the identity of a descriptor preserves its evidence, and the identity of content is exact by kind and value. The identity of a segment deduplicates the import table. | Identifiers for serialization or between processes. |
+| One inspection or recording | `NodeKey` names a physical `(segment, node)` in the order of first visit by one public walk, and `PayloadKey` a descriptor in the order of first visit by that walk or recording. | Comparison between separate walks or recordings. |
+| One preparation | `ContentId` numbers exact contents in the order of first appearance during lowering and preparation on one MPI rank. | Persistence, serialization, use as a digest or comparison between ranks. |
 
-Preparation catalogs all six content categories, including Pauli and
-coordinate projectors. Each rank builds its own deterministic kind-safe
-catalog; only observable results and statistics need synchronization. A
-`ContentId` is opaque and can be invalid by default. It is not placed in the
-frozen graph.
+Preparation catalogues all six kinds of content, Pauli words and coordinate
+projectors included. Each rank builds its own deterministic catalogue, and only
+observable results and statistics need to agree between ranks. A `ContentId` is
+opaque, is invalid when default-constructed, and is never stored in the frozen
+graph.
 
-## Structural, execution, and accounting traversals
+## Traversals
 
-![Circuit consumers deliberately traverse structural occurrences, executable instructions, or retained allocations differently.](../figures/circuit_traversal_comparison.svg)
+![Different operations traverse structural occurrences, executable instructions, or retained allocations differently.](../figures/circuit_traversal_comparison.svg)
 
-| Consumer | Traversal and result |
+| Operation | Traversal and result |
 |---|---|
 | Public `walk()` | Iterative structural preorder. Imports are transparent and repeated edges produce repeated callbacks, while repeated physical nodes reuse the same `NodeKey`. It exposes stored local operands and wrapper nodes; it does not resolve outer shifts/controls or adjoint order. |
 | `format_as()` | Iterative structural traversal producing deterministic, address-free S-expression text. It includes wrapper nodes and payload categories, not payload values or keys. |
@@ -277,22 +280,22 @@ frozen graph.
 | `storage_stats(root)` | Walks the entire retained segment closure once by segment identity, including retained nodes not reachable from the selected root. Logical gate count still pertains to the selected root. |
 | `storage_stats(roots)` | Deduplicates graph shells, segments, descriptors, and physical content across roots, while summing logical gate counts because every supplied root is an execution stage. |
 
-During a public `walk()` callback, `NodeView`'s target, control, scalar, and
-payload-key spans borrow traversal scratch or arena storage and are valid only
-for that callback invocation. Copy anything needed afterward. `NodeKey` and
-the keys in those spans are meaningful only for that one walk. The `walk()`
-implementation pins the original graph owner for the complete traversal, so a
-visitor may reassign the source `Circuit` without invalidating the current
-callback sequence.
+During a callback of the public `walk()`, the spans of targets, controls,
+scalars and payload keys in a `NodeView` refer to scratch storage or to the
+graph's storage and are valid only for that call, so anything needed later must
+be copied; `NodeKey` and the keys in those spans have meaning only within that
+walk. `walk()` keeps the original graph alive for the whole traversal, so a
+visitor may assign a new value to the source `Circuit` without disturbing the
+remaining callbacks.
 
-A `Recording` is different: it owns copies of targets, controls, scalars, and
-payload keys, so its instruction spans remain valid with the recording. Those
-keys still belong only to that recording's emission domain.
+A `Recording`, by contrast, holds its own copies of targets, controls, scalars
+and payload keys, so its instruction spans remain valid as long as the
+recording; its keys still have meaning only within that recording.
 
 ## Logical and physical storage views
 
-`CircuitStorageStats` is a bounded accounting model, not allocator telemetry
-or process resident set size. It separates:
+`CircuitStorageStats` is an accounting model of limited scope, not a
+measurement of the allocator or of process memory. It separates:
 
 - logical gate occurrences from unique physical nodes;
 - exact-content category counts/bytes from physical retained allocations;
@@ -300,12 +303,11 @@ or process resident set size. It separates:
 - emitted element sizes from vector-capacity storage in
   `graph_capacity_bytes`.
 
-Physical accounting follows the complete retained import closure. It counts
-`FrozenGraph` and `ArenaSegment` shells, capacities for every arena vector,
-import handles, all payload descriptors, and each physically retained content
-allocation once by typed address. Imported segments therefore remain allocated
-and accounted even if an imported arena contains nodes outside the selected
-root's reachable subgraph.
+The physical account follows the whole closure of stored imports. It counts the
+`FrozenGraph` and `ArenaSegment` objects, the capacity of every storage vector,
+the import handles, every payload descriptor, and each stored content allocation
+once, by typed address. Imported segments are therefore counted in full, even
+when they contain nodes that cannot be reached from the selected root.
 
 For a coordinate projector, exact logical category bytes use
 `basis_indices.size() * sizeof(std::size_t)`. Physical retained content and the
@@ -314,16 +316,17 @@ capacity is counted only in the physical view. Numerical physical-content
 fields exclude Pauli strings and coordinate indices by definition, while the
 broader physical payload-content field includes them.
 
-The model intentionally excludes shared-pointer control blocks, content-object
-shells, allocator metadata, unmodeled container overhead/capacity, the root
-`Circuit` handle, backend/prepared resources, simulator state vectors, and
-process RSS. Arithmetic saturates affected fields on overflow and marks both
-`overflow=true` and `complete=false`; malformed retained structures also make
-the result incomplete.
+The model excludes the control blocks of shared pointers, the objects wrapping
+content, allocator metadata, unmodelled container overhead and capacity, the
+root `Circuit` handle, prepared and backend resources, simulator state vectors
+and process memory. On overflow the affected fields saturate and both
+`overflow=true` and `complete=false` are set; malformed stored structures also
+make the result incomplete.
 
-## Worked lifecycle: share, freeze, import, rebase, prepare
+## Example: sharing, freezing, importing, shifting and preparing
 
-The following sketch uses only public composition and executor entry points:
+The following sketch uses only the public composition and executor
+interfaces:
 
 ```cpp
 auto admitted = qsvt_tools::circuit::make_unitary(
@@ -366,55 +369,28 @@ if (!prepared_ok) {
 }
 ```
 
-The copied `round` handle is planned once and referenced twice. `base` owns the
-first segment. Freezing `shift(*base, 1)` does not copy that segment: the new
+The copied `round` handle is planned once and referenced twice, and `base` owns
+the first segment. Freezing `shift(*base, 1)` does not copy that segment: the new
 segment holds one shift node and one import handle, and its summary validates
-the rebased target at qubit 1 against the three-qubit shape. Preparation then
-walks both logical occurrences, retains the admitted descriptor, and assigns
-the matrix content its preparation-local first-encounter `ContentId`. This
-requires an already active QuEST environment. The inner scope guarantees that
-the resulting `PreparedCircuit` is destroyed before `finalizeQuESTEnv()`.
-Beyond that lifetime boundary, this example intentionally stops at preparation;
-transaction, native-cache, and execution details belong to the QuEST
-architecture.
+the shifted target, qubit 1, against the three-qubit shape. Preparation then
+visits both logical occurrences, keeps the validated descriptor, and assigns the
+matrix content its `ContentId`. Preparation requires an active QuEST
+environment, and the inner scope ensures that the `PreparedCircuit` is destroyed
+before `finalizeQuESTEnv()`. The example stops at preparation; the remaining
+stages are described in [QuEST execution](quest_execution.md).
 
-## Scale evidence and limits of the evidence
+## Sources in the code
 
-Focused tests establish concrete scale boundaries without claiming universal
-timings:
-
-- a dynamic sequence of degree 8,105 has the same C++ type as degrees 1 and
-  128;
-- the degree-8,105 freeze fixture emits 8,106 nodes, 8,105 edges, and keeps its
-  summary trace high-water bounded for the one-coordinate case;
-- the storage fixture checks degrees through 8,105 and observes one retained
-  matrix content while scalar/payload-index and logical counts follow the
-  constructed occurrence counts;
-- inspection, formatting, recording, and segment teardown traverse 100,000
-  imported wrappers iteratively; and
-- 4,096 independently owned shape aliases share one segment and release it
-  concurrently in the ownership test.
-
-These are regression fixtures on the checked implementation, not latency,
-memory-limit, lock-freedom, or asymptotic guarantees for arbitrary user graphs.
-The opt-in circuit benchmark separately records machine-readable measurements;
-ordinary unit tests do not convert those measurements into product claims.
-
-## Implementation evidence
-
-Public contracts were checked against
+The public behaviour was checked against
 `src/qsvt_tools/include/circuit/{circuit,freeze,inspection,recording,stats,payloads}.hpp`.
-Source-private planner/storage behavior was checked against
+The internal planner and storage were checked against
 `src/qsvt_tools/include/circuit/detail/freeze_impl.hpp` and
 `src/qsvt_tools/src/circuit/{freeze.cpp,arena.hpp,frozen_graph.hpp,semantic_view.hpp,execution_walk.hpp,inspection.cpp,recording.cpp,stats.cpp,content_identity.hpp}`.
-QuEST lowering and preparation-local identity were checked against
+QuEST lowering and the identities used during preparation were checked against
 `src/qsvt_tools/src/backend/quest/{lowering.cpp,detail/lowering.hpp,detail/content_catalog.hpp}`.
 
-Focused tests were
-`test/qsvt_tools/circuit/{circuit_freeze_tests,circuit_content_identity_tests,circuit_inspection_tests,recording_backend_tests,circuit_stats_tests}.cpp`,
-`test/qsvt_tools/executor/{quest_executor_gate_conformance_tests,quest_executor_lowering_tests,quest_executor_cache_tests,quest_executor_prepared_storage_tests}.cpp`,
-and `test/qsvt_tools/benchmarks/circuit_benchmarks.cpp`. They cover rewrite
-boundaries, deterministic paths, compaction and overflow precedence, exact
-reserve/emission counts, digest collisions, descriptor/evidence retention,
-coordinate capacity, iterative ownership, traversal order and lifetimes,
-multi-root accounting, lowering coverage, and first-encounter content IDs.
+The tests are
+`test/qsvt_tools/circuit/{circuit_freeze_tests,circuit_inspection_tests,recording_backend_tests}.cpp`
+and `test/qsvt_tools/executor/{quest_executor_gate_conformance_tests,quest_executor_lowering_tests}.cpp`.
+They cover rewrite boundaries, deterministic error paths, traversal order,
+recording semantics, and lowering coverage.

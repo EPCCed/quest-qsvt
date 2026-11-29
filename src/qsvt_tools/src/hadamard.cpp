@@ -8,7 +8,6 @@
 #include "backend/quest/detail/prepared_transform_stages.hpp"
 #include "backend/quest/detail/statevector.hpp"
 #include "backend/quest/detail/transform_transaction.hpp"
-#include "hadamard_test_access.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -598,18 +597,6 @@ struct PreparedOverlap::Impl final {
 	std::optional<backend::quest::ExecutionStats>
 			last_imaginary_readout_execution;
 };
-
-auto testing::PreparedOverlapTestAccess::inject_malformed_staged_target_slice(
-		PreparedOverlap& prepared) noexcept -> bool {
-	if (!prepared.impl_ || !prepared.impl_->staged_transform ||
-	    !prepared.impl_->staged_transform->program) {
-		return false;
-	}
-	return backend::quest::detail::testing::inject_preflight_fault(
-			*prepared.impl_->staged_transform->program,
-			backend::quest::detail::testing::PreparedPreflightFault::
-					malformed_target_slice);
-}
 
 PreparedOverlap::~PreparedOverlap() = default;
 PreparedOverlap::PreparedOverlap(std::unique_ptr<Impl> impl) noexcept

@@ -1,60 +1,33 @@
 # Documentation development
 
-The active manual starts at `docs/index.md`. It describes the current
-implementation and its supported interfaces. Historical audits, plans, and
-superseded design records are reference material only: keep them under an
-archive directory and never link to them from active manual navigation.
-
-## Local checks
-
-The `documentation.contract` CTest checks the active Markdown graph, local
-links and anchors, rendered-figure pairing, examples, archive boundaries,
-forbidden placeholders, and documented target and executable inventory. The
-same check is available without CTest:
+The manual starts at `docs/index.md` and describes the current implementation
+and its supported interfaces. Doxygen renders it together with the installed
+public headers:
 
 ```bash
-python test/documentation/validate_documentation.py --root .
-cmake --build out/build/unix-clang-docs --target documentation_checks
-ctest --preset=test-unix-clang-docs -R documentation.contract
+cmake --preset docs
+cmake --build --preset docs --target quest-qsvt-docs
 ```
 
-The standalone command checks document structure, links, example bytes, and
-figures, then explicitly reports that target inventory and configured-example
-membership are skipped. CTest supplies the authoritative installed/build-tree
-target lists and enabled `docs/examples/*.cpp` target sources, so only the
-configured `documentation.contract` performs the strict bidirectional
-inventory and compilation-membership checks.
+The HTML entry page is `out/build/docs/docs/html/index.html`. Doxygen warnings
+are errors, so broken references and undocumented public entities fail the
+build. Doxygen discovers its separately installed Awesome CSS assets during
+configuration; the Nix environment provides them.
 
-Use a `documentation-example` HTML comment containing the exact
-`docs/examples/name.cpp` path immediately before the corresponding fenced
-`cpp` block. An enabled CMake target must list the file as a source, and the
-validator byte-compares the block to the compiled source. Active pages identify
-each installed consumer target with a `documentation-target` HTML comment;
-build-tree-only targets use the distinct `documentation-build-target` form,
-and executables use `documentation-executable`. The markers make a bidirectional
-inventory check possible without changing rendered prose.
+Guide examples live in `docs/examples/` and are ordinary programs. Build them
+with `-Dquest_qsvt_BUILD_EXAMPLES=ON`; keep a guide's code block in step with
+the corresponding file when either changes.
 
 ## Figures
 
-Figure sources live in `docs/figures`. Every `.mmd` or `.dot` file has a
-committed SVG with the same basename. Normal CMake documentation builds use the
-committed SVG files and do not require Node.
-
-The Nix development environment supplies the pinned renderers and browser.
-After entering `devenv shell` or `nix develop`, update or verify figures with:
+Figure sources live in `docs/figures`. Every `.mmd` (Mermaid) or `.dot`
+(Graphviz) file has a committed SVG with the same basename, and documentation
+builds use the committed SVGs. After editing a source, regenerate the SVGs:
 
 ```bash
-python docs/figures/render.py --write
-python docs/figures/render.py --check
+python docs/figures/render.py
 ```
 
-Mermaid CLI `mmdc` is discovered on `PATH` and must report version 11.16.0.
-Its Nix wrapper supplies a pinned browser without using a host installation.
-Graphviz `dot` renders `.dot` files only when it reports version 14.1.4;
-SVG output varies between Graphviz releases, so this pin makes byte comparison
-defensible. The locked browser also affects text metrics; after an explicit
-browser update, inspect and regenerate paired SVGs before accepting the new
-lock. `--check` renders only to a temporary directory and leaves the
-worktree unchanged. Doxygen discovers its separately installed Awesome CSS
-assets during configuration. Missing tools or assets fail with a diagnostic;
-configuration and rendering never download replacements.
+The development shell provides Graphviz. The Mermaid CLI, `mmdc`, is not part
+of it and should be installed on the host, for example with
+`npm install --global @mermaid-js/mermaid-cli` or `brew install mermaid-cli`.

@@ -136,6 +136,65 @@ auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
 
 }  // namespace
 
+TEST_CASE("canonical encoding preserves near-unit singular complements",
+          "[encoding][psd_endpoint]") {
+	// The two singular values are exactly 1 and 1 - 2^-44. The latter's
+	// binary64 squared deficit is 2^-43, below matrix_sqrt's default tolerance.
+	auto const near_unit = 1.0 - 0x1p-44;
+	auto const complement = std::sqrt(0x1p-43);
+	Eigen::MatrixXcd matrix(2, 2);
+	matrix << 0.0, std::complex<double>{0.0, 1.0}, near_unit, 0.0;
+
+	auto const source = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(source.has_value());
+	CHECK(source->alpha == 1.0);
+	REQUIRE(source->U.allFinite());
+	CHECK(std::abs(source->U(1, 3) - complement) < 1e-18);
+	CHECK(std::abs(source->U(2, 0) - complement) < 1e-18);
+	CHECK(source->U(0, 2) == std::complex<double>{0.0, 0.0});
+	CHECK(source->U(3, 1) == std::complex<double>{0.0, 0.0});
+	CHECK((source->U * source->U.adjoint() - Eigen::Matrix4cd::Identity())
+	          .cwiseAbs()
+	          .maxCoeff() < 1e-14);
+	CHECK((source->PiL.adjoint() * source->U * source->PiR)
+	          .isApprox(matrix, 1e-14));
+
+	auto const admitted = from_block_encoding(*source);
+	REQUIRE(admitted.has_value());
+	CHECK(admitted->alpha() == 1.0);
+	CHECK_FALSE(admitted->projected_hermitian());
+	CHECK(qsvt_tools::encoding::create_projected_unitary_encoding(matrix)
+	          .has_value());
+}
+
+TEST_CASE("canonical rectangular completion admits the normalized endpoint",
+          "[encoding][psd_endpoint][rectangular]") {
+	Eigen::MatrixXcd matrix(2, 3);
+	matrix << std::complex<double>{0.23, -0.06}, std::complex<double>{0.07, 0.15},
+			std::complex<double>{-0.18, 0.11}, std::complex<double>{0.09, 0.17},
+			std::complex<double>{0.21, -0.13}, std::complex<double>{-0.04, 0.08};
+
+	SECTION("wide padded matrix") {}
+	SECTION("tall padded adjoint") {
+		matrix = matrix.adjoint().eval();
+	}
+
+	auto const source = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(source.has_value());
+	CHECK(source->alpha == Catch::Approx(0.37731978546006584).margin(1e-15));
+	CHECK((source->U * source->U.adjoint() -
+	       Eigen::MatrixXcd::Identity(source->U.rows(), source->U.cols()))
+	          .cwiseAbs()
+	          .maxCoeff() < 1e-12);
+	auto const projected =
+			(source->alpha * source->PiL.adjoint() * source->U * source->PiR).eval();
+	CHECK(projected.topLeftCorner(matrix.rows(), matrix.cols())
+	          .isApprox(matrix, 1e-14));
+	CHECK(from_block_encoding(*source).has_value());
+	CHECK(qsvt_tools::encoding::create_projected_unitary_encoding(matrix)
+	          .has_value());
+}
+
 TEST_CASE("projected encoding reuses shared isometry and projector handles",
           "[encoding]") {
 	auto source = identity_encoding();

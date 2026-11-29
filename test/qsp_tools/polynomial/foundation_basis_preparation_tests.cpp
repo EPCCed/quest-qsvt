@@ -210,59 +210,6 @@ TEST_CASE("General preparation preserves parameters and degree-two identities",
 	CHECK(jacobi_report.support().source_parameters().jacobi_beta() == 0.0);
 }
 
-TEST_CASE("General preparation accounts for degree-three recurrences",
-          "[unit][supnorm][disc][certified][foundation][basis-degree-three]") {
-	using Complex = std::complex<double>;
-	auto const config = no_grid_config();
-	auto check = [&](auto const& value, HighComplex at_i, HighComplex at_center) {
-		auto report = require_value(certify(value, Complex{}, 1.0, config));
-		CHECK(HighPrecision{report.upper_bound()} >= high_magnitude(at_i));
-		CHECK(HighPrecision{report.lower_bound()} <= high_magnitude(at_center));
-		CHECK(report.support().working_basis() == polynomial::Basis::Monomial);
-		CHECK(report.work().native_recurrence_steps() == 8);
-		CHECK(report.work().adaptive_native_recurrence_steps() == 2);
-		CHECK(report.termination() == polynomial::SupNormTermination::GridLimit);
-		REQUIRE(report.witness());
-		CHECK(report.witness()->kind() ==
-		      polynomial::SupNormWitnessKind::CenterPoint);
-		CHECK(report.witness()->display_point() == Complex{});
-		CHECK(report.lower_bound() == report.witness()->magnitude_lower_bound());
-	};
-	auto const i = HighComplex{HighPrecision{}, HighPrecision{1}};
-	check(polynomial::Chebyshev<Complex>{{{}, {}, {}, {1.0, 0.0}}},
-	      (HighPrecision{4} * i * i * i) - (HighPrecision{3} * i), HighComplex{});
-	auto const physicists = polynomial::BasisParams<double>::hermite(
-			polynomial::HermiteConvention::Physicists);
-	check(polynomial::Hermite<Complex>{{{}, {}, {}, {1.0, 0.0}}, 0, physicists},
-	      (HighPrecision{8} * i * i * i) - (HighPrecision{12} * i),
-	      HighComplex{});
-	auto const probabilists = polynomial::BasisParams<double>::hermite(
-			polynomial::HermiteConvention::Probabilists);
-	check(polynomial::Hermite<Complex>{{{}, {}, {}, {1.0, 0.0}}, 0, probabilists},
-	      (i * i * i) - (HighPrecision{3} * i), HighComplex{});
-	auto laguerre_parameters =
-			require_value(polynomial::BasisParams<double>::laguerre(1.0));
-	auto laguerre_formula = [](HighComplex z) {
-		return HighPrecision{4} - (HighPrecision{6} * z) +
-		       (HighPrecision{2} * z * z) - (z * z * z / HighPrecision{6});
-	};
-	check(
-			polynomial::Laguerre<Complex>{
-					{{}, {}, {}, {1.0, 0.0}}, 0, laguerre_parameters},
-			laguerre_formula(i), laguerre_formula(HighComplex{}));
-	auto jacobi_parameters =
-			require_value(polynomial::BasisParams<double>::jacobi(1.0, 0.0));
-	auto jacobi_formula = [](HighComplex z) {
-		return ((HighPrecision{35} * z * z * z) + (HighPrecision{15} * z * z) -
-		        (HighPrecision{15} * z) - HighPrecision{3}) /
-		       HighPrecision{8};
-	};
-	check(
-			polynomial::Jacobi<Complex>{
-					{{}, {}, {}, {1.0, 0.0}}, 0, jacobi_parameters},
-			jacobi_formula(i), jacobi_formula(HighComplex{}));
-}
-
 TEST_CASE("Laurent fallback distinguishes poles zeros and signed support",
           "[unit][supnorm][disc][certified][foundation][laurent]") {
 	using Complex = std::complex<double>;

@@ -67,8 +67,17 @@ function(
 				-Wduplicated-cond # warn if if / else chain has duplicated conditions
 				-Wduplicated-branches # warn if if / else branches have duplicated code
 				-Wlogical-op # warn about logical operations being used where bitwise were probably wanted
-				-Wuseless-cast # warn if you perform a cast to the same type
 				-Wsuggest-override # warn if an overridden member function is not marked 'override' or 'final'
+				# -Wuseless-cast is omitted: casts between std::size_t, std::uint64_t
+				# and Eigen::Index are identities only on LP64 targets.
+				# Designated initializers deliberately omit members that have
+				# default member initializers; GCC's -Wextra reports each omission.
+				-Wno-missing-field-initializers
+				# GCC's flow analysis reports front() and *max_element() on vectors
+				# whose non-emptiness is a class invariant it cannot see, and copies
+				# of disengaged std::optional values (GCC PR 80635).
+				-Wno-null-dereference
+				-Wno-maybe-uninitialized
 		)
 	endif()
 

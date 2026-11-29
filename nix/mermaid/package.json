@@ -1,7 +1,0 @@
-{
-  "name": "quest-qsvt-documentation-figures",
-  "private": true,
-  "devDependencies": {
-    "@mermaid-js/mermaid-cli": "11.16.0"
-  }
-}

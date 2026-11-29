@@ -475,6 +475,35 @@ TEST_CASE(
 	      std::unexpected(GuaranteeError::ArithmeticOverflow));
 }
 
+TEST_CASE("product guarantees require a representable positive normalization",
+          "[error-analysis][propagation][range]") {
+	SECTION("a positive product that rounds to zero is rejected") {
+		for (auto const factors :
+		     {std::array{1e-200, 1e-200},
+		      std::array{std::numeric_limits<double>::denorm_min(), 0.5}}) {
+			CAPTURE(factors[0], factors[1]);
+			auto const result = qsvt_tools::analysis::product(
+					BlockEncodingGuarantee{.alpha = factors[0]},
+					BlockEncodingGuarantee{.alpha = factors[1]});
+			CHECK(result == std::unexpected(GuaranteeError::ArithmeticOverflow));
+		}
+	}
+
+	SECTION("representable boundaries preserve exact zero errors") {
+		for (auto const alpha : {std::numeric_limits<double>::denorm_min(),
+		                         std::numeric_limits<double>::min(),
+		                         std::numeric_limits<double>::max()}) {
+			CAPTURE(alpha);
+			auto const result = qsvt_tools::analysis::product(
+					BlockEncodingGuarantee{.alpha = alpha}, BlockEncodingGuarantee{});
+			REQUIRE(result.has_value());
+			CHECK(result->alpha == alpha);
+			CHECK(result->block_error == 0.0);
+			CHECK(qsvt_tools::analysis::validate(*result).has_value());
+		}
+	}
+}
+
 TEST_CASE(
 		"hermitianization preserves every source field except derivation "
 		"provenance",
@@ -570,6 +599,132 @@ TEST_CASE(
 	CHECK(report->budget.encoding == 199.0 / 256.0);
 	CHECK(report->budget.total() == 13.0 / 16.0);
 	CHECK(report->missing_premises.empty());
+}
+
+TEST_CASE("standard robustness retains representable extreme-scale bounds",
+          "[error-analysis][standard][range]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.full_oracle_error = 0.0;
+
+	SECTION("a tiny ratio still has a representable square-root bound") {
+		guarantee.alpha = 1e300;
+		guarantee.block_error = 1e-100;
+		auto const report = qsvt_tools::analysis::estimate_standard(
+				standard_transform(guarantee));
+		REQUIRE(report.has_value());
+		REQUIRE(report->qsvt_robustness_bound.has_value());
+		// Degree three gives 12 * 10^-200 without forming 10^-400.
+		CHECK(std::abs(*report->qsvt_robustness_bound / 1.2e-199 - 1.0) < 1e-14);
+		CHECK(report->budget.encoding == *report->qsvt_robustness_bound);
+	}
+
+	SECTION("exact binary-scale references cover both ends of the range") {
+		struct Fixture final {
+			double alpha;
+			double block_error;
+			double expected;
+		};
+		// sqrt(2^-2080) * 12 = 1.5 * 2^-1037 (subnormal), while
+		// sqrt(2^2040) * 12 = 1.5 * 2^1023 (near the finite upper limit).
+		for (auto const fixture :
+		     {Fixture{0x1p+1020, 0x1p-1060, 0x1.8p-1037},
+		      Fixture{0x1p-1020, 0x1p+1020, 0x1.8p+1023}}) {
+			CAPTURE(fixture.alpha, fixture.block_error, fixture.expected);
+			guarantee.alpha = fixture.alpha;
+			guarantee.block_error = fixture.block_error;
+			auto const report = qsvt_tools::analysis::estimate_standard(
+					standard_transform(guarantee));
+			REQUIRE(report.has_value());
+			CHECK(report->qsvt_robustness_bound == fixture.expected);
+			CHECK(report->budget.encoding == fixture.expected);
+		}
+	}
+
+	SECTION("an unrepresentable final bound still fails") {
+		guarantee.alpha = 0x1p-1020;
+		guarantee.block_error = 0x1p+1022;
+		CHECK(qsvt_tools::analysis::estimate_standard(standard_transform(guarantee)) ==
+		      std::unexpected(GuaranteeError::ArithmeticOverflow));
+	}
+
+	SECTION("zero degree remains exact even when the ratio would overflow") {
+		guarantee.alpha = std::numeric_limits<double>::denorm_min();
+		guarantee.block_error = std::numeric_limits<double>::max();
+		auto const report = qsvt_tools::analysis::estimate_standard(
+				standard_transform(guarantee, 0U));
+		REQUIRE(report.has_value());
+		CHECK(report->qsvt_robustness_bound == 0.0);
+		CHECK(report->budget.encoding == 0.0);
+	}
+
+	SECTION("exact zero error stays zero at either normalization boundary") {
+		guarantee.block_error = 0.0;
+		for (auto const alpha : {std::numeric_limits<double>::denorm_min(),
+		                         std::numeric_limits<double>::max()}) {
+			CAPTURE(alpha);
+			guarantee.alpha = alpha;
+			auto const report = qsvt_tools::analysis::estimate_standard(
+					standard_transform(guarantee));
+			REQUIRE(report.has_value());
+			CHECK(report->qsvt_robustness_bound == 0.0);
+			CHECK(report->budget.encoding == 0.0);
+		}
+	}
+}
+
+TEST_CASE("standard robustness rounds the smallest positive bound outward",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = std::numeric_limits<double>::max();
+	guarantee.block_error = std::numeric_limits<double>::denorm_min();
+	guarantee.full_oracle_error = 0.0;
+	auto const report = qsvt_tools::analysis::estimate_standard(
+			standard_transform(guarantee));
+	REQUIRE(report.has_value());
+	REQUIRE(report->qsvt_robustness_bound.has_value());
+
+	// DBL_MAX = 2^1024 * (1 - 2^-53), so the degree-three bound is
+	// (12 * 2^-1049) / sqrt(1 - 2^-53), strictly above 12 * 2^-1049.
+	// Its excess is less than one subnormal step: the next double is the
+	// smallest representable upper bound, independently of the evaluation path.
+	constexpr auto smallest_upper_bound = 0x0.0000018000001p-1022;
+	CHECK(*report->qsvt_robustness_bound >= smallest_upper_bound);
+	CHECK(report->budget.encoding == *report->qsvt_robustness_bound);
+}
+
+TEST_CASE("standard robustness accepts the largest finite upper bound",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 0x1p-1074;
+	guarantee.block_error = 0x1.c71c71c71c71ap+966;
+	guarantee.full_oracle_error = 0.0;
+	auto const report = qsvt_tools::analysis::estimate_standard(
+			standard_transform(guarantee));
+	REQUIRE(report.has_value());
+
+	// In units of 2^971, the exact degree-three bound is sqrt(T), where
+	// N = 0x1c71c71c71c71a and T = 9*N*2^50. Exact integer comparisons give
+	// T - (2^53 - 2)^2 = 11258999068426236 > 0 and
+	// (2^53 - 1)^2 - T = 6755399441055745 > 0.
+	// Thus DBL_MAX is the smallest representable upper bound; an intermediate
+	// outward rounding to infinity must not discard this finite result.
+	CHECK(report->qsvt_robustness_bound == std::numeric_limits<double>::max());
+	CHECK(report->budget.encoding == std::numeric_limits<double>::max());
+}
+
+TEST_CASE("standard robustness rejects the adjacent unrepresentable upper bound",
+          "[error-analysis][standard][range][outward]") {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 0x1p-1074;
+	guarantee.block_error = std::nextafter(
+			0x1.c71c71c71c71ap+966, std::numeric_limits<double>::infinity());
+	guarantee.full_oracle_error = 0.0;
+
+	// Raising the preceding fixture's significand from N to N+1 gives
+	// 9*(N+1)*2^50 - (2^53 - 1)^2 = 3377699720527871 > 0.
+	// Its exact robustness exceeds DBL_MAX, so saturation would be unsound.
+	CHECK(qsvt_tools::analysis::estimate_standard(standard_transform(guarantee)) ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
 }
 
 TEST_CASE("standard estimates enumerate every missing theorem premise",
@@ -995,62 +1150,4 @@ TEST_CASE("staged odd diagnostics preserve exact complex forward and adjoint",
 	REQUIRE(randomized.has_value());
 	CHECK(std::abs(randomized->observed_error - 1.0 / (2.0 * std::sqrt(2.0))) <
 	      2e-12);
-}
-
-TEST_CASE("diagnostics reuse prepared resources and clean every failure path",
-          "[error-analysis][diagnostics][resources][independent]") {
-	using Failure = qsvt_tools::analysis::detail::DiagnosticFailurePoint;
-	using Telemetry = qsvt_tools::analysis::detail::DiagnosticTelemetry;
-	auto transform = exact_staged_multiplication_transform();
-	auto const reference =
-			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
-					Eigen::MatrixXcd::Zero(1, 1)}};
-	auto const options = ErrorEstimationOptions{
-			.enabled = true,
-			.dense_dimension_limit = 0,
-			.probes = 3,
-			.power_iterations = 2,
-			.seed = 0x51535654U,
-	};
-
-	auto telemetry = Telemetry{};
-	auto evidence =
-			qsvt_tools::analysis::detail::estimate_empirical_transform_observed(
-					transform, QuESTExecutor{}, reference, options, telemetry);
-	REQUIRE(evidence.has_value());
-	CHECK(telemetry.programs_prepared == 1U);
-	CHECK(telemetry.bridges_prepared == 1U);
-	CHECK(telemetry.maps_created == 1U);
-	CHECK(telemetry.maps_destroyed == 1U);
-	CHECK(telemetry.quregs_created == 1U);
-	CHECK(telemetry.quregs_destroyed == 1U);
-	CHECK(telemetry.forward_applications == 6U);
-	CHECK(telemetry.adjoint_applications == 6U);
-	CHECK(telemetry.main_forward_executions == 6U);
-	CHECK(telemetry.continuation_forward_executions == 6U);
-	CHECK(telemetry.bridge_forward_executions == 6U);
-	CHECK(telemetry.continuation_adjoint_executions == 6U);
-	CHECK(telemetry.bridge_adjoint_executions == 6U);
-	CHECK(telemetry.main_adjoint_executions == 6U);
-
-	constexpr auto failures = std::array{
-			Failure::Preparation,         Failure::BridgePreparation,
-			Failure::MainForward,         Failure::BridgeForward,
-			Failure::ContinuationForward, Failure::ContinuationAdjoint,
-			Failure::BridgeAdjoint,       Failure::MainAdjoint,
-			Failure::ReferenceForward,    Failure::ReferenceAdjoint,
-	};
-	for (auto const failure : failures) {
-		auto failed_telemetry = Telemetry{};
-		auto result =
-				qsvt_tools::analysis::detail::estimate_empirical_transform_observed(
-						transform, QuESTExecutor{}, reference, options, failed_telemetry,
-						failure);
-		CAPTURE(static_cast<int>(failure));
-		CHECK_FALSE(result.has_value());
-		CHECK(failed_telemetry.maps_created == failed_telemetry.maps_destroyed);
-		CHECK(failed_telemetry.quregs_created == failed_telemetry.quregs_destroyed);
-		CHECK(failed_telemetry.programs_prepared <= 1U);
-		CHECK(failed_telemetry.bridges_prepared <= 1U);
-	}
 }

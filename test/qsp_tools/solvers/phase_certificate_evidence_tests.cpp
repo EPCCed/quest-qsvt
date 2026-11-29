@@ -50,9 +50,7 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	auto options = PipelineOptions<double>{};
 	options.projection_tolerance = 1e-9;
 	options.completion_tolerance = 1e-9;
-	options.gamma_reconstruction_tolerance = 1e-9;
-	options.gamma_response_tolerance = 1e-9;
-	options.phase_response_tolerance = 1e-9;
+	options.analysis.phase_certificate = true;
 	options.completion.max_iterations = 10;
 	auto request = make_polynomial_phase_request(
 			polynomial::Monomial<Scalar>{target}, options);
@@ -62,14 +60,14 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 			run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
 
 	REQUIRE(report.has_value());
-	auto const* outcome =
-			std::get_if<PhasePipelineOutcome<double>>(&report->outcome());
+	auto const* outcome = report->numerical.get();
+	REQUIRE(report->analysis.phase_certificate);
+	REQUIRE(report->analysis.phase_certificate->has_value());
+	auto const& certificate = report->analysis.phase_certificate->value();
 	REQUIRE(outcome != nullptr);
-	CHECK(outcome->evidence.projection_upper_bound <=
-	      options.projection_tolerance);
-	auto const certificate_bound =
-			outcome->evidence.exported_phase_certificate.response_upper_bound();
-	CHECK(certificate_bound <= options.phase_response_tolerance);
+	CHECK(outcome->facts.projection_upper_bound <= options.projection_tolerance);
+	auto const certificate_bound = certificate.report().response_upper_bound();
+	CHECK(certificate_bound <= 1e-9);
 	std::vector<Scalar> exported_gamma;
 	exported_gamma.reserve(outcome->phases.values().size());
 	for (auto const phase : outcome->phases.values()) {
@@ -77,8 +75,8 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	}
 	auto const reconstructed = nlft::forward_transform(exported_gamma);
 	REQUIRE(reconstructed.has_value());
-	auto const coefficient_bound = coefficient_l1_residual(
-			report->reflection().normalized_target, reconstructed->b);
+	auto const coefficient_bound =
+			coefficient_l1_residual(certificate.target(), reconstructed->b);
 	CHECK(coefficient_bound <= certificate_bound);
 
 	// This dense evaluation is an empirical check. Ordinary matrix
@@ -103,8 +101,8 @@ TEST_CASE("Positive-offset synthesis retains the normalized target evidence",
 	polynomial::Laurent<Scalar> const target{std::move(values), 2};
 	auto options = PipelineOptions<double>{};
 	options.completion_tolerance = 1e-9;
-	options.gamma_reconstruction_tolerance = 1e-9;
-	options.gamma_response_tolerance = 1e-9;
+	options.analysis.reflection_certificate = true;
+	options.retention.source = true;
 	auto request = make_polynomial_control_request(
 			polynomial::Laurent<Scalar>{target}, options);
 	REQUIRE(request.has_value());
@@ -113,29 +111,29 @@ TEST_CASE("Positive-offset synthesis retains the normalized target evidence",
 			run_qsp(hpx::execution::sequenced_executor{}, std::move(*request));
 
 	REQUIRE(report.has_value());
-	auto const* outcome =
-			std::get_if<ControlPipelineOutcome<double>>(&report->outcome());
+	auto const* outcome = report->numerical.get();
+	REQUIRE(report->analysis.reflection_certificate);
+	REQUIRE(report->analysis.reflection_certificate->has_value());
+	auto const& certificate = report->analysis.reflection_certificate->value();
 	REQUIRE(outcome != nullptr);
 	CHECK_FALSE(outcome->controls.gates.empty());
-	CHECK(report->reflection().original_support_shift == 0);
-	CHECK(report->reflection().normalized_target.offset() == 0);
-	CHECK(report->reflection().normalized_target.size() == 4);
-	CHECK(report->reflection().normalized_target.at(0) == Scalar{});
-	CHECK(report->reflection().normalized_target.at(1) == Scalar{});
-	CHECK(report->reflection().normalized_target.at(2) == target.at(2));
-	CHECK(report->reflection().normalized_target.at(3) == target.at(3));
-	REQUIRE(report->reflection().reflection_coefficients);
+	CHECK(outcome->facts.original_support_shift == 0);
+	CHECK(certificate.target().offset() == 0);
+	CHECK(certificate.target().size() == 4);
+	CHECK(certificate.target().at(0) == Scalar{});
+	CHECK(certificate.target().at(1) == Scalar{});
+	CHECK(certificate.target().at(2) == target.at(2));
+	CHECK(certificate.target().at(3) == target.at(3));
+	CHECK_FALSE(certificate.reflection_coefficients().empty());
 	CHECK(outcome->controls.gates.size() ==
-	      report->reflection().reflection_coefficients->size());
-	REQUIRE(report->reflection().direct_certificate.reconstruction_upper_bound());
-	CHECK(*report->reflection().direct_certificate.reconstruction_upper_bound() <=
-	      options.gamma_reconstruction_tolerance);
-	CHECK(report->reflection().direct_certificate.response_upper_bound() <=
-	      options.gamma_response_tolerance);
-	CHECK(report->reflection().completion.residual().upper_bound() <=
+	      certificate.reflection_coefficients().size());
+	REQUIRE(certificate.report().reconstruction_upper_bound());
+	CHECK(*certificate.report().reconstruction_upper_bound() <= 1e-9);
+	CHECK(certificate.report().response_upper_bound() <= 1e-9);
+	CHECK(certificate.completion().residual().upper_bound() <=
 	      options.completion_tolerance);
-	auto const* source =
-			std::get_if<PolynomialSourceSnapshot<double>>(&report->source());
+	auto const* source = std::get_if<PolynomialSourceSnapshot<double>>(
+			report->retained->source.get());
 	REQUIRE(source != nullptr);
 	CHECK(source->basis == polynomial::Basis::Laurent);
 	CHECK(source->offset == target.offset());

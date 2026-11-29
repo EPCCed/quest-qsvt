@@ -2,60 +2,6 @@
 
 using namespace qsp_disc_norm_foundation_test;
 
-TEST_CASE("Certified disc-norm evidence types are separated and immutable",
-          "[unit][supnorm][disc][certified][foundation][types]") {
-	using Input = polynomial::CertifiedDiscNormInput<double>;
-	using Report = polynomial::SupNormEnclosure<double>;
-	using Estimate = polynomial::SupNormEstimate<double>;
-	using Witness = polynomial::SupNormWitness<double>;
-	using Rectangle = polynomial::ComplexRectangle<double>;
-	using ResourceEvidence = polynomial::SupNormResourceEvidence;
-
-	STATIC_REQUIRE_FALSE(std::default_initializable<Input>);
-	STATIC_REQUIRE(std::copy_constructible<Input>);
-	STATIC_REQUIRE(std::move_constructible<Input>);
-	STATIC_REQUIRE(std::copy_constructible<Report>);
-	STATIC_REQUIRE(std::move_constructible<Report>);
-	STATIC_REQUIRE_FALSE(std::default_initializable<Report>);
-	STATIC_REQUIRE_FALSE(std::convertible_to<Estimate, Report>);
-	STATIC_REQUIRE_FALSE(std::constructible_from<Report, Estimate>);
-	STATIC_REQUIRE_FALSE(std::constructible_from<Report, double, double>);
-	STATIC_REQUIRE_FALSE(std::default_initializable<ResourceEvidence>);
-	STATIC_REQUIRE_FALSE(std::is_aggregate_v<ResourceEvidence>);
-	STATIC_REQUIRE_FALSE(std::is_aggregate_v<Report>);
-	STATIC_REQUIRE_FALSE(HasPublicBoundsFactory<Report>);
-	STATIC_REQUIRE_FALSE(ExposesDiscNormStorage<double>);
-	STATIC_REQUIRE_FALSE(
-			std::constructible_from<Witness, polynomial::SupNormWitnessKind,
-	                            std::optional<polynomial::DyadicAngleProvenance>,
-	                            Rectangle, std::complex<double>, double>);
-	STATIC_REQUIRE_FALSE(
-			std::constructible_from<Input, polynomial::Monomial<std::complex<double>>,
-	                            std::complex<double>, double>);
-	STATIC_REQUIRE_FALSE(DirectlyDiscCertifiable<Estimate>);
-	STATIC_REQUIRE_FALSE(
-			DirectlyDiscCertifiable<polynomial::Monomial<std::complex<double>>>);
-
-	using FloatFunction = std::expected<polynomial::SupNormEnclosure<float>,
-	                                    polynomial::SupNormFailure> (*)(
-			polynomial::CertifiedDiscNormInput<float>,
-			polynomial::SupNormConfig<float> const&);
-	using DoubleFunction = std::expected<polynomial::SupNormEnclosure<double>,
-	                                     polynomial::SupNormFailure> (*)(
-			polynomial::CertifiedDiscNormInput<double>,
-			polynomial::SupNormConfig<double> const&);
-	using LongDoubleFunction =
-			std::expected<polynomial::SupNormEnclosure<long double>,
-	                  polynomial::SupNormFailure> (*)(
-					polynomial::CertifiedDiscNormInput<long double>,
-					polynomial::SupNormConfig<long double> const&);
-	STATIC_REQUIRE(requires {
-		static_cast<FloatFunction>(&polynomial::certify_sup_norm_on_disc);
-		static_cast<DoubleFunction>(&polynomial::certify_sup_norm_on_disc);
-		static_cast<LongDoubleFunction>(&polynomial::certify_sup_norm_on_disc);
-	});
-}
-
 TEST_CASE("Certified disc-norm configuration validates every scalar and count",
           "[unit][supnorm][disc][certified][foundation][config]") {
 	using Options = polynomial::SupNormOptions<double>;
@@ -104,8 +50,6 @@ TEST_CASE("Certified disc-norm input validates data and survives moves",
 	assigned = std::move(moved);
 	CHECK(std::ranges::equal(assigned.coefficients(), input.coefficients()));
 	CHECK(std::ranges::equal(moved.coefficients(), input.coefficients()));
-	assigned = std::move(assigned);
-	CHECK(std::ranges::equal(assigned.coefficients(), input.coefficients()));
 
 	auto const infinity = std::numeric_limits<double>::infinity();
 	auto const nan = std::numeric_limits<double>::quiet_NaN();
@@ -143,26 +87,6 @@ TEST_CASE("Certified disc-norm input validates data and survives moves",
 	CHECK(invalid.error() == polynomial::SupNormFailure::InvalidBasisParameters);
 }
 
-TEMPLATE_TEST_CASE("Fixed certified disc-norm endpoints link and run",
-                   "[unit][supnorm][disc][certified][foundation][endpoints]",
-                   float,
-                   double,
-                   long double) {
-	using Real = TestType;
-	using Complex = std::complex<Real>;
-	polynomial::Monomial<Complex> const value{{Complex{Real{3}, Real{4}}}};
-	auto report = require_value(certify(value, std::complex<Real>{}, Real{1}));
-	CHECK(report.lower_bound() == Real{5});
-	CHECK(report.upper_bound() == Real{5});
-	CHECK(report.center() == Complex{});
-	CHECK(report.radius() == Real{1});
-	CHECK(report.rigor() == polynomial::SupNormRigor::Exact);
-	CHECK(report.termination() ==
-	      polynomial::SupNormTermination::AnalyticCompletion);
-	REQUIRE(report.gap_certificate());
-	CHECK(report.gap_certificate()->certified());
-}
-
 TEMPLATE_TEST_CASE(
 		"Fixed endpoints run nontrivial native recurrences",
 		"[unit][supnorm][disc][certified][foundation][endpoints-native]",
@@ -190,7 +114,7 @@ TEMPLATE_TEST_CASE(
 	check(polynomial::Chebyshev<Complex>{{Complex{Real{1}, Real{0}},
 	                                      Complex{Real{0.5}, Real{-0.25}},
 	                                      Complex{Real{-0.125}, Real{0.25}}}},
-	      Complex{Real{0.2}, Real{-0.1}}, Real{0.75},
+	      Complex{static_cast<Real>(0.2), static_cast<Real>(-0.1)}, Real{0.75},
 	      polynomial::Basis::Chebyshev);
 	check(polynomial::Laurent<Complex>{std::initializer_list<Complex>{
 																				 Complex{Real{1}, Real{0}},

@@ -1,9 +1,9 @@
 # Guarantees, diagnostics, and numerical assumptions
 
-The analysis API distinguishes theorem premises, finite validation evidence,
-caller-stated assumptions, and empirical observations. That distinction is
-deliberate: a circuit can be constructible and executable without carrying
-enough evidence for a certified analytical bound.
+The analysis interface distinguishes the hypotheses of theorems, evidence from
+finite validation, assumptions stated by the caller, and empirical
+observations. The distinction matters because a circuit may be constructible
+and executable without there being enough evidence for a certified bound.
 
 ## Block-encoding guarantee
 
@@ -59,7 +59,7 @@ guarantee construction. It starts from the source guarantee, records facts
 established by its admitted layout and controls, and resets
 `polynomial_has_required_parity`, `qsvt_bounded`, and
 `reference_contractive` because no independent target-polynomial certificate
-was supplied. That builder behavior must not be attributed to the generic
+was supplied. That builder behaviour must not be attributed to the generic
 propagation helper.
 
 ## Standard-QSVT certification
@@ -179,7 +179,7 @@ Two numerical environments serve different jobs.
 
 Interval arithmetic and interval Newton require outward enclosure. Their
 scoped guard switches the floating-point environment to upward rounding for
-interval operations and restores the caller's previous mode afterward. The
+interval operations and restores the caller's previous mode afterwards. The
 interval target is compiled with `-frounding-math` on supported GNU/Clang
 families; the current strict target rejects MSVC rather than claiming an
 unsupported directed-rounding model.
@@ -223,7 +223,7 @@ Gilyén, Yuan Su, Guang Hao Low, and Nathan Wiebe,
 The route distinctions are grounded in Christoph Sünderhauf,
 [*Generalized Quantum Singular Value Transformation*](https://arxiv.org/abs/2312.00723).
 
-## Implementation evidence
+## Sources in the code
 
 Guarantee and report contracts were checked against
 `src/qsvt_tools/include/guarantees.hpp` and

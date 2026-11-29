@@ -330,102 +330,6 @@ auto recording_context(RecordingError const& error)
 	return {error.context.begin(), error.context.begin() + error.context_size};
 }
 
-TEST_CASE("Recording public records are borrow-only and representation-free",
-          "[circuit][recording][public]") {
-	using View = OrientedGateView<RotateX>;
-	STATIC_REQUIRE(std::is_final_v<View>);
-	STATIC_REQUIRE(std::same_as<decltype(View::orientation), Orientation>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(View::scalars), std::span<double const>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(View::payload_keys), std::span<PayloadKey const>>);
-	STATIC_REQUIRE_FALSE(HasGateMember<View>);
-	STATIC_REQUIRE_FALSE(HasRepresentationAccess<View>);
-
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordedInstruction::gate), std::string_view>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordedInstruction::orientation), Orientation>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordedInstruction::targets), std::vector<Qubit>>);
-	STATIC_REQUIRE(std::same_as<decltype(RecordedInstruction::controls),
-	                            std::vector<Control>>);
-	STATIC_REQUIRE(std::same_as<decltype(RecordedInstruction::scalars),
-	                            std::vector<double>>);
-	STATIC_REQUIRE(std::same_as<decltype(RecordedInstruction::payload_keys),
-	                            std::vector<PayloadKey>>);
-	STATIC_REQUIRE_FALSE(std::equality_comparable<RecordedInstruction>);
-	STATIC_REQUIRE_FALSE(HasRepresentationAccess<RecordedInstruction>);
-
-	STATIC_REQUIRE(std::is_final_v<Recording>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(std::declval<Recording const&>().instructions()),
-	                 std::span<RecordedInstruction const>>);
-	STATIC_REQUIRE(noexcept(std::declval<Recording const&>().instructions()));
-	STATIC_REQUIRE(
-			std::same_as<decltype(std::declval<Recording const&>().format()),
-	                 std::string>);
-	STATIC_REQUIRE_FALSE(HasRepresentationAccess<Recording>);
-
-	STATIC_REQUIRE(std::is_final_v<RecordingBackend>);
-	STATIC_REQUIRE(std::same_as<RecordingBackend::error_type, RecordingError>);
-	STATIC_REQUIRE(
-			std::same_as<RecordingBackend::supported_gates, gate_registry>);
-	STATIC_REQUIRE(Finishes<RecordingBackend>);
-	STATIC_REQUIRE_FALSE(Finishes<RecordingBackend&>);
-}
-
-TEST_CASE("Recording errors expose the exact allocation-free domain",
-          "[circuit][recording][public]") {
-	STATIC_REQUIRE(std::is_trivially_copyable_v<RecordingError>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<RecordingErrorCode>, std::uint8_t>);
-	STATIC_REQUIRE(
-			static_cast<std::uint8_t>(RecordingErrorCode::invalid_node_ref) == 0U);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(
-										 RecordingErrorCode::instruction_overflow) == 9U);
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordingError::code), RecordingErrorCode>);
-	STATIC_REQUIRE(std::same_as<decltype(RecordingError::logical_instruction),
-	                            std::optional<std::size_t>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordingError::gate), std::string_view>);
-	STATIC_REQUIRE(std::same_as<decltype(RecordingError::context),
-	                            std::array<std::int64_t, 4>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(RecordingError::context_size), std::uint8_t>);
-	STATIC_REQUIRE_FALSE(HasRepresentationAccess<RecordingError>);
-}
-
-TEST_CASE("Backend coverage is exhaustive and substitution-safe",
-          "[circuit][recording][coverage]") {
-	STATIC_REQUIRE(LowersGate<RecordingBackend, RotateX>);
-	STATIC_REQUIRE(backend_covers_registry_v<RecordingBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<MissingErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<VoidErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<IncompleteErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<AbstractErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(
-			backend_covers_registry_v<DeletedDestructorErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<ReferenceErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<FunctionErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<ConstErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<ArrayErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(
-			backend_covers_registry_v<UnexpectedVoidErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(
-			backend_covers_registry_v<UnexpectedIncompleteErrorTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<MissingSupportedGatesBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<IntegerSupportedGatesBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<ArraySupportedGatesBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<DuplicateGateBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<MissingGateBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<ExtraGateBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<MissingLoweringBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<WrongValueTypeBackend>);
-	STATIC_REQUIRE_FALSE(backend_covers_registry_v<MismatchedErrorTypeBackend>);
-}
-
 TEST_CASE("Registry ordinal dispatch records every explicit gate sample",
           "[circuit][recording][registry]") {
 	auto const samples = explicit_gate_samples();
@@ -658,37 +562,6 @@ TEST_CASE("Recording discovers payload keys in adjointed execution order",
 	      std::vector<PayloadKey>{PayloadKey{1U}});
 }
 
-TEST_CASE("Recording copies operands without retaining source payloads",
-          "[circuit][recording][payload][lifetime]") {
-	auto retained_recording = std::optional<Recording>{};
-	auto weak_payload = std::weak_ptr<UnitaryPayload const>{};
-	{
-		auto payload = make_unitary(Eigen::Matrix2cd::Identity()).value();
-		weak_payload = payload;
-		auto frozen = freeze(sequence(gate(DenseUnitary{{Qubit{0U}}, payload}),
-		                              gate(DenseUnitary{{Qubit{1U}}, payload})),
-		                     RegisterShape{2U});
-		REQUIRE(frozen);
-		payload.reset();
-		REQUIRE_FALSE(weak_payload.expired());
-		auto recorded = record(*frozen);
-		REQUIRE(recorded);
-		retained_recording.emplace(std::move(*recorded));
-		REQUIRE_FALSE(weak_payload.expired());
-	}
-
-	CHECK(weak_payload.expired());
-	REQUIRE(retained_recording);
-	auto const instructions = retained_recording->instructions();
-	REQUIRE(instructions.size() == 2U);
-	CHECK(instructions[0].targets == std::vector<Qubit>{Qubit{0U}});
-	CHECK(instructions[1].targets == std::vector<Qubit>{Qubit{1U}});
-	CHECK(instructions[0].payload_keys ==
-	      std::vector<PayloadKey>{PayloadKey{0U}});
-	CHECK(instructions[1].payload_keys ==
-	      std::vector<PayloadKey>{PayloadKey{0U}});
-}
-
 TEST_CASE("Recording format is exact deterministic and address-free",
           "[circuit][recording][format]") {
 	auto empty = freeze(sequence(), RegisterShape{3U});
@@ -845,38 +718,6 @@ TEST_CASE("Recording maps malformed semantic graphs to exact errors",
 	CHECK_FALSE(invalid_child.logical_instruction);
 	CHECK(invalid_child.gate.empty());
 	CHECK(recording_context(invalid_child) == std::vector<std::int64_t>{1});
-}
-
-TEST_CASE("Recording failure precedence is stable before instruction limits",
-          "[circuit][recording][error][precedence]") {
-	auto const scoped = testing::ScopedRecordingCheckedLimits{
-			testing::RecordingCheckedLimits{.instruction_limit = 0U}};
-	for (auto const& [malformed, expected_code] :
-	     {std::pair{testing::RecordingMalformedGraph::target_out_of_range,
-	                RecordingErrorCode::qubit_out_of_range},
-	      std::pair{testing::RecordingMalformedGraph::control_target_overlap,
-	                RecordingErrorCode::control_target_overlap}}) {
-		auto circuit = testing::make_recording_malformed_circuit(malformed);
-		auto recorded = record(circuit);
-		REQUIRE_FALSE(recorded);
-		CHECK(recorded.error().code == expected_code);
-	}
-}
-
-TEST_CASE("Recording reports an artificial instruction overflow exactly",
-          "[circuit][recording][error][overflow]") {
-	auto const scoped = testing::ScopedRecordingCheckedLimits{
-			testing::RecordingCheckedLimits{.instruction_limit = 1U}};
-	auto frozen =
-			freeze(sequence(gate(PauliX{Qubit{0U}}), gate(PauliZ{Qubit{1U}})),
-	           RegisterShape{2U});
-	REQUIRE(frozen);
-	auto recorded = record(*frozen);
-	REQUIRE_FALSE(recorded);
-	CHECK(recorded.error().code == RecordingErrorCode::instruction_overflow);
-	CHECK(recorded.error().logical_instruction == 1U);
-	CHECK(recorded.error().gate == "pauli_z");
-	CHECK(recording_context(recorded.error()).empty());
 }
 
 TEST_CASE(

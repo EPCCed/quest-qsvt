@@ -16,7 +16,7 @@ set(CMAKE_C_STANDARD 23)
 # Set the project name and language
 project(
 	quest_qsvt
-	VERSION 0.4.0
+	VERSION 0.5.0
 	DESCRIPTION "QSVT and QSP with QuEST"
 	HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
 	LANGUAGES CXX C
@@ -25,7 +25,6 @@ project(
 include(GNUInstallDirs)
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
-include(cmake/AddPublicHeaderChecks.cmake)
 include(cmake/PreventInSourceBuilds.cmake)
 include(ProjectOptions.cmake)
 
@@ -33,6 +32,21 @@ quest_qsvt_setup_options()
 quest_qsvt_global_options()
 quest_qsvt_local_options()
 quest_qsvt_find_dependencies()
+
+# Limit concurrent compilation of template-heavy QSP pipeline and test TUs.
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		GLOBAL APPEND PROPERTY JOB_POOLS
+			"quest_qsvt_heavy_compile=${quest_qsvt_TEMPLATE_TEST_COMPILE_JOBS}"
+	)
+endif()
+
+if(quest_qsvt_ENABLE_SPLIT_DWARF AND NOT APPLE)
+	add_compile_options(
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>>:-gsplit-dwarf>"
+		"$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANG_AND_ID:C,GNU,Clang>>:-gsplit-dwarf>"
+	)
+endif()
 
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
@@ -77,15 +91,19 @@ if(quest_qsvt_ENABLE_DOCS)
 	quest_qsvt_enable_doxygen("awesome")
 endif()
 
-# Don't even look at tests if we're not top level
+# Don't even look at tests or examples if we're not top level
 if(NOT PROJECT_IS_TOP_LEVEL)
 	return()
 endif()
 
+option(quest_qsvt_BUILD_EXAMPLES "Build the example programs in docs/examples" OFF)
+if(quest_qsvt_BUILD_EXAMPLES)
+	add_subdirectory(docs/examples)
+endif()
+
 # Adding the tests:
+include(CTest)
 if(BUILD_TESTING)
-	include(CTest)
-	message(AUTHOR_WARNING "Building Tests")
 	add_subdirectory(test)
 endif()
 
@@ -120,7 +138,7 @@ if(quest_qsvt_ENABLE_INSTALL)
 		)
 	endif()
 	# Pre-1.0 minor releases may contain documented source migrations. Do not
-	# advertise 0.4 as a compatible implementation of a consumer's 0.3 request.
+	# advertise 0.5 as a compatible implementation of a consumer's 0.4 request.
 	quest_qsvt_package_project(
 		TARGETS ${quest_qsvt_package_targets}
 		COMPATIBILITY SameMinorVersion

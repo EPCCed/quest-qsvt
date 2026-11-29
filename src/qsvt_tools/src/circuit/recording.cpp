@@ -1,4 +1,7 @@
 #include "execution_walk.hpp"
+#include "arena.hpp"
+#include "circuit_access.hpp"
+#include "frozen_graph.hpp"
 #include "stats_test_fixture.hpp"
 
 #include <circuit/recording.hpp>
@@ -85,8 +88,6 @@ namespace detail {
 namespace testing {
 namespace {
 
-thread_local auto active_recording_limits = RecordingCheckedLimits{};
-
 constexpr auto pauli_x_ordinal = static_cast<std::uint16_t>(
 		boost::mp11::mp_find<gates::gate_registry, gates::PauliX>::value);
 
@@ -106,18 +107,6 @@ auto gate_record() -> NodeRecord {
 }
 
 }  // namespace
-
-void set_recording_checked_limits(RecordingCheckedLimits limits) noexcept {
-	active_recording_limits = std::move(limits);
-}
-
-void reset_recording_checked_limits() noexcept {
-	active_recording_limits = RecordingCheckedLimits{};
-}
-
-auto recording_checked_limits() noexcept -> RecordingCheckedLimits const& {
-	return active_recording_limits;
-}
 
 auto make_recording_malformed_circuit(RecordingMalformedGraph malformed)
 		-> UnitaryCircuit {
@@ -480,8 +469,7 @@ auto record_semantic(void const* graph)
 	auto walked = execution_walk(
 			*static_cast<FrozenGraph const*>(graph), policy,
 			ExecutionWalkOptions{
-					.instruction_limit =
-							testing::recording_checked_limits().instruction_limit,
+					.instruction_limit = std::numeric_limits<std::size_t>::max(),
 			});
 	if (!walked) {
 		return std::unexpected(walked.error());

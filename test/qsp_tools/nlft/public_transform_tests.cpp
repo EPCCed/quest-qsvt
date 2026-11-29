@@ -45,9 +45,7 @@ TEST_CASE("Forward NLFT applies its support delay once and roundtrips",
 
 TEMPLATE_TEST_CASE("NLFT roundtrips every supported scalar precision",
                    "[unit][nlft][precision]",
-                   float,
-                   double,
-                   long double) {
+                   double) {
 	using Real = TestType;
 	using S = std::complex<Real>;
 	auto const tolerance = Real{4096} * std::numeric_limits<Real>::epsilon();

@@ -1,19 +1,19 @@
 # From a circuit expression to QuEST execution
 
-This walkthrough follows one small circuit through every public boundary that
-matters: typed construction, immutable freezing, inspection, QuEST
-preparation, execution, and state verification. It assumes basic C++ and qubit
-notation, but no knowledge of the QuEST-QSVT circuit internals.
+This walkthrough follows one small circuit through each stage of its life:
+construction, freezing, inspection, preparation on QuEST, execution and
+verification of the final state. It assumes familiarity with C++ and qubit
+notation, but no knowledge of the library's internals.
 
-For the deeper contracts behind each step, see
+Each step is described in more detail in
 [Circuit expressions](../architecture/circuit_expressions.md),
 [Circuit freezing and storage](../architecture/circuit_freezing_and_storage.md),
 and [QuEST preparation and execution](../architecture/quest_execution.md).
 
-## The circuit and expected state
+## The circuit and the expected state
 
-Start with two qubits in \f$\lvert 00\rangle\f$. Apply a Hadamard gate to
-qubit zero, then apply Pauli X to qubit one when qubit zero is one:
+Two qubits start in \f$\lvert 00\rangle\f$. A Hadamard gate is applied to
+qubit zero, followed by a Pauli X on qubit one controlled by qubit zero:
 
 \f[
 \lvert 00\rangle
@@ -23,17 +23,15 @@ qubit zero, then apply Pauli X to qubit one when qubit zero is one:
 \frac{\lvert 00\rangle + \lvert 11\rangle}{\sqrt{2}}.
 \f]
 
-The final amplitude vector in QuEST basis-index order should therefore be
-\f$[1/\sqrt{2},0,0,1/\sqrt{2}]\f$. The program checks this numerically rather
-than assuming that binary64 represents \f$1/\sqrt{2}\f$ exactly.
+In QuEST's basis ordering the final amplitudes are therefore
+\f$[1/\sqrt{2},0,0,1/\sqrt{2}]\f$. The program compares them with a
+tolerance, since \f$1/\sqrt{2}\f$ is not exactly representable in binary64.
 
-## Complete checked program
+## The program
 
-This is the complete example. The documentation build compiles these exact
-bytes, and the installed-package consumer compiles the same source through
+The complete example is `docs/examples/bell_state_quest.cpp`; it links
 `quest_qsvt::quest_executor`.
 
-<!-- documentation-example: docs/examples/bell_state_quest.cpp -->
 ```cpp
 #include <backend/quest_executor.hpp>
 #include <circuit.hpp>
@@ -145,16 +143,18 @@ int main() {
 }
 ```
 
-## 1. Admit the control and compose the expression
+## 1. Building the expression
 
-`Control` is a value containing a qubit and the Boolean state that enables the
-guard. `Controls::make()` owns, sorts, and validates the set. Here `true` means
-that Pauli X is applied when qubit zero is one.
+A `Control` pairs a qubit with the Boolean state on which the controlled
+operation acts; here `true` means that Pauli X is applied when qubit zero is
+one. `Controls::make()` takes ownership of the controls, sorts them and checks
+that they are valid.
 
-`sequence()` owns its child expressions in execution order. This two-element
-form is a static heterogeneous sequence: its child types and arity are known at
-compile time. `control()` owns both the Pauli-X expression and the admitted
-control set. No mutable circuit or operation vector is assembled.
+`sequence()` holds its child expressions in execution order. With two
+children of different types it is a fixed sequence whose length and element
+types are known at compile time. `control()` holds both the Pauli-X expression
+and the validated controls. At no point is a mutable list of operations built
+up.
 
 ```cpp
 auto controls = circuit::Controls::make(
@@ -169,15 +169,16 @@ auto expression = circuit::sequence(
 				std::move(*controls)));
 ```
 
-At this point `expression` is still a transient C++ value. It is cheap to
-compose, but it is not yet an executable circuit.
+At this point `expression` is an ordinary, inexpensive C++ value; it is not
+yet a circuit that can be executed.
 
-## 2. Freeze and inspect the immutable circuit
+## 2. Freezing and inspection
 
-`freeze()` checks the expression against a declared two-qubit register. It
-validates target coordinates, controls, control-target separation, gate
-scalars and payloads, resolves the expression structure, and publishes an
-immutable circuit only when the complete expression is admissible.
+`freeze()` checks the expression against the declared two-qubit register. It
+validates the target qubits, the controls and their separation from the
+targets, and the gate parameters and payloads, and resolves the structure of
+the expression. An immutable circuit is returned only if the whole expression
+is valid.
 
 ```cpp
 auto frozen =
@@ -189,22 +190,22 @@ auto recording = circuit::record(*frozen);
 auto const storage = circuit::storage_stats(*frozen);
 ```
 
-The example uses only public semantic inspection:
+The example inspects the circuit through the public interface only:
 
-- `record()` confirms the resolved order is Hadamard followed by controlled
-  Pauli X;
-- `required_qubits()` confirms that execution needs two qubits; and
+- `record()` confirms that the Hadamard gate precedes the controlled Pauli X;
+- `required_qubits()` confirms that two qubits are needed; and
 - `storage_stats()` reports two logical gates and one stored control.
 
-`CircuitStorageStats` is a bounded model of the categories named by its fields.
-It is not process RSS, allocator metadata, QuEST state-vector memory, or opaque
-backend allocation accounting.
+`CircuitStorageStats` models only the storage categories named by its fields;
+it says nothing about process memory, allocator overheads or QuEST's
+state-vector storage.
 
-## 3. Prepare while QuEST is active
+## 3. Preparation
 
-The immutable circuit is backend-neutral, so construction and inspection do
-not require a QuEST environment. Preparation does. `QuESTExecutor` borrows the
-already-active environment and returns a move-only `PreparedCircuit` owner.
+A frozen circuit does not depend on any backend, so construction and
+inspection need no QuEST environment. Preparation does: `QuESTExecutor` uses
+the active environment and returns a `PreparedCircuit`, which can be moved but
+not copied.
 
 ```cpp
 auto environment = QuESTEnvironment{};
@@ -225,19 +226,18 @@ immutable circuit
   -> preflighted warm execution
 ```
 
-`prepare()` is transactional: failure publishes no partially prepared owner.
-The detailed ordering of cache planning, proof binding, native publication,
-and scratch ownership is documented in
-[QuEST preparation and execution](../architecture/quest_execution.md). Those
-mechanisms are implementation details, not additional construction APIs.
+Preparation either succeeds completely or leaves nothing behind. The order in
+which caches are planned, unitarity proofs bound and native resources created
+is described in [QuEST execution](../architecture/quest_execution.md); these
+are implementation details rather than part of the interface.
 
-## 4. Execute and verify the state
+## 4. Execution and verification
 
-`Register{2}` creates a two-qubit state-vector register and initializes it to
-\f$\lvert 00\rangle\f$. `PreparedCircuit::execute()` first checks the active
-environment, register kind and width, numerical environment, validation
-epsilon, and resolved instruction data. Only after preflight does it mutate
-the register.
+`Register{2}` creates a two-qubit state-vector register initialised to
+\f$\lvert 00\rangle\f$. `PreparedCircuit::execute()` first checks the QuEST
+environment, the kind and width of the register, the floating-point
+environment, QuEST's validation tolerance and the instruction data; only then
+does it modify the register.
 
 ```cpp
 auto register_owner = Register{2};
@@ -248,54 +248,51 @@ if (!executed) {
 auto const amplitudes = getQuregAmps(register_owner.get(), 0, 4);
 ```
 
-The returned execution statistics confirm that both instructions ran. The
-example then reads all four amplitudes and compares them with the Bell-state
-reference using `std::ranges::equal` and an absolute tolerance of `1e-12`.
+The returned statistics confirm that both instructions were applied. The
+example then reads the four amplitudes and compares them with the Bell state
+using `std::ranges::equal` and an absolute tolerance of `1e-12`.
 
-The register lives in a nested scope, so it is destroyed first. The prepared
-owner is destroyed next, releasing its native QuEST resources. The environment
-owner is declared before both and therefore calls `finalizeQuESTEnv()` last.
-This order is mandatory because a prepared owner borrows one continuous active
-environment.
+The register is declared in an inner scope and is destroyed first; the
+prepared circuit is destroyed next, releasing its QuEST resources; and the
+environment object, declared before both, calls `finalizeQuESTEnv()` last. This
+order is required, because a prepared circuit relies on the environment
+remaining active for its whole lifetime.
 
-## Retained preparation versus the cold path
+## Preparing once or executing directly
 
-The example calls `prepare()` explicitly and then executes the retained owner.
-That is the right shape when the same circuit will run more than once: native
-preparation is paid once and later executions reuse the resident plan.
+The example calls `prepare()` and then executes the prepared circuit. This is
+appropriate when a circuit runs more than once: the cost of preparation is
+incurred once, and later executions reuse the prepared plan.
 
-`QuESTExecutor::execute(circuit, qureg)` is the cold convenience path. It
-prepares a temporary owner, executes once, and destroys the owner before
-returning. It is useful for a one-off call, but it does not amortize
-preparation.
+`QuESTExecutor::execute(circuit, qureg)` instead prepares a temporary copy,
+executes it once and discards it. It is convenient for a single run, but the
+preparation is repeated on every call.
 
-## Failure boundaries
+## Where failures are reported
 
-| Boundary | Meaning of failure |
+| Call | Meaning of a failure |
 |---|---|
 | `Controls::make()` | The requested control set is structurally invalid. |
 | `freeze()` | The expression is invalid for the declared register or contains inadmissible gate data. |
-| `record()` | Semantic traversal of an already frozen circuit failed closed. |
-| `prepare()` | The active environment, lowered program, numerical proof, capacity, or native publication was rejected. |
-| `execute()` | Register preflight or one prepared application failed. |
-| Amplitude comparison | Execution succeeded, but the observed state did not match this example's independent reference. |
+| `record()` | Traversal of the frozen circuit found an inconsistency and stopped. |
+| `prepare()` | The environment, the lowered program, a unitarity proof, a resource limit or a QuEST allocation was rejected. |
+| `execute()` | A check on the register failed, or applying an instruction failed. |
+| Amplitude comparison | Execution succeeded, but the state differs from the expected Bell state. |
 
-The APIs retain structured error domains. Applications may format those
-errors for people, but should not parse diagnostic prose as a stable protocol.
+Errors are reported as structured values. Applications may format them for
+display, but should not parse the messages.
 
-## Build and run the checked example
+## Build and run the example
 
-With a QuEST-enabled documentation build:
+With a QuEST-enabled build:
 
 ```bash
-cmake --preset=unix-clang-docs
-cmake --build --preset=build-unix-clang-docs \
-  --target documentation_example_bell_state_quest
-./out/build/unix-clang-docs/test/documentation/documentation_example_bell_state_quest
+cmake --preset debug -Dquest_qsvt_BUILD_EXAMPLES=ON
+cmake --build --preset debug --target example_bell_state_quest
+./out/build/debug/docs/examples/example_bell_state_quest
 ```
 
-An exit status of zero confirms the construction, inspection, preparation,
-execution-report, and final-state checks in this program. Continue with the
-[C++ API guide](cpp_api.md) for the target inventory and with
-[QSP synthesis](qsp_synthesis.md) when the next circuit should implement a
-polynomial transform.
+An exit status of zero means that every check in the program passed. The
+[C++ API guide](cpp_api.md) lists the available targets, and
+[QSP synthesis](qsp_synthesis.md) explains how to build circuits that
+implement polynomial transforms.

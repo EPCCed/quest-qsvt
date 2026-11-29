@@ -1,7 +1,0 @@
-{
-  "database": "dolt",
-  "backend": "dolt",
-  "dolt_mode": "embedded",
-  "dolt_database": "quest_qsvt",
-  "project_id": "cd9a6216-554d-4d23-8ed4-8a91ef8b5f36"
-}

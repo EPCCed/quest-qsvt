@@ -1,6 +1,5 @@
 #include <critical_points/root_isolation.hpp>
 
-#include "critical_root_isolation_telemetry.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -27,10 +26,6 @@ using qsp_tools::critical_point::RootExistenceEvidence;
 using qsp_tools::critical_point::RootIsolationConfig;
 using qsp_tools::critical_point::RootIsolationOptions;
 using qsp_tools::critical_point::UnresolvedReason;
-using qsp_tools::critical_point::test_support::contractor_outcomes;
-using qsp_tools::critical_point::test_support::format_root_isolation_telemetry;
-using qsp_tools::critical_point::test_support::RootIsolationTelemetry;
-using qsp_tools::critical_point::test_support::scalar_contractor_provenances;
 
 using interval_type = qi::interval<double>;
 using evaluation = std::expected<interval_type, CriticalPointError>;
@@ -87,116 +82,7 @@ auto ordered_signature(auto const& report) {
 	return signature;
 }
 
-struct RootIsolationWorkload final {
-	std::string_view name;
-	interval_type domain;
-	std::function<evaluation(interval_type const&)> function;
-	std::function<evaluation(interval_type const&)> derivative;
-	RootIsolationConfig<double> config;
-};
-
-auto root_isolation_workloads() -> std::vector<RootIsolationWorkload> {
-	auto const repeated_config = make_config({.target_width = 1e-6,
-	                                          .max_work_items = 128,
-	                                          .max_depth = 32,
-	                                          .max_iterations = 32,
-	                                          .max_queue_size = 128});
-	auto const close_config = make_config({.target_width = 1e-9,
-	                                       .max_work_items = 512,
-	                                       .max_depth = 64,
-	                                       .max_iterations = 64,
-	                                       .max_queue_size = 512});
-	auto flat = [](interval_type const& x) -> evaluation {
-		return qi::square(qi::square(x));
-	};
-	auto flat_derivative = [](interval_type const& x) -> evaluation {
-		return 4.0 * qi::cube(x);
-	};
-	constexpr auto close_left = 0.125;
-	constexpr auto close_right = 0.12500001;
-	auto close = [=](interval_type const& x) -> evaluation {
-		return (x - close_left) * (x - close_right);
-	};
-	auto close_derivative = [=](interval_type const& x) -> evaluation {
-		return 2.0 * x - (close_left + close_right);
-	};
-
-	return {
-			{"root_free", interval_type{-2.0, 2.0}, root_free, quadratic_derivative,
-	     RootIsolationConfig<double>{}},
-			{"split", interval_type{-2.0, 2.0}, quadratic_minus_one,
-	     quadratic_derivative, RootIsolationConfig<double>{}},
-			{"repeated", interval_type{-1.0, 1.0}, repeated_quadratic,
-	     repeated_quadratic_derivative, repeated_config},
-			{"flat", interval_type{-1.0, 1.0}, flat, flat_derivative,
-	     repeated_config},
-			{"close", interval_type{0.124, 0.126}, close, close_derivative,
-	     close_config},
-	};
-}
-
 }  // namespace
-
-TEST_CASE("root-isolation telemetry has a stable machine-readable schema",
-          "[unit][critical_point][root_isolation][telemetry]") {
-	auto const telemetry =
-			RootIsolationTelemetry{"split", 1, 2, 3, 4, 5, 6, 7, 8, 9};
-	CHECK(format_root_isolation_telemetry(telemetry) ==
-	      "QSP_ROOT_ISOLATION_V1 workload=split processed_work=1 "
-	      "value_evaluations=2 derivative_evaluations=3 "
-	      "contractor_invocations=4 contractions=5 splits=6 bisections=7 "
-	      "maximum_queue_size=8 total_runtime_ns=9");
-}
-
-TEST_CASE("root-isolation workload counters obey conservation invariants",
-          "[unit][critical_point][root_isolation][telemetry][invariant]") {
-	for (auto const& workload : root_isolation_workloads()) {
-		INFO("workload=" << workload.name);
-		auto report = qsp_tools::critical_point::isolate_roots<double>(
-				workload.domain, workload.function, workload.derivative,
-				workload.config);
-		auto repeated_report = qsp_tools::critical_point::isolate_roots<double>(
-				workload.domain, workload.function, workload.derivative,
-				workload.config);
-		REQUIRE(report);
-		REQUIRE(repeated_report);
-		auto const& statistics = report->statistics();
-		CHECK(
-				qsp_tools::critical_point::test_support::make_root_isolation_telemetry(
-						workload.name, *report, std::chrono::nanoseconds::zero()) ==
-				qsp_tools::critical_point::test_support::make_root_isolation_telemetry(
-						workload.name, *repeated_report, std::chrono::nanoseconds::zero()));
-
-		CHECK(statistics.processed_work() == statistics.work_order().size());
-		CHECK(statistics.value_evaluations() >= statistics.processed_work());
-		CHECK(statistics.maximum_queue_size() >= 1);
-		CHECK(statistics.maximum_queue_size() <= workload.config.max_queue_size());
-
-		auto recorded_splits = std::size_t{};
-		auto contracting_outcomes = std::size_t{};
-		for (auto const provenance : scalar_contractor_provenances) {
-			auto outcome_total = std::size_t{};
-			for (auto const outcome : contractor_outcomes) {
-				outcome_total += statistics.contractor_outcomes(provenance, outcome);
-			}
-			CHECK(outcome_total == statistics.contractor_invocations(provenance));
-			recorded_splits +=
-					statistics.contractor_outcomes(provenance, ContractorOutcome::Split);
-			contracting_outcomes += statistics.contractor_outcomes(
-					provenance, ContractorOutcome::Contracted);
-			contracting_outcomes += statistics.contractor_outcomes(
-					provenance, ContractorOutcome::CertifiedUnique);
-		}
-		CHECK(statistics.splits() == recorded_splits);
-		CHECK(statistics.contractions() <= contracting_outcomes);
-		CHECK(statistics.contractor_invocations(
-							ContractorProvenance::VectorHansenSengupta) == 0);
-		for (auto const outcome : contractor_outcomes) {
-			CHECK(statistics.contractor_outcomes(
-								ContractorProvenance::VectorHansenSengupta, outcome) == 0);
-		}
-	}
-}
 
 TEST_CASE(
 		"root-isolation configuration rejects malformed widths but accepts zero "

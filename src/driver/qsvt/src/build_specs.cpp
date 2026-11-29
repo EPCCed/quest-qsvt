@@ -228,8 +228,15 @@ auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
 
 auto build_qsvt_spec(OperatorInput const& operator_input,
                      ClassicPayload const& payload,
+                     WorkflowMode workflow,
                      PostselectionMode requested_postselection)
 		-> std::expected<QSVTSpec, DriverError> {
+	// A degree-d Wx response has d + 1 phases.
+	if (workflow == WorkflowMode::Solve && phase_count_of(payload) % 2 != 0) {
+		return std::unexpected(
+				"Solve workflow requires odd-degree classic reciprocal phases; use "
+				"'embedded' for even-degree transforms");
+	}
 	if (resolve_classic_postselection(requested_postselection) !=
 	    qsvt_tools::GQSVTPostselection::None) {
 		return std::unexpected(

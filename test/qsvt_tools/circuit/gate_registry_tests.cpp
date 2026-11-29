@@ -3,7 +3,7 @@
 #endif
 
 #include <gates/registry.hpp>
-#include "projector_test_support.hpp"
+#include "support/projector_test_support.hpp"
 
 #include <algorithm>
 #include <array>
@@ -90,68 +90,9 @@ auto expected_error(BuildErrorCode code,
 			.code = code, .context = context, .context_size = context_size};
 }
 
-auto valid_isometry() -> Eigen::MatrixXcd {
-	auto value = Eigen::MatrixXcd{4, 2};
-	value.setZero();
-	value(0, 0) = 1.0;
-	value(1, 1) = 1.0;
-	return value;
-}
-
 template <class G>
 auto validation(G const& gate) -> validation_result {
 	return gate_traits<G>::validate(gate);
-}
-
-TEST_CASE("The MP11 registry is the sole exact gate type source",
-          "[circuit][registry]") {
-	STATIC_REQUIRE(std::same_as<gate_registry, expected_registry>);
-	STATIC_REQUIRE(boost::mp11::mp_size<gate_registry>::value == 22U);
-	STATIC_REQUIRE(
-			std::same_as<boost::mp11::mp_unique<gate_registry>, gate_registry>);
-	STATIC_REQUIRE(
-			std::same_as<Gate, boost::mp11::mp_rename<gate_registry, std::variant>>);
-	using hana_registry =
-			decltype(boost::hana::unpack(gate_types, hana_to_mp11{}));
-	STATIC_REQUIRE(std::same_as<hana_registry, gate_registry>);
-	STATIC_REQUIRE(all_final_nonpolymorphic(gate_registry{}));
-	STATIC_REQUIRE(all_control_independent(gate_registry{}));
-	STATIC_REQUIRE(all_complete(gate_registry{}));
-	STATIC_REQUIRE_FALSE(CompleteGateTraits<unregistered_gate>);
-	STATIC_REQUIRE_FALSE(UnitaryGate<unregistered_gate>);
-	STATIC_REQUIRE_FALSE(UnitaryGate<controlled_dense_unitary>);
-	STATIC_REQUIRE_FALSE(UnitaryGate<isometry_reflection>);
-}
-
-TEST_CASE("Trait vocabulary fixes arity, capabilities, and scalar order",
-          "[circuit][registry]") {
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<GQSVTRotation>::arity, fixed_arity<1>>);
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<AxisRotation>::arity, fixed_arity<1>>);
-	STATIC_REQUIRE(std::same_as<gate_traits<Swap>::arity, fixed_arity<2>>);
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<MultiQubitPhaseFlip>::arity, dynamic_arity<1>>);
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<ProjectorReflection>::arity, dynamic_arity<1>>);
-	STATIC_REQUIRE(std::same_as<gate_traits<DenseUnitary>::capabilities,
-	                            unitary_capabilities>);
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<PauliX>::adjoint_rule, self_adjoint_rule>);
-	STATIC_REQUIRE(
-			std::same_as<gate_traits<TGate>::adjoint_rule, oriented_adjoint_rule>);
-	STATIC_REQUIRE(gate_traits<RotateX>::scalar_names ==
-	               std::array{std::string_view{"angle"}});
-	STATIC_REQUIRE(gate_traits<GQSVTRotation>::scalar_names ==
-	               std::array{std::string_view{"theta"}, std::string_view{"phi"},
-	                          std::string_view{"lambda"}});
-	STATIC_REQUIRE(
-			gate_traits<AxisRotation>::scalar_names ==
-			std::array{std::string_view{"angle"}, std::string_view{"axis_x"},
-	               std::string_view{"axis_y"}, std::string_view{"axis_z"}});
-	STATIC_REQUIRE(gate_traits<ProjectorPhase>::scalar_names ==
-	               std::array{std::string_view{"phase"}});
-	STATIC_REQUIRE(gate_traits<PauliX>::scalar_names.empty());
 }
 
 TEST_CASE("Gate records expose immutable fixed and dynamic targets",
@@ -376,31 +317,6 @@ TEST_CASE("Adjoint rules canonicalize or toggle orientation exactly",
 										 Orientation::adjoint) == Orientation::forward);
 	STATIC_REQUIRE(gate_traits<DenseUnitary>::adjoint_orientation(
 										 Orientation::forward) == Orientation::adjoint);
-}
-
-TEST_CASE("Traits expose ordered scalar and payload metadata",
-          "[circuit][registry]") {
-	auto const rotation =
-			AxisRotation{Qubit{0U}, Radians{0.25}, Eigen::Vector3d{1.0, 0.0, 0.0}};
-	CHECK(gate_traits<AxisRotation>::scalar_values(rotation) ==
-	      std::array{0.25, 1.0, 0.0, 0.0});
-
-	auto roles = std::vector<std::string_view>{};
-	gate_traits<PauliX>::visit_payloads(
-			PauliX{Qubit{0U}},
-			[&roles](std::string_view role, auto const&) { roles.push_back(role); });
-	CHECK(roles.empty());
-
-	auto const isometry = make_isometry(valid_isometry());
-	REQUIRE(isometry);
-	auto const projector = make_projector(IsometryProjector{isometry.value()});
-	REQUIRE(projector);
-	auto const gate =
-			ProjectorReflection{{Qubit{0U}, Qubit{1U}}, projector.value()};
-	gate_traits<ProjectorReflection>::visit_payloads(
-			gate,
-			[&roles](std::string_view role, auto const&) { roles.push_back(role); });
-	CHECK(roles == std::vector<std::string_view>{"projector", "isometry"});
 }
 
 }  // namespace

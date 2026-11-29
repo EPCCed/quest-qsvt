@@ -14,20 +14,6 @@
         };
     in {
       lib.mkEnvironment = mkEnvironment;
-      checks = eachSystem (system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          e = mkEnvironment { inherit system; };
-        in {
-          hdf5-consumer = pkgs.callPackage ./nix/check-hdf5-consumer.nix {
-            inherit (e) stdenv;
-            inherit (e.dependencies) hdf5 h5pp;
-          };
-          quest-consumer = pkgs.callPackage ./nix/check-quest-consumer.nix {
-            inherit (e) stdenv;
-            inherit (e.dependencies) quest;
-          };
-        });
       devShells = eachSystem (system: {
         default = (mkEnvironment { inherit system; }).shell;
       } // nixpkgs.lib.optionalAttrs (isLinux system) {
@@ -35,7 +21,7 @@
       });
       packages = eachSystem (system:
         let e = mkEnvironment { inherit system; }; in {
-          inherit (e.dependencies) quest h5pp pocketfft autodiff python mermaid graphviz hpx fftw fftwFloat fftwLongDouble caliper;
+          inherit (e.dependencies) quest h5pp pocketfft autodiff python hpx stdexec jemalloc fftw fftwFloat fftwLongDouble caliper;
           default = e.dependencies.quest;
         } // nixpkgs.lib.optionalAttrs (isLinux system) {
           quest-gpu = (mkEnvironment { inherit system; questOptions = gpuOptions; }).dependencies.quest;

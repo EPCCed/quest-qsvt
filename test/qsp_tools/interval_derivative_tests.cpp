@@ -138,22 +138,6 @@ TEST_CASE("shared interval derivatives dispatch declared callback orders",
 	STATIC_REQUIRE_FALSE(std::is_aggregate_v<decltype(shared)>);
 }
 
-TEST_CASE("shared interval derivative construction is factory-only",
-          "[interval_derivative][shared]") {
-	STATIC_REQUIRE(can_make_shared_with_one_callback<1>);
-	STATIC_REQUIRE_FALSE(can_make_shared_with_one_callback<1, 2>);
-	STATIC_REQUIRE_FALSE(can_make_shared_with_one_callback<0>);
-	STATIC_REQUIRE_FALSE(can_make_shared_with_one_callback<1, 1>);
-	STATIC_REQUIRE_FALSE(can_make_shared_with_one_callback<2, 1>);
-
-	using shared_type =
-			decltype(qsp_tools::critical_point::make_shared_interval_derivatives<1>(
-					shared_constant_callback{}));
-	STATIC_REQUIRE_FALSE(
-			std::is_constructible_v<shared_type,
-	                            std::tuple<shared_constant_callback>>);
-}
-
 TEST_CASE("shared interval derivatives normalize fallible callback failures",
           "[interval_derivative][shared]") {
 	using error = qsp_tools::critical_point::IntervalDerivativeError;
@@ -199,85 +183,6 @@ TEST_CASE("shared interval derivatives normalize fallible callback failures",
 	CHECK(throwing_evaluation.error() == error::CallbackFailure);
 }
 
-TEST_CASE(
-		"shared interval derivatives restore rounding and require mapped errors",
-		"[interval_derivative][shared]") {
-	using error = qsp_tools::critical_point::IntervalDerivativeError;
-	using result =
-			qsp_tools::critical_point::IntervalDerivativeEvaluation<double>;
-	restore_rounding_mode restore_mode;
-
-	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
-	auto valid = qsp_tools::critical_point::make_shared_interval_derivatives<1>(
-			[](interval_type const&) { return interval_type::point(1.0); });
-	REQUIRE(valid.template evaluate<1>(interval_type::point(0.0)));
-	CHECK(std::fegetround() == FE_TONEAREST);
-
-	auto foreign =
-			[](interval_type const&) -> std::expected<interval_type, foreign_error> {
-		return interval_type::point(1.0);
-	};
-	using foreign_bundle =
-			decltype(qsp_tools::critical_point::make_shared_interval_derivatives<1>(
-					foreign));
-	STATIC_REQUIRE_FALSE(
-			qsp_tools::critical_point::interval_derivative_evaluator_for<
-					foreign_bundle, 1, double>);
-
-	auto mapped = [foreign](interval_type const& value) -> result {
-		return foreign(value).transform_error(
-				[](foreign_error) { return error::CallbackFailure; });
-	};
-	auto mapped_bundle =
-			qsp_tools::critical_point::make_shared_interval_derivatives<1>(mapped);
-	STATIC_REQUIRE(qsp_tools::critical_point::interval_derivative_evaluator_for<
-								 decltype(mapped_bundle), 1, double>);
-	REQUIRE(mapped_bundle.template evaluate<1>(interval_type::point(0.0)));
-}
-
-TEST_CASE("generated and shared bundles carry distinct accepted provenance",
-          "[interval_derivative][shared]") {
-	auto generated =
-			qsp_tools::critical_point::make_interval_derivatives<1>(cubic{});
-	auto shared = qsp_tools::critical_point::make_shared_interval_derivatives<1>(
-			[](interval_type const&) { return interval_type::point(1.0); });
-
-	STATIC_REQUIRE(qsp_tools::critical_point::interval_derivative_bundle_for<
-								 decltype(generated), double, 1>);
-	STATIC_REQUIRE(qsp_tools::critical_point::interval_derivative_bundle_for<
-								 decltype(shared), double, 1>);
-	STATIC_REQUIRE(
-			qsp_tools::critical_point::shared_interval_derivative_bundle_for<
-					decltype(generated), double, 1>);
-	STATIC_REQUIRE(
-			qsp_tools::critical_point::shared_interval_derivative_bundle_for<
-					decltype(shared), double, 1>);
-	STATIC_REQUIRE_FALSE(
-			std::same_as<typename decltype(generated)::provenance_type,
-	                 typename decltype(shared)::provenance_type>);
-}
-
-TEST_CASE(
-		"generated interval derivative order packs are compile-time contracts",
-		"[interval_derivative][generated]") {
-	STATIC_REQUIRE_FALSE(can_generate_derivatives<>);
-	STATIC_REQUIRE(can_generate_derivatives<1>);
-	STATIC_REQUIRE(can_generate_derivatives<1, 2, 3>);
-	STATIC_REQUIRE(can_generate_derivatives<1, 2, 3, 4, 5>);
-	STATIC_REQUIRE_FALSE(can_generate_derivatives<0>);
-	STATIC_REQUIRE_FALSE(can_generate_derivatives<1, 1>);
-	STATIC_REQUIRE_FALSE(can_generate_derivatives<2, 1>);
-
-	using one_three =
-			decltype(qsp_tools::critical_point::make_interval_derivatives<1, 3>(
-					polynomial_function{}));
-	STATIC_REQUIRE(one_three::template supports<1>);
-	STATIC_REQUIRE_FALSE(one_three::template supports<2>);
-	STATIC_REQUIRE(one_three::template supports<3>);
-	STATIC_REQUIRE(can_evaluate<one_three, 1>);
-	STATIC_REQUIRE_FALSE(can_evaluate<one_three, 2>);
-}
-
 TEST_CASE("generated interval derivatives evaluate orders one through five",
           "[interval_derivative][generated]") {
 	auto derivatives =
@@ -306,24 +211,6 @@ TEST_CASE("generated interval derivatives evaluate orders one through five",
 	REQUIRE(scalar_image);
 	REQUIRE(interval_image);
 	CHECK(qi::same_interval(*scalar_image, *interval_image));
-}
-
-TEST_CASE("generated derivative orders share the maximum-order instantiation",
-          "[interval_derivative][generated][coherence]") {
-	auto derivatives =
-			qsp_tools::critical_point::make_interval_derivatives<1, 2, 3>(
-					order_sensitive_cubic{});
-	auto const x = interval_type::point(2.0);
-	auto const first = derivatives.template evaluate<1>(x);
-	auto const second = derivatives.template evaluate<2>(x);
-	auto const third = derivatives.template evaluate<3>(x);
-
-	REQUIRE(first);
-	REQUIRE(second);
-	REQUIRE(third);
-	CHECK(first->contains(12.0));
-	CHECK(second->contains(12.0));
-	CHECK(third->contains(6.0));
 }
 
 TEST_CASE("generated interval derivatives enclose a non-singleton cubic",

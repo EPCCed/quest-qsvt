@@ -1,20 +1,22 @@
 # Build directories and binary files
 build/
 out/
-out/coverage/*
 cmake-build-*/
-conan-cache/
 .worktrees/
 **/.DS_Store
 **/.venv
 **/__pycache__/
-docs/figures/node_modules/
 
-# User spesific settings
+# User-specific settings
 CMakeUserPresets.json
-poetry.lock
 tmp
 
+# Coding-agent instructions and settings, kept locally
+AGENTS.md
+CLAUDE.md
+.agents/
+.claude/
+.codex/
 
 # IDE files
 .vs/
@@ -54,10 +56,3 @@ devenv.local.yaml
 
 # pre-commit
 .pre-commit-config.yaml
-
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*

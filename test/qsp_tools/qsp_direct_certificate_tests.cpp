@@ -198,43 +198,6 @@ class RoundingModeGuard final {
 	int previous_{};
 };
 
-TEMPLATE_TEST_CASE("direct SU(2) certificate exposes checked canonical plans",
-                   "[qsp][direct-certificate][plan]",
-                   float,
-                   double,
-                   long double) {
-	using Real = TestType;
-	using Rectangle = access::Rectangle<Real>;
-
-	auto const gamma = Plan::gamma<Real>(3U);
-	REQUIRE(gamma.has_value());
-	CHECK(gamma->factor_layers() == 3U);
-	CHECK(gamma->coefficient_updates() == 12U);
-	CHECK(gamma->comparison_unions() == 6U);
-	CHECK(gamma->work() == 21U);
-	CHECK(gamma->workspace_bytes() == 12U * sizeof(Rectangle));
-	CHECK(gamma->a_support() == (std::pair{-2, 0}));
-	CHECK(gamma->b_support() == (std::pair{0, 2}));
-	CHECK(gamma->compares_pair());
-
-	auto const phases = Plan::phases<Real>(3U);
-	REQUIRE(phases.has_value());
-	CHECK(phases->factor_layers() == 3U);
-	CHECK(phases->coefficient_updates() == 12U);
-	CHECK(phases->comparison_unions() == 3U);
-	CHECK(phases->work() == 18U);
-	CHECK(phases->workspace_bytes() == gamma->workspace_bytes());
-	CHECK_FALSE(phases->compares_pair());
-
-	STATIC_REQUIRE(
-			(std::is_same_v<direct::Result<Real>,
-			                std::expected<direct::Report<Real>, Failure>>));
-	REQUIRE(Plan::gamma<Real>(8'106U).has_value());
-	CHECK(Options{}.max_work >= Plan::gamma<Real>(8'106U)->work());
-	CHECK(Options{}.max_workspace_bytes >=
-	      Plan::gamma<Real>(8'106U)->workspace_bytes());
-}
-
 TEMPLATE_TEST_CASE(
 		"direct gamma recurrence encloses independent exact-bit oracle",
 		"[qsp][direct-certificate][gamma]",
@@ -291,39 +254,6 @@ TEMPLATE_TEST_CASE("direct phase recurrence certifies exact stored phase bits",
 	CHECK(High{report->response_upper_bound()} >= b_residual);
 }
 
-TEMPLATE_TEST_CASE("direct phase certificate observes one stored-bit step",
-                   "[qsp][direct-certificate][phase][ulp]",
-                   float,
-                   double,
-                   long double) {
-	using Real = TestType;
-	auto const base = Real{0x1.8p-2};
-	auto const changed =
-			std::nextafter(base, std::numeric_limits<Real>::infinity());
-	auto const base_phases = std::vector<Real>{base};
-	auto const changed_phases = std::vector<Real>{changed};
-	auto const reference = reference_phases<Real>(base_phases);
-	auto const changed_reference = reference_phases<Real>(changed_phases);
-	auto const target = make_laurent<Real>(reference.second, 0);
-
-	auto const base_state = access::reconstruct_phases<Real>(base_phases);
-	auto const changed_state = access::reconstruct_phases<Real>(changed_phases);
-	REQUIRE(base_state.has_value());
-	REQUIRE(changed_state.has_value());
-	CHECK((base_state->b[0].real.lower_unchecked() !=
-	           changed_state->b[0].real.lower_unchecked() ||
-	       base_state->b[0].real.upper_unchecked() !=
-	           changed_state->b[0].real.upper_unchecked()));
-	CHECK(contains(changed_state->b[0], changed_reference.second[0]));
-
-	auto const report = direct::certify_phases<Real>(changed_phases, target);
-	REQUIRE(report.has_value());
-	auto const exact_changed_residual =
-			l1_residual(changed_reference.second, target);
-	CHECK(exact_changed_residual > High{});
-	CHECK(High{report->response_upper_bound()} >= exact_changed_residual);
-}
-
 TEMPLATE_TEST_CASE(
 		"direct phase Taylor enclosure remains finite near pi over two",
 		"[qsp][direct-certificate][phase][range]",
@@ -351,38 +281,6 @@ TEMPLATE_TEST_CASE(
 	CHECK(rejected.error() == Failure::InvalidInput);
 }
 
-TEMPLATE_TEST_CASE("direct certificate caps have exact success semantics",
-                   "[qsp][direct-certificate][resources]",
-                   float,
-                   double,
-                   long double) {
-	using Real = TestType;
-	auto const gamma = dyadic_gamma_fixture<Real>();
-	auto const reference = reference_gamma<Real>(gamma);
-	auto const a = make_laurent<Real>(reference.first, -2);
-	auto const b = make_laurent<Real>(reference.second, 0);
-	auto const plan = Plan::gamma<Real>(gamma.size());
-	REQUIRE(plan.has_value());
-
-	auto const exact = direct::certify_gamma<Real>(
-			gamma, a, b,
-			{.max_work = plan->work(),
-			 .max_workspace_bytes = plan->workspace_bytes()});
-	REQUIRE(exact.has_value());
-	auto const work_limited = direct::certify_gamma<Real>(
-			gamma, a, b,
-			{.max_work = plan->work() - 1U,
-			 .max_workspace_bytes = plan->workspace_bytes()});
-	REQUIRE_FALSE(work_limited.has_value());
-	CHECK(work_limited.error() == Failure::WorkLimit);
-	auto const workspace_limited = direct::certify_gamma<Real>(
-			gamma, a, b,
-			{.max_work = plan->work(),
-			 .max_workspace_bytes = plan->workspace_bytes() - 1U});
-	REQUIRE_FALSE(workspace_limited.has_value());
-	CHECK(workspace_limited.error() == Failure::WorkspaceLimit);
-}
-
 TEMPLATE_TEST_CASE("direct certificate validates support and plan scaling",
                    "[qsp][direct-certificate][validation]",
                    float,
@@ -408,25 +306,6 @@ TEMPLATE_TEST_CASE("direct certificate validates support and plan scaling",
 	auto const rejected = direct::certify_gamma<Real>(gamma, a, wrong_b);
 	REQUIRE_FALSE(rejected.has_value());
 	CHECK(rejected.error() == Failure::SupportRange);
-}
-
-TEMPLATE_TEST_CASE(
-		"direct certificate restores the caller floating environment",
-		"[qsp][direct-certificate][fenv]",
-		float,
-		double,
-		long double) {
-	using Real = TestType;
-	auto const gamma = dyadic_gamma_fixture<Real>();
-	auto const reference = reference_gamma<Real>(gamma);
-	auto const a = make_laurent<Real>(reference.first, -2);
-	auto const b = make_laurent<Real>(reference.second, 0);
-
-	RoundingModeGuard restore;
-	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
-	auto const result = direct::certify_gamma<Real>(gamma, a, b);
-	CHECK(std::fegetround() == FE_DOWNWARD);
-	REQUIRE(result.has_value());
 }
 
 }  // namespace

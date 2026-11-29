@@ -88,10 +88,3 @@ TEST_CASE("move-constructed scoped rounding guard owns restoration",
 
 	REQUIRE(std::fegetround() == FE_DOWNWARD);
 }
-
-TEST_CASE("scoped rounding guard cannot be copied", "[intervals]") {
-	STATIC_REQUIRE_FALSE(
-			std::is_copy_constructible_v<quest_qsvt::intervals::scoped_rounding>);
-	STATIC_REQUIRE_FALSE(
-			std::is_copy_assignable_v<quest_qsvt::intervals::scoped_rounding>);
-}

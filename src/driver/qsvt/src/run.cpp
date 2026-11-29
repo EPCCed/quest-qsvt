@@ -1,5 +1,7 @@
 #include "detail.hpp"
 
+#include <algorithm>
+
 #include <config/config.hpp>
 
 namespace qsvt::driver {
@@ -144,6 +146,49 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 
 namespace {
 
+[[nodiscard]] auto reconstruct_physical_solution(
+		Eigen::VectorXcd const& extracted,
+		double rhs_norm,
+		double sigma_max,
+		double reciprocal_scale)
+		-> std::expected<Eigen::VectorXcd, std::string> {
+	int rhs_exponent{};
+	int sigma_exponent{};
+	int reciprocal_exponent{};
+	double const rhs_fraction = std::frexp(rhs_norm, &rhs_exponent);
+	double const sigma_fraction = std::frexp(sigma_max, &sigma_exponent);
+	double const reciprocal_fraction =
+			std::frexp(reciprocal_scale, &reciprocal_exponent);
+	double const fraction = rhs_fraction / (sigma_fraction * reciprocal_fraction);
+	int const exponent = rhs_exponent - sigma_exponent - reciprocal_exponent;
+	auto const scale_component = [=](double value) {
+		int component_exponent{};
+		double const component_fraction = std::frexp(value, &component_exponent);
+		return std::scalbn(component_fraction * fraction,
+		                   component_exponent + exponent);
+	};
+	// Keep every intermediate in the normal range; only the final scalbn may
+	// produce a subnormal physical component.
+	Eigen::VectorXcd solution =
+			extracted.unaryExpr([&](std::complex<double> amplitude) {
+				return std::complex<double>{scale_component(amplitude.real()),
+				                            scale_component(amplitude.imag())};
+			});
+	auto const has_nonzero_component = [](Eigen::VectorXcd const& vector) {
+		return std::ranges::any_of(vector, [](std::complex<double> amplitude) {
+			return amplitude != std::complex<double>{};
+		});
+	};
+	// Individual components may round to zero at the subnormal boundary.
+	// Reject non-finite output or loss of the entire nonzero physical vector.
+	if (!solution.allFinite() ||
+	    (!has_nonzero_component(solution) && has_nonzero_component(extracted))) {
+		return std::unexpected(
+				"Physical solution is outside the representable floating-point range");
+	}
+	return solution;
+}
+
 template <typename Execution>
 [[nodiscard]] auto synthesize_transform_spec(
 		Execution& execution,
@@ -177,8 +222,8 @@ template <typename Execution>
 	if (!payload_expected) {
 		return std::unexpected(std::move(payload_expected.error()));
 	}
-	auto spec_expected =
-			build_qsvt_spec(operator_input, *payload_expected, config.postselection);
+	auto spec_expected = build_qsvt_spec(operator_input, *payload_expected,
+	                                      config.workflow, config.postselection);
 	if (!spec_expected) {
 		return std::unexpected(format_driver_error(spec_expected.error()));
 	}
@@ -723,7 +768,6 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				return EXIT_FAILURE;
 			}
 		} else {
-			Eigen::VectorXcd extracted_padded;
 			auto layout = output_layout(*transform_spec);
 			if (!layout) {
 				spdlog::error("Solve extraction requires an output layout");
@@ -735,27 +779,37 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				              extracted.error());
 				return EXIT_FAILURE;
 			}
-			extracted_padded = std::move(*extracted);
-			double const physical_scale =
-					solve_info->sigma_max * solve_scale->reciprocal_scale;
-			Eigen::VectorXcd const solution_padded =
-					extracted_padded * (*rhs_norm / physical_scale);
-			Eigen::VectorXcd const solution = crop_original_solution(
-					solution_padded, solve_info->problem_geometry.original_cols);
-
-			if (config.solution_output &&
-			    !write_state_vector(*config.solution_output, solution)) {
-				return EXIT_FAILURE;
+			Eigen::VectorXcd const direction = crop_original_solution(
+					*extracted, solve_info->problem_geometry.original_cols);
+			std::optional<Eigen::VectorXcd> physical_solution;
+			if (config.solution_output) {
+				auto solution = reconstruct_physical_solution(
+						direction, *rhs_norm, solve_info->sigma_max,
+						solve_scale->reciprocal_scale);
+				if (!solution) {
+					spdlog::error("{}", solution.error());
+					return EXIT_FAILURE;
+				}
+				physical_solution = std::move(*solution);
 			}
+			std::optional<Eigen::VectorXcd> normalized_state;
 			if (config.state_output) {
-				auto normalized = normalize_solution(solution);
+				// A common physical scale cannot change the normalized direction.
+				auto normalized = normalize_solution(
+						direction * std::copysign(1.0, solve_scale->reciprocal_scale));
 				if (!normalized) {
 					spdlog::error("{}", normalized.error());
 					return EXIT_FAILURE;
 				}
-				if (!write_state_vector(*config.state_output, *normalized)) {
-					return EXIT_FAILURE;
-				}
+				normalized_state = std::move(*normalized);
+			}
+			if (physical_solution &&
+			    !write_state_vector(*config.solution_output, *physical_solution)) {
+				return EXIT_FAILURE;
+			}
+			if (normalized_state &&
+			    !write_state_vector(*config.state_output, *normalized_state)) {
+				return EXIT_FAILURE;
 			}
 		}
 	}

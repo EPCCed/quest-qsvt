@@ -1,17 +1,17 @@
 # QuEST-QSVT manual
 
-This is the entry point for the current QuEST-QSVT documentation. Production
-code and tests define implementation behavior; the mathematical pages cite the
-theory used to interpret that behavior. Public installed APIs are identified
-explicitly, while build-tree and source-private details are labelled as such.
+This manual describes the current release of QuEST-QSVT. Where the manual and
+the code disagree, the code and its tests take precedence; the theory pages
+give the mathematics against which that behaviour should be read. Installed
+interfaces are named as such, and build-tree or internal details are marked
+where they appear.
 
-Start with [Getting started](guides/getting_started.md) for a supported build,
-installed-package, and first-circuit path.
+New readers should begin with [Getting started](guides/getting_started.md),
+which covers building, installing and writing a first circuit.
 
-## Researcher and theory path
+## Theory
 
-Read these pages in order when the mathematical convention and theorem
-premises matter:
+These pages are best read in order:
 
 1. [Mathematical foundations](theory/mathematical_foundations.md)
 2. [QSP conventions](theory/qsp_conventions.md)
@@ -20,28 +20,37 @@ premises matter:
 5. [Generalized QSVT](theory/gqsvt.md)
 6. [Guarantees and numerics](theory/guarantees_and_numerics.md)
 
-## Library and C++ user path
+## Using the library
 
-- [Circuit-to-QuEST walkthrough](guides/circuit_to_quest.md) — build, freeze,
-  inspect, prepare, and execute a two-qubit Bell-state circuit.
-- [C++ API guide](guides/cpp_api.md) — installed targets, circuit construction,
-  transforms, and prepared execution.
-- [QSP synthesis guide](guides/qsp_synthesis.md) — polynomial admission,
-  classic phases, and generalized controls.
-- [Interval library guide](intervals.md) — strict directed rounding, interval
-  values, parsing, formatting, and supported operations.
+- [From circuit to QuEST](guides/circuit_to_quest.md): building, freezing,
+  inspecting, preparing and executing a two-qubit Bell-state circuit.
+- [C++ API guide](guides/cpp_api.md): installed targets, circuit construction,
+  transforms and prepared execution.
+- [QSP synthesis](guides/qsp_synthesis.md): polynomial admission, classic
+  phases and generalized controls.
+- [FFT interpolation](guides/fft_interpolation.md): Chebyshev interpolation
+  grids, bounded degree search and composition with synthesis.
+- [Reciprocal approximation](guides/reciprocal_approximation.md): polynomial
+  approximations of the inverse on a gapped domain.
+- [Analytic filters](guides/analytic_filters.md): sign, window and spectral
+  filter constructions.
+- [Hamiltonian simulation](guides/hamiltonian_simulation.md): Jacobi–Anger
+  approximations of cosine and sine with tail-based degree selection.
+- [Constrained minimax](guides/constrained_minimax.md): bounded approximation
+  by simplex and active-set methods.
+- [Intervals](intervals.md): the directed-rounding interval library.
 
-## CLI operator path
+## Command-line programs
 
-- [QSVT command-line workflows](guides/qsvt_cli.md) — `solve` and `embedded`.
-- [Hadamard overlap workflows](guides/hadamard.md) — standard, matrix-vector,
-  and inverse-QSVT overlap reports.
-- [File formats](reference/file_formats.md) — matrix, state, block-encoding,
-  phase/control, polynomial, and inverse-catalog data.
-- [CLI options and error boundaries](reference/cli_and_errors.md) — option
-  compatibility, MPI restrictions, and structured failure domains.
+- [QSVT workflows](guides/qsvt_cli.md): the `solve` and `embedded` commands.
+- [Hadamard overlap estimation](guides/hadamard.md): standard, matrix–vector
+  and inverse-QSVT overlaps.
+- [File formats](reference/file_formats.md): matrices, states, block
+  encodings, phases and controls, polynomials and the inverse catalogue.
+- [CLI options and errors](reference/cli_and_errors.md): option rules, MPI
+  restrictions and the structure of error reports.
 
-## Architecture path
+## Architecture
 
 - [System overview](architecture/system_overview.md)
 - [Circuit expressions](architecture/circuit_expressions.md)
@@ -50,14 +59,13 @@ premises matter:
 - [QuEST execution](architecture/quest_execution.md)
 - [IO and drivers](architecture/io_and_drivers.md)
 
-## Contributor and verifier path
+## Development
 
-- [CMake options, presets, and targets](reference/cmake_and_targets.md)
-- [Testing, oracles, and benchmarks](reference/testing_oracles_and_benchmarks.md)
+- [CMake options, presets and targets](reference/cmake_and_targets.md)
+- [Testing](reference/testing.md)
 - [Profiling QSP and QSVT](development/profiling.md)
 - [Correctness and evidence](development/correctness_and_evidence.md)
-- [Documentation maintenance](development/documentation.md)
+- [Documentation](development/documentation.md)
 
-The generated Doxygen API is produced by the `quest-qsvt-docs` target. In the
-documentation preset its entry page is
-`out/build/unix-clang-docs/docs/html/index.html`.
+The Doxygen API reference is generated by the `quest-qsvt-docs` target; with
+the `docs` preset its entry page is `out/build/docs/docs/html/index.html`.

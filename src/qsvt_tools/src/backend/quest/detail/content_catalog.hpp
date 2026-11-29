@@ -23,9 +23,6 @@ namespace content_catalog_detail {
 template <class Handle>
 class TypedContentCatalog;
 }
-namespace testing {
-struct ContentCatalogProbe;
-}
 struct ContentIdHash;
 
 struct ContentCatalogCounts final {
@@ -35,13 +32,6 @@ struct ContentCatalogCounts final {
 	std::size_t paulis{};
 	std::size_t dense_projectors{};
 	std::size_t coordinate_projectors{};
-};
-
-struct ContentCatalogWork final {
-	std::size_t alias_index_lookups{};
-	std::size_t digest_index_lookups{};
-	std::size_t exact_content_comparisons{};
-	auto operator==(ContentCatalogWork const&) const -> bool = default;
 };
 
 struct ContentCatalogLimits final {
@@ -82,7 +72,6 @@ class ContentId final {
 	template <class Handle>
 	friend class content_catalog_detail::TypedContentCatalog;
 	friend struct ContentIdHash;
-	friend struct testing::ContentCatalogProbe;
 };
 
 struct ContentIdHash final {
@@ -129,23 +118,19 @@ class TypedContentCatalog final {
 
 	[[nodiscard]] auto intern(Handle const& handle,
 	                          std::size_t& next_ordinal,
-	                          std::size_t ordinal_limit,
-	                          ContentCatalogWork& work)
+	                          std::size_t ordinal_limit)
 			-> std::expected<ContentId, ContentCatalogIssue> {
 		assert(handle != nullptr);
 		auto const address = circuit::PayloadContentAccess::content_address(handle);
-		++work.alias_index_lookups;
 		if (auto const alias = aliases_.find(address); alias != aliases_.end()) {
 			return alias->second.id;
 		}
 
 		auto const digest = circuit::PayloadContentAccess::content_digest(handle);
-		++work.digest_index_lookups;
 		auto bucket = buckets_.find(digest);
 		if (bucket != buckets_.end()) {
 			auto const equal = std::ranges::find_if(
 					bucket->second, [&](CanonicalEntry<Handle> const& candidate) {
-						++work.exact_content_comparisons;
 						return circuit::PayloadContentAccess::same_content(
 								handle, candidate.retained);
 					});
@@ -169,30 +154,6 @@ class TypedContentCatalog final {
 		bucket->second.push_back(CanonicalEntry<Handle>{id, handle});
 		aliases_.emplace(address, AliasEntry<Handle>{id, handle});
 		return id;
-	}
-
-	[[nodiscard]] auto retained_count() const noexcept -> std::size_t {
-		auto total = std::size_t{};
-		for (auto const& [digest, entries] : buckets_) {
-			(void)digest;
-			total += entries.size();
-		}
-		return total;
-	}
-
-	[[nodiscard]] auto backing_blocks() const noexcept -> std::size_t {
-		auto blocks = aliases_.empty() ? 0U : aliases_.size() + 1U;
-		blocks += buckets_.empty() ? 0U : buckets_.size() + 1U;
-		for (auto const& [digest, entries] : buckets_) {
-			(void)digest;
-			blocks += entries.capacity() == 0U ? 0U : 1U;
-		}
-		return blocks;
-	}
-
-	[[nodiscard]] auto retains_alias(
-			ContentPointer<Handle> address) const noexcept -> bool {
-		return aliases_.contains(address);
 	}
 
  private:
@@ -223,8 +184,7 @@ class PreparationContentCatalog final {
 	template <class Handle>
 	[[nodiscard]] auto intern(Handle const& handle)
 			-> std::expected<ContentId, ContentCatalogIssue> {
-		return selected<Handle>().intern(handle, next_ordinal_, ordinal_limit_,
-		                                 work_);
+		return selected<Handle>().intern(handle, next_ordinal_, ordinal_limit_);
 	}
 
  private:
@@ -248,7 +208,6 @@ class PreparationContentCatalog final {
 
 	std::size_t next_ordinal_{};
 	std::size_t ordinal_limit_{};
-	ContentCatalogWork work_{};
 	content_catalog_detail::TypedContentCatalog<circuit::UnitaryHandle>
 			unitaries_;
 	content_catalog_detail::TypedContentCatalog<circuit::IsometryHandle>
@@ -260,50 +219,6 @@ class PreparationContentCatalog final {
 			dense_projectors_;
 	content_catalog_detail::TypedContentCatalog<circuit::ProjectorHandle>
 			coordinate_projectors_;
-
-	friend struct testing::ContentCatalogProbe;
 };
-
-namespace testing {
-
-struct ContentCatalogProbe final {
-	[[nodiscard]] static auto ordinal(ContentId id) noexcept -> std::size_t {
-		return id.ordinal_;
-	}
-
-	[[nodiscard]] static auto retained_count(
-			PreparationContentCatalog const& catalog) noexcept -> std::size_t {
-		return catalog.unitaries_.retained_count() +
-		       catalog.isometries_.retained_count() +
-		       catalog.diagonals_.retained_count() +
-		       catalog.paulis_.retained_count() +
-		       catalog.dense_projectors_.retained_count() +
-		       catalog.coordinate_projectors_.retained_count();
-	}
-
-	[[nodiscard]] static auto work(
-			PreparationContentCatalog const& catalog) noexcept -> ContentCatalogWork {
-		return catalog.work_;
-	}
-
-	[[nodiscard]] static auto backing_blocks(
-			PreparationContentCatalog const& catalog) noexcept -> std::size_t {
-		return catalog.unitaries_.backing_blocks() +
-		       catalog.isometries_.backing_blocks() +
-		       catalog.diagonals_.backing_blocks() +
-		       catalog.paulis_.backing_blocks() +
-		       catalog.dense_projectors_.backing_blocks() +
-		       catalog.coordinate_projectors_.backing_blocks();
-	}
-
-	[[nodiscard]] static auto retains_coordinate_alias(
-			PreparationContentCatalog const& catalog,
-			circuit::detail::CoordinateProjectorDescriptor const* address) noexcept
-			-> bool {
-		return catalog.coordinate_projectors_.retains_alias(address);
-	}
-};
-
-}  // namespace testing
 
 }  // namespace qsvt_tools::backend::quest::detail

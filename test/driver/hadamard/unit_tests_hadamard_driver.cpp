@@ -23,7 +23,6 @@
 #include <json_reader.hpp>
 #include <pennylane_inverse_catalog.hpp>
 #include <state_vector_io.hpp>
-#include "hadamard_test_access.hpp"
 #include "test_helpers.hpp"
 
 namespace qsvt::hadamard_driver::testing {
@@ -62,22 +61,6 @@ class TestSandbox final {
 		return std::move(*child);
 	}
 };
-
-auto direct_identity_transform() -> qsvt_tools::GQSVTTransform {
-	auto encoding = qsvt_tools::encoding::create_projected_unitary_encoding(
-			Eigen::Matrix2cd::Identity());
-	REQUIRE(encoding);
-	auto controls = qsvt_tools::GQSVTControls::direct(
-			qsp_tools::solvers::GQSPControlSequence<double>{
-					.gates = {Eigen::Matrix2cd::Identity()},
-			});
-	REQUIRE(controls);
-	auto transform = qsvt_tools::create_gqsvt_transform(
-			*encoding, *controls, qsvt_tools::GQSVTPostselection::None,
-			qsvt_tools::GQSVTStrategy::DirectHermitian);
-	REQUIRE(transform);
-	return std::move(*transform);
-}
 
 void write_dense_matrix_h5(std::filesystem::path const& path,
                            Eigen::MatrixXd const& matrix) {
@@ -295,51 +278,6 @@ TEST_CASE("hadamard driver formats nested execution failures",
 					 "lowering-failed",
 					 "instruction 3",
 					 "lowering detail",
-			 }) {
-		INFO(evidence);
-		CHECK(formatted.find(evidence) != std::string::npos);
-	}
-}
-
-TEST_CASE("hadamard driver preserves a real generalized staged failure",
-          "[hadamard-driver][errors][generalized]") {
-	auto sandbox = TestSandbox{"hadamard-driver-test"};
-	auto transform = direct_identity_transform();
-	auto states = qsvt_tools::hadamard::OverlapStates{
-			.psi = test::support::basis_state(2, 0),
-			.phi = test::support::basis_state(2, 0),
-	};
-	auto prepared = qsvt_tools::hadamard::prepare_overlap(
-			qsvt_tools::backend::quest::QuESTExecutor{}, transform, states);
-	REQUIRE(prepared);
-	REQUIRE(qsvt_tools::hadamard::testing::PreparedOverlapTestAccess::
-	            inject_malformed_staged_target_slice(*prepared));
-	auto rejected = prepared->observe();
-	REQUIRE_FALSE(rejected);
-	CHECK(rejected.error().code ==
-	      qsvt_tools::hadamard::HadamardErrorCode::execution_failed);
-	auto const* staged =
-			std::get_if<qsvt_tools::backend::quest::QuestTransformError>(
-					&rejected.error().cause);
-	REQUIRE(staged != nullptr);
-	CHECK(staged->context.code ==
-	      qsvt_tools::TransformExecutionErrorCode::circuit_execution_failed);
-	auto const* cause =
-			std::get_if<qsvt_tools::backend::quest::ExecutionError>(&staged->cause);
-	REQUIRE(cause != nullptr);
-	CHECK(
-			cause->code ==
-			qsvt_tools::backend::quest::ExecutionErrorCode::invalid_prepared_circuit);
-	CHECK(cause->instruction_index == 0U);
-	auto const formatted =
-			qsvt::hadamard_driver::detail::format_hadamard_error(rejected.error());
-	for (auto const evidence : {
-					 "execution-failed",
-					 "generalized staged transform execution failed",
-					 "circuit-execution-failed",
-					 "invalid-prepared-circuit",
-					 "instruction 0",
-					 "prepared operand slice exceeds its backing buffer",
 			 }) {
 		INFO(evidence);
 		CHECK(formatted.find(evidence) != std::string::npos);

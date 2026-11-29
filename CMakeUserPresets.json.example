@@ -7,56 +7,31 @@
   },
   "configurePresets": [
     {
-      "name": "clion-common",
-      "description": "Local CLion settings shared by debug and release configurations",
+      "name": "local-common",
       "hidden": true,
+      "description": "Local settings; configure from `devenv shell` or `nix develop`",
       "cacheVariables": {
         "quest_qsvt_ENABLE_DOCS": "ON",
         "quest_qsvt_ENABLE_IO_TESTS": "ON"
       }
     },
     {
-      "name": "clion-debug",
-      "displayName": "Environment Debug",
-      "description": "Use the compiler and packages supplied by the active environment",
-      "inherits": ["clion-common", "system-debug"]
+      "name": "local-debug",
+      "displayName": "Local Debug",
+      "inherits": ["local-common", "debug"]
     },
     {
-      "name": "clion-release",
-      "displayName": "Environment Release",
-      "description": "Use the compiler and packages supplied by the active environment",
-      "inherits": ["clion-common", "system-release"],
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
+      "name": "local-release",
+      "displayName": "Local Release",
+      "inherits": ["local-common", "release"]
     }
   ],
   "buildPresets": [
-    {
-      "name": "build-clion-debug",
-      "description": "Build environment debug",
-      "configurePreset": "clion-debug"
-    },
-    {
-      "name": "build-clion-release",
-      "description": "Build environment release",
-      "configurePreset": "clion-release"
-    }
+    { "name": "local-debug", "configurePreset": "local-debug" },
+    { "name": "local-release", "configurePreset": "local-release" }
   ],
   "testPresets": [
-    {
-      "name": "test-clion-debug",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "clion-debug"
-    },
-    {
-      "name": "test-clion-release",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "clion-release"
-    }
+    { "name": "local-debug", "inherits": "test-base", "configurePreset": "local-debug" },
+    { "name": "local-release", "inherits": "test-base", "configurePreset": "local-release" }
   ]
 }

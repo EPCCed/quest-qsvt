@@ -1,16 +1,14 @@
-# Hadamard overlap workflows
+# Hadamard overlap estimation
 
-`hadamard_test_bin` estimates overlaps by coherently loading two state vectors
-on interferometer branches and measuring the ancilla. It supports an identity
-operation, a matrix-vector transform, and an inverse-QSVT transform. All three
-share the same state and reporting contract.
+`hadamard_test_bin` estimates overlaps by loading two state vectors coherently
+on the two branches of an interferometer and measuring the ancilla. The
+operation between the branches may be the identity, a matrix–vector transform
+or an inverse-QSVT transform; all three share the same inputs and report.
 
-<!-- documentation-executable: hadamard_test_bin -->
+## Inputs and output
 
-## Shared inputs and output
-
-Every run requires normalized HDF5 vectors for `--psi-state` and
-`--phi-state`, plus exactly one subcommand:
+Every run requires normalized HDF5 vectors for `--psi-state` and `--phi-state`,
+and exactly one subcommand:
 
 ```bash
 hadamard_test_bin \
@@ -19,31 +17,27 @@ hadamard_test_bin \
   standard
 ```
 
-Each vector must have a nonempty power-of-two length and satisfy the exact
-state schema. The low-level unitary route used by `standard` also requires
-equal `psi` and `phi` lengths and dimension at least two. Transform-backed
-routes instead validate `psi` against the transform input layout and `phi`
-against its output layout; their lengths may differ for a rectangular
-transform. This distinction is enforced in `src/qsvt_tools/src/hadamard.cpp`
-and exercised by `Transform overlap admits unequal input and output logical
-dimensions` in `test/qsvt_tools/hadamard/hadamard_tests.cpp`.
+Each vector must have a non-empty power-of-two length and follow the state file
+format exactly. The unitary route used by `standard` also requires `psi` and
+`phi` to have equal lengths, of at least two. The transform routes instead check
+`psi` against the input layout of the transform and `phi` against its output
+layout, so for a rectangular transform their lengths may differ.
 
-The program prints a human-readable report and JSON on the root rank. Use
-`--output-json` to write the JSON report to a file. `--verbose` and `--quiet`
-are mutually exclusive.
-
-Every report contains:
+On the root rank the program prints a readable report followed by the same
+report in JSON; `--output-json` also writes the JSON to a file. `--verbose` and
+`--quiet` exclude each other. Every report contains:
 
 - `mode`;
-- `p_zero`, the ancilla-zero probability conditional on the retained branch;
-- `e_success`, the absolute total retained success probability;
+- `p_zero`, the probability of measuring the ancilla in zero, conditional on the
+  retained branch;
+- `e_success`, the absolute probability that the run is retained;
 - `signal_2p_minus_1`; and
 - `overlap_estimate`.
 
-The inverse workflow may also report `w_norm`, and reports
-`normalized_overlap` when `--solution-norm` is supplied. Probabilities are
-kept absolute through staged projections; conditional and absolute mass are
-not silently conflated.
+The inverse workflow may also report `w_norm`, and reports `normalized_overlap`
+when `--solution-norm` is given. Probabilities remain absolute through the
+staged projections, and conditional and absolute probabilities are never
+confused.
 
 ## Standard overlap
 
@@ -54,12 +48,12 @@ hadamard_test_bin \
   standard
 ```
 
-This route uses an immutable identity circuit. With normalized inputs and no
-postselection, the real interferometric signal is \f$2p_0-1\f$. The overlap
-estimate applies the workflow's scale and retained-mass semantics to that
-signal.
+This route uses an identity circuit. With normalized inputs and no
+postselection, the real interferometric signal is \f$2p_0-1\f$, from which the
+overlap estimate is obtained using the scale and retained probability of the
+workflow.
 
-## Matrix-vector overlap
+## Matrix–vector overlap
 
 ```bash
 hadamard_test_bin \
@@ -68,10 +62,10 @@ hadamard_test_bin \
   matvec --matrix matrix.h5
 ```
 
-`matvec` requires a matrix file. It constructs the monomial-\f$x\f$ standard
-QSVT action from a validated block encoding and uses the encoding normalization
-when converting the measured signal to the requested overlap. Matrix and state
-dimensions must match the admitted workflow.
+`matvec` requires a matrix file. It constructs the standard QSVT of the monomial
+\f$x\f$ from a validated block encoding, and uses the normalization of the
+encoding to convert the measured signal into the overlap. The dimensions of the
+matrix and the states must be consistent with the workflow.
 
 ## Inverse-QSVT overlap
 
@@ -86,85 +80,85 @@ hadamard_test_bin \
   --postselection auto
 ```
 
-This route requires `--matrix` and an explicit finite nonzero `--scale-c`.
-The reported overlap follows
+This route requires `--matrix` and an explicit finite non-zero `--scale-c`. The
+reported overlap is
 
 \f[
   \text{overlap estimate} = (2p_0-1)\,C\,E,
 \f]
 
-where \f$C\f$ is `--scale-c` and \f$E\f$ is the retained success factor used by
-the workflow. Supplying `--solution-norm` enables the corresponding normalized
-overlap field.
+where \f$C\f$ is `--scale-c` and \f$E\f$ the retained success factor of the
+workflow. Giving `--solution-norm` adds the corresponding normalized overlap.
 
-If `--qsp` is absent, inverse controls come from the vendored catalog using
-`--inverse-max-error`. If `--qsp` is present, its generalized `phi`/`psi` or
-polynomial payload takes precedence and the inverse error option is ignored
-with a warning. Classic tagged phase arrays are not accepted by this
-generalized inverse route.
+Without `--qsp`, the inverse controls are taken from the built-in catalogue
+according to `--inverse-max-error`. With `--qsp`, the given generalized `phi` and
+`psi` arrays or polynomial are used instead, and `--inverse-max-error` is ignored
+with a warning. Classic phases are not accepted by this generalized route.
 
-Postselection accepts `auto`, `odd`, `even`, and `none`; `auto` resolves to the
-odd inverse route. An explicit mode still has to match the admitted transform.
-Every inverse run performs one overlap execution, which also computes the
-transformed-state norm. By default that norm is reported as `w_norm`;
-`--no-modulus-pass` only suppresses the field in the human-readable and JSON
-reports. It does not skip execution or change the computed overlap and
-probabilities. The reporting branch is visible in
-`src/driver/hadamard/src/hadamard_driver.cpp`, and `hadamard driver inverse
-report matches an independent diagonal oracle` in
-`test/driver/hadamard/unit_tests_hadamard_driver.cpp` checks that disabling the
-flag omits `w_norm` while preserving the numerical result.
+Polynomial synthesis uses the numerical defaults, and its controls are used
+only if synthesis completed cleanly. The catalogue error buckets describe the
+accuracy of the approximation and certify neither synthesis nor the executed
+overlap; optional reflection analysis and certified acceptance are available
+through the library, as described in
+[CLI options and errors](../reference/cli_and_errors.md).
+
+Postselection accepts `auto`, `odd`, `even` and `none`, with `auto` resolving to
+the odd inverse route; an explicit mode must match the transform. Each inverse
+run performs one overlap execution, which also computes the norm of the
+transformed state. This norm is reported as `w_norm` by default; the
+`--no-modulus-pass` option only omits it from the reports and changes neither the
+execution nor the computed overlap and probabilities.
 
 ## Prepared coherent execution
 
-The Hadamard library prepares state loaders, controlled circuit or generalized
-transform stages, logical projections, real and imaginary readout programs,
-and scratch registers as one move-only workflow. The controlled generalized
-form relocates the transform beneath the interferometer branch and preserves
-the inactive branch during non-unitary projection.
+The Hadamard library prepares, as a single object that can be moved but not
+copied, the state loaders, the controlled circuit or generalized transform
+stages, the logical projections, the programs reading the real and imaginary
+parts, and the scratch registers. In the controlled generalized form the
+transform is placed under the active branch of the interferometer, and the
+inactive branch is preserved during the non-unitary projection.
 
-Preparation validates all circuit ranges and logical projectors before the
-first state mutation. Registers and prepared owners are destroyed while the
-QuEST environment is still active. Under MPI, every rank participates in the
+Preparation validates every circuit range and logical projector before the
+state is first modified. Registers and prepared objects are destroyed while the
+QuEST environment is still active. Under MPI every rank takes part in the
 numerical work and only the root rank reports.
 
-The installed `quest_qsvt::hadamard` target exposes `prepare_overlap(...)` and
-`run_overlap(...)` overloads for an immutable unitary circuit, `QSVTTransform`,
-or `GQSVTTransform`. Preparation returns a move-only `PreparedOverlap`; repeated
-`observe()` calls reset its internal states and reuse the compiled coherent,
-quadrature, projector, and continuation resources. The object borrows an
-already-active QuEST environment and must be moved, observed, and destroyed
-under the same external synchronization contract as other prepared QuEST
-owners.
+The installed `quest_qsvt::hadamard` target provides `prepare_overlap(...)` and
+`run_overlap(...)` for an immutable unitary circuit, a `QSVTTransform` or a
+`GQSVTTransform`. Preparation returns a `PreparedOverlap`; each call of
+`observe()` resets its internal states and reuses the compiled resources for the
+coherent, quadrature, projection and continuation steps. The object relies on an
+active QuEST environment and, like other prepared QuEST objects, must be moved,
+observed and destroyed under external synchronization.
 
-### Absolute probability ledger
+### Probabilities
 
-Let the complete transformed active branch, including requested logical
-projection, be \f$|v\rangle=T_H|\psi\rangle\f$. The retained coherent state is
+Let \f$|v\rangle=T_H|\psi\rangle\f$ be the transformed active branch, including
+any requested logical projection. The retained coherent state is
 
 \f[
  |\Omega\rangle=\frac{1}{\sqrt2}
  \left(|\mathrm{inactive}\rangle|\phi\rangle+
-       |\mathrm{active}\rangle|v\rangle\right).
+       |\mathrm{active}\rangle|v\rangle\right),
 \f]
 
-The total retained mass and absolute active-branch mass are
+with total retained probability and absolute probability of the active branch
 
 \f[
  E=\lVert\Omega\rVert^2=\frac{1+\lVert v\rVert^2}{2},
  \qquad A=\frac{\lVert v\rVert^2}{2}.
 \f]
 
-Real and imaginary readout produce absolute zero probabilities
+The real and imaginary readouts give the absolute probabilities of zero
 \f$R_0=(E+\operatorname{Re}\langle\phi|v\rangle)/2\f$ and
-\f$I_0=(E+\operatorname{Im}\langle\phi|v\rangle)/2\f$. `OverlapResult`
-retains those absolute values, their explicit divisions by \f$E\f$, the scaled
-complex overlap, and the transformed-state norm. It never substitutes a
-conditional probability for absolute retained mass. `overlap_modulus` is the
-magnitude of the reference overlap; `transformed_state_norm` is the norm of
-the complete transformed branch, so the two need not agree.
+\f$I_0=(E+\operatorname{Im}\langle\phi|v\rangle)/2\f$. `OverlapResult` records
+these absolute values, their quotients by \f$E\f$, the scaled complex overlap
+and the norm of the transformed state, and never substitutes a conditional
+probability for an absolute one. `overlap_modulus` is the magnitude of the
+reference overlap and `transformed_state_norm` the norm of the whole
+transformed branch; the two need not agree.
 
-For parser details and errors, see
-[CLI and errors](../reference/cli_and_errors.md). The ownership and staged
-projection mechanics are developed in
+The options and errors are listed in
+[CLI options and errors](../reference/cli_and_errors.md), and the ownership and
+staged projections are described in
 [QuEST execution](../architecture/quest_execution.md).

@@ -29,7 +29,7 @@ struct UnitaryCertificateAccess final {
 	[[nodiscard]] static auto execute(CertifiedCompMatrRef,
 	                                  UnitaryProof,
 	                                  void*,
-	                                  testing::ErasedCertifiedApply)
+	                                  ErasedCertifiedApply)
 			-> std::expected<void, CertificateError>;
 	[[nodiscard]] static auto execute_dense(CertifiedCompMatrRef,
 	                                        UnitaryProof,
@@ -86,7 +86,7 @@ auto bind_scratch_certificate(SynchronizedScratchRef<CompMatr> const& scratch,
 auto UnitaryCertificateAccess::execute(CertifiedCompMatrRef matrix,
                                        UnitaryProof proof,
                                        void* apply_context,
-                                       testing::ErasedCertifiedApply apply)
+                                       ErasedCertifiedApply apply)
 		-> std::expected<void, CertificateError> {
 	auto const instruction = matrix.context_.instruction_index;
 	if (matrix.matrix_ == nullptr ||
@@ -209,40 +209,6 @@ auto with_unitary_certificate(CertifiedCompMatrRef matrix,
 		-> std::expected<void, CertificateError> {
 	return UnitaryCertificateAccess::execute_dense(std::move(matrix),
 	                                               std::move(proof), application);
-}
-
-auto testing::with_unitary_certificate_erased(CertifiedCompMatrRef matrix,
-                                              UnitaryProof proof,
-                                              void* apply_context,
-                                              ErasedCertifiedApply apply)
-		-> std::expected<void, CertificateError> {
-	return UnitaryCertificateAccess::execute(std::move(matrix), std::move(proof),
-	                                         apply_context, apply);
-}
-
-auto testing::UnitaryCertificateProbe::bind(
-		CompMatr const& matrix,
-		CompMatr const* expected_matrix_identity,
-		UnitaryFlagIdentity expected_flag_identity,
-		std::uint64_t const* content_generation_identity,
-		std::uint64_t const* ready_generation_identity,
-		bool const* ready_identity,
-		std::uint64_t generation,
-		ProofContext context) noexcept -> CertifiedCompMatrRef {
-	return CertifiedCompMatrRef{matrix,
-	                            expected_matrix_identity,
-	                            std::move(expected_flag_identity),
-	                            content_generation_identity,
-	                            ready_generation_identity,
-	                            ready_identity,
-	                            generation,
-	                            context};
-}
-
-auto testing::UnitaryProofProbe::uncertified(UnitaryProof proof) noexcept
-		-> UnitaryProof {
-	proof.certified_ = false;
-	return proof;
 }
 
 }  // namespace qsvt_tools::backend::quest::detail

@@ -43,10 +43,6 @@ target_sources(
 
 target_sources(utilities PRIVATE src/fft_lifecycle.cpp)
 
-if(MPI_FOUND)
-	target_link_libraries(utilities PUBLIC MPI::MPI_CXX)
-endif()
-
 if(quest_qsvt_ENABLE_QUEST)
 add_library(convert)
 

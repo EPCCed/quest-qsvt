@@ -28,7 +28,7 @@ auto plan_native_cache(ValidatedLoweredProgram const& validated) noexcept
 				break;
 		}
 	}
-	return native_cache_detail::validate_plan(plan, testing::NativeCacheLimits{});
+	return native_cache_detail::validate_plan(plan, NativeCacheLimits{});
 }
 
 template class NativeMatrixCache<QuestNativeApi>;

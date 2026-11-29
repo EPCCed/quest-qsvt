@@ -61,21 +61,4 @@ class PreparedTransformStages final {
 [[nodiscard]] auto execute_transform_stages(PreparedTransformStages&, Qureg&)
 		-> std::expected<PostselectionResult, QuestTransformError>;
 
-namespace testing {
-
-enum class TransformStage : std::uint8_t {
-	input_projector,
-	main_unitary,
-	bridge_projector,
-	continuation_unitary,
-	output_projector,
-};
-
-[[nodiscard]] auto execute_transform_stage(PreparedTransformStages&,
-                                           TransformStage,
-                                           Qureg&)
-		-> std::expected<void, QuestTransformError>;
-
-}  // namespace testing
-
 }  // namespace qsvt_tools::backend::quest::detail

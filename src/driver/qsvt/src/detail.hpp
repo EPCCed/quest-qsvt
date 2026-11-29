@@ -354,6 +354,7 @@ auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
 		-> std::expected<GQSVTSpec, DriverError>;
 auto build_qsvt_spec(OperatorInput const& operator_input,
                      ClassicPayload const& payload,
+                     WorkflowMode workflow,
                      PostselectionMode requested_postselection)
 		-> std::expected<QSVTSpec, DriverError>;
 auto embedded_postselection(PostselectionMode requested,

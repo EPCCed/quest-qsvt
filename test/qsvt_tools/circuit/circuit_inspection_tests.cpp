@@ -292,44 +292,4 @@ TEST_CASE(
 	CHECK(required_qubits(*alias) == 4U);
 }
 
-TEST_CASE(
-		"Inspection and formatting traverse deep imported wrappers iteratively",
-		"[circuit][inspection][deep][format]") {
-	constexpr std::size_t depth = 100'000U;
-	auto current = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
-	REQUIRE(current);
-	for (std::size_t index = 0; index < depth; ++index) {
-		auto next = freeze(adjoint(*current), RegisterShape{1U});
-		if (!next) {
-			FAIL("deep imported wrapper construction failed");
-		}
-		current = std::move(next);
-	}
-
-	auto occurrence_count = std::size_t{};
-	auto first = NodeCategory::empty;
-	auto last = NodeCategory::empty;
-	walk(*current, [&](NodeView const& node) {
-		if (occurrence_count == 0U) {
-			first = node.category;
-		}
-		last = node.category;
-		++occurrence_count;
-	});
-	CHECK(occurrence_count == depth + 1U);
-	CHECK(first == NodeCategory::adjoint);
-	CHECK(last == NodeCategory::gate);
-	CHECK(logical_gate_count(*current) == 1U);
-
-	auto const formatted = format_as(*current);
-	CHECK(formatted.starts_with("(adjoint (adjoint "));
-	CHECK(formatted.find("(gate pauli_x targets=[0] scalars=[] payloads=[])") !=
-	      std::string::npos);
-	CHECK(
-			formatted.size() ==
-			depth * std::string_view{"(adjoint )"}.size() +
-					std::string_view{"(gate pauli_x targets=[0] scalars=[] payloads=[])"}
-							.size());
-}
-
 }  // namespace

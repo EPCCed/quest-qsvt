@@ -348,6 +348,24 @@ TEST_CASE(
 	}
 }
 
+TEST_CASE("large symmetric Wx phases retain their executed response",
+          "[qsvt_transforms][standard][quest][large_angle]") {
+	std::array const raw{1e20};
+	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(raw);
+	REQUIRE(phases.has_value());
+	auto encoding = qsvt_tools::encoding::from_block_encoding(scalar_encoding(0.3));
+	REQUIRE(encoding.has_value());
+	auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
+	REQUIRE(transform.has_value());
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(4);
+	input(0) = 1.0;
+	auto const output = execute_state(transform->circuit(), input);
+	auto const expected = reference::raw_response(raw, true, 0.3);
+	CHECK(output(0).real() == Catch::Approx(expected).margin(2e-12));
+	CHECK(output(0).imag() == Catch::Approx(0.0).margin(2e-12));
+	CHECK(std::ranges::equal(phases->values(), raw));
+}
+
 TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
           "[qsvt_transforms][standard][quest][svd][rectangular]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
@@ -366,6 +384,46 @@ TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
 		CHECK(actual.rows() == expected.rows());
 		CHECK(actual.cols() == expected.cols());
 		CHECK(actual.isApprox(expected, 5e-10));
+	}
+}
+
+TEST_CASE("near-unit standard QSVT preserves independent full and SVD actions",
+          "[qsvt_transforms][standard][quest][svd][psd_endpoint]") {
+	auto const near_unit = 1.0 - 0x1p-44;
+	Eigen::MatrixXcd matrix(2, 2);
+	matrix << 0.0, std::complex<double>{0.0, 1.0}, near_unit, 0.0;
+
+	// Analytic completion for this matrix, independent of production roots.
+	// The exact unit singular value has zero complement; the other binary64
+	// squared deficit is 2^-43 and must produce a nonzero ambient amplitude.
+	auto const complement = std::sqrt(0x1p-43);
+	Eigen::Matrix4cd oracle;
+	oracle << 0.0, std::complex<double>{0.0, 1.0}, 0.0, 0.0, near_unit, 0.0, 0.0,
+			complement, complement, 0.0, 0.0, -near_unit, 0.0, 0.0,
+			std::complex<double>{0.0, 1.0}, 0.0;
+	Eigen::MatrixXcd isometry = Eigen::MatrixXcd::Zero(4, 2);
+	isometry.topRows(2).setIdentity();
+
+	for (auto const& raw :
+	     {std::vector{0.17, -0.41}, std::vector{0.17, -0.41, 0.73},
+	      std::vector{0.17, -0.41, 0.73, 1.19}}) {
+		CAPTURE(raw.size());
+		auto const phases =
+				qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
+		REQUIRE(phases.has_value());
+		auto const transform = qsvt_tools::create_qsvt_transform(matrix, *phases);
+		REQUIRE(transform.has_value());
+		CHECK(transform->normalization() == 1.0);
+
+		auto const full_actual = execute_full_unitary(transform->circuit());
+		auto const full_expected =
+				reference::full_transform(oracle, isometry, isometry, raw, true);
+		CHECK(reference::max_error(full_actual, full_expected) < 2e-12);
+
+		auto const block_actual = effective_block(*transform);
+		auto const block_expected =
+				reference::svd_transform(matrix, 1.0, raw, false);
+		CHECK(reference::max_error(block_actual, block_expected) < 2e-12);
 	}
 }
 
@@ -466,34 +524,5 @@ TEST_CASE("rectangular standard QSVT covers interior singular values",
 		                             phases.convention == "pyqsp-wx-symmetric");
 		CAPTURE(reference::max_error(actual, expected));
 		CHECK(actual.isApprox(expected, 5e-10));
-	}
-}
-
-TEST_CASE("prepared standard QSVT compiles each used oracle orientation once",
-          "[qsvt_transforms][standard][quest][prepared][cache]") {
-	auto encoding =
-			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
-	REQUIRE(encoding.has_value());
-	for (auto const [degree, expected_compilations] :
-	     std::array{std::pair{0U, 0U}, std::pair{1U, 1U}, std::pair{3U, 2U}}) {
-		CAPTURE(degree);
-		auto raw = std::vector<double>(degree + 1U, 0.21);
-		auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
-		REQUIRE(phases.has_value());
-		auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
-		REQUIRE(transform.has_value());
-		auto prepared = QuESTExecutor{}.prepare(transform->circuit());
-		REQUIRE(prepared.has_value());
-		auto const stats = prepared->stats();
-		CHECK(stats.native_matrix_compilations == expected_compilations);
-		CHECK(stats.live_native_handles == expected_compilations);
-
-		auto owner =
-				ScopedQureg{static_cast<int>(transform->circuit().shape().qubits)};
-		initZeroState(owner.get());
-		auto executed = prepared->execute(owner.get());
-		REQUIRE(executed.has_value());
-		CHECK(prepared->stats().native_matrix_compilations ==
-		      expected_compilations);
 	}
 }

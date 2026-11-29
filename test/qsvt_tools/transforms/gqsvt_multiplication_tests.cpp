@@ -2,6 +2,7 @@
 
 #include <circuit/recording.hpp>
 #include <circuit/stats.hpp>
+#include <encoding/block_encoding.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 

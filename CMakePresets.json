@@ -7,374 +7,149 @@
   },
   "configurePresets": [
     {
-      "name": "conf-common",
-      "description": "General settings that apply to all configurations",
+      "name": "base",
       "hidden": true,
+      "description": "Ninja build with the compiler and packages of the active environment (devenv shell, nix develop, or site modules)",
+      "generator": "Ninja",
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "installDir": "${sourceDir}/out/install/${presetName}",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Linux", "Darwin"]
+      },
       "cacheVariables": {
         "BUILD_TESTING": "ON"
       }
     },
     {
-      "name": "conf-windows-common",
-      "description": "Windows settings for MSBuild toolchain that apply to msvc and clang",
+      "name": "gcc",
       "hidden": true,
-      "inherits": [
-        "conf-common"
-      ],
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
-      },
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
-      "toolset": {
-        "value": "host=x64",
-        "strategy": "external"
-      }
-    },
-    {
-      "name": "conf-unixlike-common",
-      "description": "Unix-like OS settings for gcc and clang toolchains",
-      "hidden": true,
-      "generator": "Ninja",
-      "inherits": [
-        "conf-common"
-      ],
-      "condition": {
-        "type": "inList",
-        "string": "${hostSystemName}",
-        "list": [
-          "Linux",
-          "Darwin"
-        ]
-      },
-      "vendor": {
-        "microsoft.com/VisualStudioRemoteSettings/CMake/1.0": {
-          "sourceDir": "$env{HOME}/.vs/$ms{projectDirName}"
-        }
-      }
-    },
-    {
-      "name": "windows-debug",
-      "displayName": "msvc Debug (Developer Mode)",
-      "description": "Target Windows with the msvc compiler, debug build type",
-      "inherits": "conf-windows-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
-    },
-    {
-      "name": "windows-release",
-      "displayName": "msvc Release (Developer Mode)",
-      "description": "Target Windows with the msvc compiler, release build type",
-      "inherits": "conf-windows-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-      }
-    },
-    {
-      "name": "windows-clang-debug",
-      "displayName": "clang Debug",
-      "description": "Target Windows with the clang compiler, debug build type",
-      "inherits": "conf-windows-common",
-      "cacheVariables": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
-        "CMAKE_BUILD_TYPE": "Debug"
-      },
-      "vendor": {
-        "microsoft.com/VisualStudioSettings/CMake/1.0": {
-          "intelliSenseMode": "windows-clang-x64"
-        }
-      }
-    },
-    {
-      "name": "windows-clang-release",
-      "displayName": "clang Release",
-      "description": "Target Windows with the clang compiler, release build type",
-      "inherits": "conf-windows-common",
-      "cacheVariables": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-      },
-      "vendor": {
-        "microsoft.com/VisualStudioSettings/CMake/1.0": {
-          "intelliSenseMode": "windows-clang-x64"
-        }
-      }
-    },
-    {
-      "name": "gcc-common",
-      "description": "General settings that apply to all gcc configurations",
-      "hidden": true,
-      "inherits": ["conf-unixlike-common"],
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++"
       }
     },
     {
-      "name": "clang-common",
-      "description": "General settings that apply to all clang configurations",
+      "name": "clang",
       "hidden": true,
-      "inherits": ["conf-unixlike-common"],
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
       }
     },
     {
-      "name": "unix-gcc-debug",
-      "displayName": "gcc Debug",
-      "description": "Target Unix-like OS with the gcc compiler, debug build type",
-      "inherits": "gcc-common",
+      "name": "debug",
+      "displayName": "Debug",
+      "description": "Debug build with QuEST, drivers, and tests",
+      "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "unix-gcc-release",
-      "displayName": "gcc Release",
-      "description": "Target Unix-like OS with the gcc compiler, release build type",
-      "inherits": "gcc-common",
+      "name": "release",
+      "displayName": "Release",
+      "description": "Optimized build with debug information",
+      "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
     {
-      "name": "unix-clang-debug",
-      "displayName": "clang Debug",
-      "description": "Target Unix-like OS with the clang compiler, debug build type",
-      "inherits": "clang-common",
+      "name": "core-debug",
+      "displayName": "Debug, backend-neutral",
+      "description": "Debug build of the backend-neutral core without QuEST",
+      "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "quest_qsvt_ENABLE_QUEST": "OFF"
       }
     },
     {
-      "name": "unix-clang-docs",
-      "displayName": "clang documentation checks",
-      "description": "Target Unix-like OS with documentation and fixture-backed IO checks enabled",
-      "inherits": "unix-clang-debug",
+      "name": "docs",
+      "displayName": "Debug with docs and IO tests",
+      "description": "Debug build that also generates Doxygen and runs the HDF5/JSON reader tests",
+      "inherits": "debug",
       "cacheVariables": {
         "quest_qsvt_ENABLE_DOCS": "ON",
-        "quest_qsvt_ENABLE_IO_TESTS": "ON",
-        "quest_qsvt_ENABLE_MPI_TESTS": "OFF",
-        "quest_qsvt_ENABLE_BENCHMARKS": "OFF"
+        "quest_qsvt_ENABLE_IO_TESTS": "ON"
       }
     },
     {
-      "name": "unix-clang-release",
-      "displayName": "clang Release",
-      "description": "Target Unix-like OS with the clang compiler, release build type",
-      "inherits": "clang-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-      }
+      "name": "gcc-debug",
+      "displayName": "GCC Debug",
+      "inherits": ["gcc", "debug"]
     },
     {
-      "name": "system-debug",
-      "displayName": "system compiler Debug",
-      "description": "Use packages and CC/CXX supplied by the active environment",
-      "inherits": "conf-unixlike-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
+      "name": "gcc-release",
+      "displayName": "GCC Release",
+      "inherits": ["gcc", "release"]
     },
     {
-      "name": "system-release",
-      "displayName": "system compiler Release",
-      "description": "Use packages and CC/CXX supplied by the active environment",
-      "inherits": "conf-unixlike-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-      }
+      "name": "clang-debug",
+      "displayName": "Clang Debug",
+      "inherits": ["clang", "debug"]
     },
     {
-      "name": "system-docs",
-      "displayName": "system compiler documentation checks",
-      "description": "Use the active environment with documentation and fixture-backed IO checks enabled",
-      "inherits": "system-debug",
-      "cacheVariables": {
-        "quest_qsvt_ENABLE_DOCS": "ON",
-        "quest_qsvt_ENABLE_IO_TESTS": "ON",
-        "quest_qsvt_ENABLE_MPI_TESTS": "OFF",
-        "quest_qsvt_ENABLE_BENCHMARKS": "OFF"
-      }
-    },
-    {
-      "name": "nix-release",
-      "displayName": "Nix Release",
-      "description": "Use the compiler and packages supplied by the Nix environment",
-      "inherits": "conf-unixlike-common",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
+      "name": "clang-release",
+      "displayName": "Clang Release",
+      "inherits": ["clang", "release"]
     }
   ],
   "buildPresets": [
-    {
-      "name": "build-gcc-common",
-      "description": "Build CMake settings that apply to all gcc configurations",
-      "hidden": true,
-      "jobs": 1
-    },
-    {
-      "name": "build-unix-gcc-debug",
-      "description": "Build GCC debug",
-      "inherits": ["build-gcc-common"],
-      "configurePreset": "unix-gcc-debug"
-    },
-    {
-      "name": "build-unix-gcc-release",
-      "description": "Build GCC release",
-      "inherits": ["build-gcc-common"],
-      "configurePreset": "unix-gcc-release"
-    },
-    {
-      "name": "build-unix-clang-debug",
-      "description": "Build clang debug",
-      "configurePreset": "unix-clang-debug"
-    },
-    {
-      "name": "build-unix-clang-docs",
-      "description": "Build clang documentation checks",
-      "configurePreset": "unix-clang-docs"
-    },
-    {
-      "name": "build-unix-clang-release",
-      "description": "Build clang release",
-      "configurePreset": "unix-clang-release"
-    },
-    {
-      "name": "build-system-debug",
-      "description": "Build with the active system environment in debug mode",
-      "configurePreset": "system-debug"
-    },
-    {
-      "name": "build-system-release",
-      "description": "Build with the active system environment in release mode",
-      "configurePreset": "system-release"
-    },
-    {
-      "name": "build-system-docs",
-      "description": "Build documentation checks with the active system environment",
-      "configurePreset": "system-docs"
-    },
-    {
-      "name": "build-nix-release",
-      "description": "Build the Nix release configuration",
-      "configurePreset": "nix-release"
-    }
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "core-debug", "configurePreset": "core-debug" },
+    { "name": "docs", "configurePreset": "docs" },
+    { "name": "gcc-debug", "configurePreset": "gcc-debug" },
+    { "name": "gcc-release", "configurePreset": "gcc-release" },
+    { "name": "clang-debug", "configurePreset": "clang-debug" },
+    { "name": "clang-release", "configurePreset": "clang-release" }
   ],
   "testPresets": [
     {
-      "name": "test-common",
-      "description": "Test CMake settings that apply to all configurations",
+      "name": "test-base",
       "hidden": true,
       "output": {
         "outputOnFailure": true
       },
       "execution": {
-        "noTestsAction": "error",
-        "stopOnFailure": true
+        "noTestsAction": "error"
       }
     },
+    { "name": "debug", "inherits": "test-base", "configurePreset": "debug" },
+    { "name": "release", "inherits": "test-base", "configurePreset": "release" },
+    { "name": "core-debug", "inherits": "test-base", "configurePreset": "core-debug" },
+    { "name": "docs", "inherits": "test-base", "configurePreset": "docs" },
+    { "name": "gcc-debug", "inherits": "test-base", "configurePreset": "gcc-debug" },
+    { "name": "gcc-release", "inherits": "test-base", "configurePreset": "gcc-release" },
+    { "name": "clang-debug", "inherits": "test-base", "configurePreset": "clang-debug" },
+    { "name": "clang-release", "inherits": "test-base", "configurePreset": "clang-release" }
+  ],
+  "workflowPresets": [
     {
-      "name": "test-windows-debug",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "windows-debug"
+      "name": "debug",
+      "steps": [
+        { "type": "configure", "name": "debug" },
+        { "type": "build", "name": "debug" },
+        { "type": "test", "name": "debug" }
+      ]
     },
     {
-      "name": "test-windows-release",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "windows-release"
+      "name": "core-debug",
+      "steps": [
+        { "type": "configure", "name": "core-debug" },
+        { "type": "build", "name": "core-debug" },
+        { "type": "test", "name": "core-debug" }
+      ]
     },
     {
-      "name": "test-windows-clang-debug",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "windows-clang-debug"
-    },
-    {
-      "name": "test-windows-clang-release",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "windows-clang-release"
-    },
-    {
-      "name": "test-unix-gcc-debug",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "unix-gcc-debug"
-    },
-    {
-      "name": "test-unix-gcc-release",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "unix-gcc-release"
-    },
-    {
-      "name": "test-unix-clang-debug",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "unix-clang-debug"
-    },
-    {
-      "name": "test-unix-clang-docs",
-      "displayName": "Strict documentation checks",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "unix-clang-docs"
-    },
-    {
-      "name": "test-unix-clang-release",
-      "displayName": "Strict",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "unix-clang-release"
-    },
-    {
-      "name": "test-system-debug",
-      "displayName": "Strict system debug",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "system-debug"
-    },
-    {
-      "name": "test-system-release",
-      "displayName": "Strict system release",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "system-release"
-    },
-    {
-      "name": "test-system-docs",
-      "displayName": "Strict system documentation checks",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "system-docs"
-    },
-    {
-      "name": "test-nix-release",
-      "displayName": "Strict Nix release",
-      "description": "Enable output and stop on failure",
-      "inherits": "test-common",
-      "configurePreset": "nix-release"
+      "name": "release",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" },
+        { "type": "test", "name": "release" }
+      ]
     }
   ]
 }

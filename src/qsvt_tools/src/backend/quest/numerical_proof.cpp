@@ -37,6 +37,12 @@ struct NumericalProofAccess final {
 
 namespace {
 
+struct ProjectorProofTerms final {
+	double diagonal_subtraction{};
+	double without_diagonal_subtraction{};
+	double required_epsilon{};
+};
+
 static_assert(std::numeric_limits<double>::is_iec559);
 static_assert(std::numeric_limits<double>::radix == 2);
 static_assert(std::numeric_limits<double>::digits == 53);
@@ -391,7 +397,7 @@ struct ProjectorInputs final {
 
 [[nodiscard]] auto projector_terms(ProofArithmetic& proof,
                                    ProjectorInputs const& input)
-		-> testing::ProjectorProofTerms {
+		-> ProjectorProofTerms {
 	proof.require_nonnegative(input.antihermitian, ProofField::arithmetic);
 	proof.require_nonnegative(input.idempotence, ProofField::arithmetic);
 	proof.require_nonnegative(input.max_entry, ProofField::arithmetic);
@@ -462,7 +468,7 @@ struct ProjectorInputs final {
 	                ProofField::projector_dot_operations);
 	auto const without_residual = proof.add(proof.add(base, fill), dot);
 	auto const residual = proof.add(without_residual, subtraction);
-	return testing::ProjectorProofTerms{
+	return ProjectorProofTerms{
 			.diagonal_subtraction = subtraction,
 			.without_diagonal_subtraction =
 					required_from_residual(proof, without_residual),
@@ -562,10 +568,13 @@ auto prepare_gqsvt_rotation(double theta,
 		-> PreparedCompMatr1 {
 	auto const cosine = std::cos(theta);
 	auto const sine = std::sin(theta);
+	// Compose finite phase factors without losing a small angle or overflowing
+	// the sum of two large angles.
+	auto const phi_phase = std::exp(qcomp{0.0, phi});
+	auto const lambda_phase = std::exp(qcomp{0.0, lambda});
 	auto const forward =
-			dense1(std::exp(qcomp{0.0, phi + lambda}) * cosine,
-	           std::exp(qcomp{0.0, phi}) * sine,
-	           std::exp(qcomp{0.0, lambda}) * sine, {-cosine, 0.0});
+			dense1(phi_phase * lambda_phase * cosine, phi_phase * sine,
+	           lambda_phase * sine, {-cosine, 0.0});
 	if (orientation == gates::Orientation::forward) {
 		return forward;
 	}
@@ -763,30 +772,5 @@ auto prove_dense_projector(circuit::ProjectorNumerics const& evidence,
 	                           evidence.max_entry_bound, row, coefficients});
 	return admit(terms.required_epsilon, proof, context);
 }
-
-namespace testing {
-
-auto projector_proof_terms(std::size_t dimension,
-                           double antihermitian,
-                           double idempotence,
-                           double max_entry,
-                           double max_row_norm,
-                           ProjectorCoefficients const& coefficients)
-		-> std::expected<ProjectorProofTerms, ProofIssue> {
-	if (dimension == 0U) {
-		return std::unexpected(
-				ProofIssue{ProofIssueCode::invalid_input, ProofField::dimension});
-	}
-	auto proof = ProofArithmetic{};
-	auto const terms = projector_terms(
-			proof, ProjectorInputs{dimension, antihermitian, idempotence, max_entry,
-	                           max_row_norm, coefficients});
-	if (!proof.valid()) {
-		return std::unexpected(proof.issue());
-	}
-	return terms;
-}
-
-}  // namespace testing
 
 }  // namespace qsvt_tools::backend::quest::detail

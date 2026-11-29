@@ -113,17 +113,11 @@ struct PoolAccounting {
 
 class ArenaSegment final {
  public:
-	ArenaSegment() noexcept {
-		live_segments_.fetch_add(1U, std::memory_order_relaxed);
-	}
+	ArenaSegment() noexcept = default;
 	ArenaSegment(ArenaSegment const&) = delete;
 	auto operator=(ArenaSegment const&) -> ArenaSegment& = delete;
 	ArenaSegment(ArenaSegment&&) = delete;
 	auto operator=(ArenaSegment&&) -> ArenaSegment& = delete;
-
-	[[nodiscard]] static auto live_segment_count() noexcept -> std::uint64_t {
-		return live_segments_.load(std::memory_order_relaxed);
-	}
 
 	std::vector<NodeRecord> nodes;
 	std::vector<NodeRef> edges;
@@ -136,11 +130,10 @@ class ArenaSegment final {
 	PoolAccounting accounting;
 
  private:
-	~ArenaSegment() { live_segments_.fetch_sub(1U, std::memory_order_relaxed); }
+	~ArenaSegment() = default;
 
 	std::atomic<std::uint64_t> references_{1U};
 	ArenaSegment* release_next_{};
-	inline static std::atomic<std::uint64_t> live_segments_{0U};
 
 	friend class SegmentHandle;
 };

@@ -36,15 +36,15 @@ and
 \f]
 
 Thus an odd transform maps the right singular space to the left singular
-space, whereas an even transform acts on the right space. The explicit
-\f$p(0)\f$ term is not cosmetic: it specifies the action on the right nullspace.
+space, whereas an even transform acts on the right space. The term in
+\f$p(0)\f$ is essential, since it specifies the action on the right null space.
 For a block encoding with normalization \f$\alpha\f$, QSVT evaluates the
 polynomial at \f$\sigma_j/\alpha\f$, not at the unnormalised singular value.
 
 For example, take \f$A=[0.6\;0]\f$. With \f$p_{\rm even}(x)=0.25+0.5x^2\f$, the
 right-space transform is \f$\operatorname{diag}(0.43,0.25)\f$. With
-\f$p_{\rm odd}(x)=0.5x\f$, the transform is \f$[0.3\;0]\f$. These are the exact
-rectangular/nullspace cases checked by `error_analysis_tests.cpp`.
+\f$p_{\rm odd}(x)=0.5x\f$, the transform is \f$[0.3\;0]\f$. These rectangular and null-space cases are checked exactly by
+`error_analysis_tests.cpp`.
 
 ## Projected unitary encodings
 
@@ -156,13 +156,14 @@ The manual keeps the following categories separate:
 | Category | Meaning |
 |---|---|
 | Theorem statement | A mathematical result under named hypotheses, supported by a primary source. |
-| Implementation contract | A public type, route, layout, query count, or failure behavior guaranteed by current code and tests. |
+| Implementation contract | A public type, route, layout, query count, or failure behaviour guaranteed by current code and tests. |
 | Validation evidence | A finite check performed during admission, such as an observed unitarity or Hermiticity defect. |
 | Empirical observation | A reproducible numerical estimate; it is not a certified upper bound unless proved separately. |
 
-In particular, the boolean `projected_hermitian()` is a caller-tolerance
-classification made during projected-encoding admission. It is useful evidence,
-but it is not by itself the strict theorem admission used by direct GQSVT.
+For instance, `projected_hermitian()` is a classification, made with the
+caller's tolerance when a projected encoding is admitted. It is useful
+evidence, but it is not in itself the strict hypothesis required by direct
+GQSVT.
 
 ## Primary sources
 
@@ -173,7 +174,7 @@ but it is not by itself the strict theorem admission used by direct GQSVT.
 3. Christoph Sünderhauf,
    [*Generalized Quantum Singular Value Transformation*](https://arxiv.org/abs/2312.00723).
 
-## Implementation evidence
+## Sources in the code
 
 The projected-encoding equations and dense construction were checked against
 `src/qsvt_tools/include/encoding/projected_unitary_encoding.hpp`,

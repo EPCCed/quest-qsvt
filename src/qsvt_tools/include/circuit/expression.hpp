@@ -141,6 +141,9 @@ class ShiftExpr final {
 	QubitOffset offset_;
 };
 
+/** @brief Shared immutable expression; copies and moves preserve both values
+ * and their shared identity.
+ */
 template <Expression E>
 class SharedExpr final {
 	static_assert(std::same_as<E, std::remove_cvref_t<E>>);
@@ -148,6 +151,14 @@ class SharedExpr final {
  public:
 	explicit SharedExpr(E expression)
 			: expression_(std::make_shared<E const>(std::move(expression))) {}
+
+	SharedExpr(SharedExpr const&) noexcept = default;
+	SharedExpr(SharedExpr&& other) noexcept : expression_(other.expression_) {}
+	auto operator=(SharedExpr const&) noexcept -> SharedExpr& = default;
+	auto operator=(SharedExpr&& other) noexcept -> SharedExpr& {
+		expression_ = other.expression_;
+		return *this;
+	}
 
 	[[nodiscard]] auto expression() const& noexcept -> E const& {
 		return *expression_;

@@ -1,14 +1,21 @@
 #pragma once
 
+#include <base.hpp>
 #include <circuit/circuit.hpp>
 #include <circuit/payloads.hpp>
-#include <encoding/block_encoding.hpp>
+#include <guarantees.hpp>
 #include <transform.hpp>
 
 #include <cstdint>
+#include <Eigen/Core>
 #include <expected>
 #include <memory>
 #include <span>
+
+namespace qsvt_tools::block_encoding {
+template <stored_matrix Derived>
+struct BlockEncoding;
+}  // namespace qsvt_tools::block_encoding
 
 namespace qsvt_tools::encoding {
 

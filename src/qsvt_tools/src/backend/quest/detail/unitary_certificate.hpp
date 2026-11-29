@@ -14,10 +14,6 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
-namespace testing {
-struct UnitaryCertificateProbe;
-}  // namespace testing
-
 template <class Api>
 	requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
 class NativeMatrixCache;
@@ -97,7 +93,6 @@ class CertifiedCompMatrRef final {
 	friend auto bind_scratch_certificate(SynchronizedScratchRef<CompMatr> const&,
 	                                     ProofContext) noexcept
 			-> CertifiedCompMatrRef;
-	friend struct testing::UnitaryCertificateProbe;
 };
 
 [[nodiscard]] auto bind_scratch_certificate(
@@ -157,48 +152,7 @@ class UnitaryCertificate final {
 	friend struct UnitaryCertificateAccess;
 };
 
-namespace testing {
-
 using ErasedCertifiedApply = auto (*)(void*, CompMatr const&)
 		-> std::expected<void, NativeError>;
-
-[[nodiscard]] auto with_unitary_certificate_erased(CertifiedCompMatrRef,
-                                                   UnitaryProof,
-                                                   void*,
-                                                   ErasedCertifiedApply)
-		-> std::expected<void, CertificateError>;
-
-template <class Apply>
-	requires std::invocable<Apply&, CompMatr const&> &&
-           std::same_as<std::invoke_result_t<Apply&, CompMatr const&>,
-                        std::expected<void, NativeError>>
-[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef matrix,
-                                            UnitaryProof proof,
-                                            Apply&& apply)
-		-> std::expected<void, CertificateError> {
-	auto invoke =
-			[](void* erased,
-	       CompMatr const& certified) -> std::expected<void, NativeError> {
-		return std::invoke(*static_cast<std::remove_reference_t<Apply>*>(erased),
-		                   certified);
-	};
-	return qsvt_tools::backend::quest::detail::testing::
-			with_unitary_certificate_erased(std::move(matrix), std::move(proof),
-	                                    std::addressof(apply), invoke);
-}
-
-struct UnitaryCertificateProbe final {
-	[[nodiscard]] static auto bind(
-			CompMatr const& matrix,
-			CompMatr const* expected_matrix_identity,
-			UnitaryFlagIdentity expected_flag_identity,
-			std::uint64_t const* content_generation_identity,
-			std::uint64_t const* ready_generation_identity,
-			bool const* ready_identity,
-			std::uint64_t generation,
-			ProofContext context) noexcept -> CertifiedCompMatrRef;
-};
-
-}  // namespace testing
 
 }  // namespace qsvt_tools::backend::quest::detail

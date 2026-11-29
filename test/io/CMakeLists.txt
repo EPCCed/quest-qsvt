@@ -1,85 +1,24 @@
-# --- Tests (HDF5)
 quest_qsvt_find_io_dependencies()
+find_package(Python3 3.12 COMPONENTS Interpreter REQUIRED)
 
-add_executable(unit_tests_h5_loader unit_tests_h5_loader.cpp)
-target_link_libraries(
-	unit_tests_h5_loader
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					Eigen3::Eigen
-					range-v3::range-v3
-					h5pp::h5pp # or your HDF5 library target(s)
+# HDF5 fixtures are generated at build time from a small Python script.
+set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+add_custom_command(
+	OUTPUT "${fixture_dir}/h5.stamp"
+	COMMAND "${CMAKE_COMMAND}" -E make_directory "${fixture_dir}"
+	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../data/gen_h5_fixtures.py"
+			"${fixture_dir}"
+	COMMAND "${CMAKE_COMMAND}" -E touch "${fixture_dir}/h5.stamp"
+	DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../data/gen_h5_fixtures.py"
+	COMMENT "Generating HDF5 test fixtures"
+	VERBATIM
 )
-target_link_libraries(unit_tests_h5_loader PRIVATE h5_reader reader_common)
-target_compile_definitions(unit_tests_h5_loader PRIVATE H5_FIXTURE_DIR="${TEST_FIXTURE_DIR}")
-add_dependencies(unit_tests_h5_loader test_fixtures)
+add_custom_target(h5_fixtures DEPENDS "${fixture_dir}/h5.stamp")
 
-catch_discover_tests(
-	unit_tests_h5_loader
-	TEST_PREFIX
-	"unittests.h5_loader."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.h5_loader."
-	OUTPUT_SUFFIX
-	.xml
+quest_qsvt_add_test(
+	unit_tests_io
+	SOURCES unit_tests_h5_loader.cpp unit_tests_json_reader.cpp unit_tests_state_vector_io.cpp
+	LIBRARIES h5_reader reader_common json_reader state_vector_io h5pp::h5pp
 )
-
-add_executable(unit_tests_json_reader unit_tests_json_reader.cpp)
-target_link_libraries(
-	unit_tests_json_reader
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					quest_qsvt::quest_test_support
-					glaze::glaze
-					json_reader
-)
-
-catch_discover_tests(
-	unit_tests_json_reader
-	TEST_PREFIX
-	"unittests.json_reader."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.json_reader."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_executable(unit_tests_state_vector_io unit_tests_state_vector_io.cpp)
-target_link_libraries(
-	unit_tests_state_vector_io
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					quest_qsvt::quest_test_support
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					Eigen3::Eigen
-					h5pp::h5pp
-					state_vector_io
-)
-
-catch_discover_tests(
-	unit_tests_state_vector_io
-	TEST_PREFIX
-	"unittests.state_vector_io."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.state_vector_io."
-	OUTPUT_SUFFIX
-	.xml
-)
+target_compile_definitions(unit_tests_io PRIVATE H5_FIXTURE_DIR="${fixture_dir}")
+add_dependencies(unit_tests_io h5_fixtures)

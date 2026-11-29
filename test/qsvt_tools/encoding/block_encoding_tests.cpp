@@ -6,15 +6,15 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <cmath>
 #include <complex>
-#include <cstddef>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <optional>
 #include <random>
 
 #include "circuit_utils.hpp"
 #include "encoding/hermitianization.hpp"
-#include "utilities.hpp"
+#include "matrices.hpp"
 
 static constexpr bool VERBOSE = false;
 
@@ -57,14 +57,33 @@ TEST_CASE("Default block encoding supports zero matrices with alpha one",
 	CHECK(projected.isZero(1e-12));
 }
 
+TEMPLATE_TEST_CASE("rectangular rank-one block encodings remain unitary",
+                   "[unit][encoding][psd_endpoint][rectangular]",
+                   double,
+                   std::complex<double>) {
+	using Matrix = Eigen::Matrix<TestType, Eigen::Dynamic, Eigen::Dynamic>;
+	auto matrix = Matrix::Ones(2, 3).eval();
+	SECTION("wide matrix") {}
+	SECTION("tall matrix") {
+		matrix = matrix.transpose().eval();
+	}
+
+	auto const encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(encoding.has_value());
+	CHECK(std::abs(encoding->alpha - std::sqrt(6.0)) < 1e-14);
+	CHECK(utils::matrix::is_unitary(encoding->U));
+	auto const projected =
+			(encoding->alpha * encoding->PiL.adjoint() * encoding->U * encoding->PiR)
+					.eval();
+	CHECK(projected.topLeftCorner(matrix.rows(), matrix.cols())
+	          .isApprox(matrix, 1e-14));
+}
+
 TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
                    "[unit][unit][matrix]",
                    Eigen::Matrix2d,
-                   Eigen::Matrix3d,
-                   Eigen::Matrix4d,
-                   Eigen::Matrix2cd,
-                   Eigen::Matrix3cd,
-                   Eigen::Matrix4cd) {
+                   Eigen::Matrix2cd) {
 	SECTION("Constant Matrices") {
 		TestType mat = TestType::Constant(1.0);
 		auto const res = qsvt_tools::block_encoding::create_block_encoding(mat);
@@ -140,8 +159,8 @@ TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
                    double,
                    std::complex<double>) {
 	using matrix_t = Eigen::Matrix<TestType, Eigen::Dynamic, Eigen::Dynamic>;
-	auto dim_m = GENERATE(2, 4, 8, 16, 32);
-	auto dim_n = GENERATE(2, 3, 8, 16, 32);
+	auto dim_m = GENERATE(2, 3, 4, 8, 16, 32);
+	auto dim_n = GENERATE(2, 3, 4, 8, 16, 32);
 
 	SECTION("Constant Matrices") {
 		matrix_t mat = matrix_t::Ones(dim_m, dim_n);

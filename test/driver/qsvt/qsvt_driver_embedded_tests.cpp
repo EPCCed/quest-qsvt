@@ -3,6 +3,7 @@
 #include "detail.hpp"
 
 #include <backend/quest_executor.hpp>
+#include <encoding/block_encoding.hpp>
 
 #include <fstream>
 

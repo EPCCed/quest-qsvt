@@ -37,87 +37,18 @@ struct ContentDigest final {
 	auto operator==(ContentDigest const&) const -> bool = default;
 };
 
-namespace testing {
-
-struct ContentDigestWork final {
-	std::size_t canonical_words{};
-	std::size_t canonical_value_bytes{};
-	auto operator==(ContentDigestWork const&) const -> bool = default;
-};
-
-struct ExactContentIndexWork final {
-	std::size_t alias_index_lookups{};
-	std::size_t digest_index_lookups{};
-	std::size_t exact_content_comparisons{};
-	auto operator==(ExactContentIndexWork const&) const -> bool = default;
-};
-
-inline thread_local auto active_content_digest_work = ContentDigestWork{};
-inline thread_local auto active_exact_content_index_work =
-		ExactContentIndexWork{};
-inline thread_local bool force_content_digest_collision{};
-
-inline void reset_content_digest_work() noexcept {
-	active_content_digest_work = {};
-}
-
-[[nodiscard]] inline auto content_digest_work() noexcept -> ContentDigestWork {
-	return active_content_digest_work;
-}
-
-inline void reset_exact_content_index_work() noexcept {
-	active_exact_content_index_work = {};
-}
-
-[[nodiscard]] inline auto exact_content_index_work() noexcept
-		-> ExactContentIndexWork {
-	return active_exact_content_index_work;
-}
-
-class ScopedContentDigestCollision final {
- public:
-	ScopedContentDigestCollision() noexcept
-			: previous_{force_content_digest_collision} {
-		force_content_digest_collision = true;
-	}
-	~ScopedContentDigestCollision() {
-		force_content_digest_collision = previous_;
-	}
-	ScopedContentDigestCollision(ScopedContentDigestCollision const&) = delete;
-	auto operator=(ScopedContentDigestCollision const&)
-			-> ScopedContentDigestCollision& = delete;
-
- private:
-	bool previous_{};
-};
-
-struct ContentToken final {
-	void const* value{};
-	auto operator==(ContentToken const&) const -> bool = default;
-};
-
-}  // namespace testing
-
 class DigestBuilder final {
  public:
 	void metadata(std::uint64_t word) noexcept { mix(word); }
 
-	void value(std::uint64_t word,
-	           std::size_t bytes = sizeof(std::uint64_t)) noexcept {
-		mix(word);
-		testing::active_content_digest_work.canonical_value_bytes += bytes;
-	}
+	void value(std::uint64_t word) noexcept { mix(word); }
 
 	[[nodiscard]] auto finish() const noexcept -> ContentDigest {
-		if (testing::force_content_digest_collision) {
-			return ContentDigest{0x6a09e667f3bcc909ULL, 0xbb67ae8584caa73bULL};
-		}
 		return digest_;
 	}
 
  private:
 	void mix(std::uint64_t word) noexcept {
-		++testing::active_content_digest_work.canonical_words;
 		auto mixed = word + 0x9e3779b97f4a7c15ULL;
 		mixed = (mixed ^ (mixed >> 30U)) * 0xbf58476d1ce4e5b9ULL;
 		mixed = (mixed ^ (mixed >> 27U)) * 0x94d049bb133111ebULL;
@@ -177,7 +108,7 @@ inline void append_complex(DigestBuilder& builder,
 	builder.metadata(value.size());
 	builder.metadata(1U);
 	for (auto const symbol : value) {
-		builder.value(static_cast<unsigned char>(symbol), sizeof(char));
+		builder.value(static_cast<unsigned char>(symbol));
 	}
 	return builder.finish();
 }
@@ -190,7 +121,7 @@ inline void append_complex(DigestBuilder& builder,
 	builder.metadata(value.dimension);
 	builder.metadata(value.basis_indices.size());
 	for (auto const basis : value.basis_indices) {
-		builder.value(basis, sizeof(std::size_t));
+		builder.value(basis);
 	}
 	return builder.finish();
 }
@@ -426,20 +357,6 @@ class PayloadContentAccess final {
 				*left, *right);
 	}
 
-	[[nodiscard]] static auto content_token(
-			ProjectorHandle const& handle) noexcept -> detail::testing::ContentToken {
-		return {content_address(handle)};
-	}
-
-	template <class Handle>
-	[[nodiscard]] static auto content_token(Handle const& handle) noexcept
-			-> detail::testing::ContentToken {
-		if (!handle) {
-			return {};
-		}
-		return {handle->content_.get()};
-	}
-
 	[[nodiscard]] static auto share_content(UnitaryHandle const& descriptor,
 	                                        UnitaryHandle const& canonical)
 			-> UnitaryHandle {
@@ -552,7 +469,6 @@ class ExactContentIndex final {
 	template <class Canonicalize>
 	[[nodiscard]] auto intern(Handle const& handle, Canonicalize&& canonicalize)
 			-> ExactContentIndexResult<Handle> {
-		++testing::active_exact_content_index_work.alias_index_lookups;
 		auto const descriptor = handle.get();
 		if (auto const alias = aliases_.find(descriptor); alias != aliases_.end()) {
 			return ExactContentIndexResult<Handle>{
@@ -562,14 +478,11 @@ class ExactContentIndex final {
 			};
 		}
 
-		++testing::active_exact_content_index_work.digest_index_lookups;
 		auto const digest = PayloadContentAccess::content_digest(handle);
 		auto bucket = buckets_.find(digest);
 		if (bucket != buckets_.end()) {
 			auto const equal = std::ranges::find_if(
 					bucket->second, [&handle](Handle const& candidate) {
-						++testing::active_exact_content_index_work
-								.exact_content_comparisons;
 						return PayloadContentAccess::same_content(handle, candidate);
 					});
 			if (equal != bucket->second.end()) {
@@ -597,7 +510,6 @@ class ExactContentIndex final {
 
 	[[nodiscard]] auto retained_alias(Handle const& source) const
 			-> Handle const* {
-		++testing::active_exact_content_index_work.alias_index_lookups;
 		auto const found = aliases_.find(source.get());
 		return found == aliases_.end() ? nullptr : std::addressof(found->second);
 	}

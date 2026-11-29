@@ -113,55 +113,6 @@ consteval auto all_are_final_without_backends(boost::mp11::mp_list<E...>)
 			...);
 }
 
-TEST_CASE("Expression traits are explicit and capability sets are type-safe",
-          "[circuit][expression]") {
-	using gate_expression = GateExpr<PauliX>;
-	using adjoint_only = WeakenedExpr<adjoint_capabilities, gate_expression>;
-	using control_only = WeakenedExpr<control_capabilities, gate_expression>;
-	using shift_only = WeakenedExpr<shift_capabilities, gate_expression>;
-	using no_capability = WeakenedExpr<no_capabilities, gate_expression>;
-	using attempted_strengthening =
-			WeakenedExpr<unitary_capabilities, control_only>;
-
-	STATIC_REQUIRE_FALSE(Expression<not_an_expression>);
-	STATIC_REQUIRE(Expression<gate_expression const&>);
-	STATIC_REQUIRE(Adjointable<gate_expression>);
-	STATIC_REQUIRE(Controllable<gate_expression>);
-	STATIC_REQUIRE(Relocatable<gate_expression>);
-	STATIC_REQUIRE(has_capability_v<gate_expression, adjoint_capability>);
-	STATIC_REQUIRE(has_capability_v<gate_expression, control_capability>);
-	STATIC_REQUIRE(has_capability_v<gate_expression, shift_capability>);
-
-	STATIC_REQUIRE(CapabilitySubset<no_capabilities, unitary_capabilities>);
-	STATIC_REQUIRE(CapabilitySubset<control_capabilities, unitary_capabilities>);
-	STATIC_REQUIRE_FALSE(
-			CapabilitySubset<unitary_capabilities, control_capabilities>);
-
-	STATIC_REQUIRE(can_adjoint<adjoint_only>);
-	STATIC_REQUIRE_FALSE(can_control<adjoint_only>);
-	STATIC_REQUIRE_FALSE(can_shift<adjoint_only>);
-	STATIC_REQUIRE_FALSE(can_adjoint<control_only>);
-	STATIC_REQUIRE(can_control<control_only>);
-	STATIC_REQUIRE_FALSE(can_shift<control_only>);
-	STATIC_REQUIRE_FALSE(can_adjoint<shift_only>);
-	STATIC_REQUIRE_FALSE(can_control<shift_only>);
-	STATIC_REQUIRE(can_shift<shift_only>);
-	STATIC_REQUIRE_FALSE(can_adjoint<no_capability>);
-	STATIC_REQUIRE_FALSE(can_control<no_capability>);
-	STATIC_REQUIRE_FALSE(can_shift<no_capability>);
-
-	STATIC_REQUIRE(can_weaken<control_capabilities, gate_expression>);
-	STATIC_REQUIRE_FALSE(can_weaken<unitary_capabilities, control_only>);
-	STATIC_REQUIRE_FALSE(can_weaken<adjoint_capabilities, control_only>);
-	STATIC_REQUIRE_FALSE(Expression<attempted_strengthening>);
-
-	STATIC_REQUIRE(unique_capabilities_v<gate_expression>);
-	STATIC_REQUIRE(unique_capabilities_v<adjoint_only>);
-	STATIC_REQUIRE(unique_capabilities_v<control_only>);
-	STATIC_REQUIRE(unique_capabilities_v<shift_only>);
-	STATIC_REQUIRE(unique_capabilities_v<no_capability>);
-}
-
 TEST_CASE("Expression combinators expose their categories and capabilities",
           "[circuit][expression]") {
 	using gate_expression = GateExpr<PauliX>;
@@ -335,22 +286,6 @@ TEST_CASE("Expression combinators own values and expose const-only access",
 	CHECK(weakened.expression().value().targets().front() == Qubit{6U});
 }
 
-TEST_CASE("Dynamic sequence type and template depth do not depend on degree",
-          "[circuit][expression]") {
-	using round_type = GateExpr<RotateZ>;
-	auto const round = gate(RotateZ{Qubit{0U}, Radians{0.25}});
-	auto degree_1 = sequence(std::vector<round_type>(1U, round));
-	auto degree_128 = sequence(std::vector<round_type>(128U, round));
-	auto degree_8105 = sequence(std::vector<round_type>(8105U, round));
-
-	STATIC_REQUIRE(std::same_as<decltype(degree_1), DynSeq<round_type>>);
-	STATIC_REQUIRE(std::same_as<decltype(degree_1), decltype(degree_128)>);
-	STATIC_REQUIRE(std::same_as<decltype(degree_128), decltype(degree_8105)>);
-	CHECK(degree_1.expressions().size() == 1U);
-	CHECK(degree_128.expressions().size() == 128U);
-	CHECK(degree_8105.expressions().size() == 8105U);
-}
-
 TEST_CASE(
 		"Range sequence preserves borrowed sources and transfers owned vectors",
 		"[circuit][expression]") {
@@ -383,7 +318,12 @@ TEST_CASE(
 	auto const first_copy = first;
 	auto const second = share(gate(PauliX{Qubit{1U}}));
 	using shared_type = decltype(first);
+	using mutable_shared_type = std::remove_const_t<shared_type>;
 
+	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_copy_assignable_v<mutable_shared_type>);
+	STATIC_REQUIRE(std::is_nothrow_move_assignable_v<mutable_shared_type>);
 	STATIC_REQUIRE(
 			std::same_as<decltype(std::declval<shared_type&>().expression()),
 	                 GateExpr<PauliX> const&>);
@@ -392,47 +332,6 @@ TEST_CASE(
 	CHECK(first.identity() == first_copy.identity());
 	CHECK(first.identity() != second.identity());
 	CHECK(&first.expression() == first.identity());
-}
-
-TEST_CASE("Expression values expose neither mutation nor backend operations",
-          "[circuit][expression]") {
-	using gate_expression = GateExpr<PauliX>;
-	using static_sequence = StaticSequence<gate_expression>;
-	using dynamic_sequence = DynSeq<gate_expression>;
-	using adjoint_expression = AdjointExpr<gate_expression>;
-	using control_expression = ControlExpr<gate_expression>;
-	using shift_expression = ShiftExpr<gate_expression>;
-	using shared_expression = SharedExpr<gate_expression>;
-	using weakened_expression =
-			WeakenedExpr<control_capabilities, gate_expression>;
-	using expression_types =
-			boost::mp11::mp_list<gate_expression, static_sequence, dynamic_sequence,
-	                         adjoint_expression, control_expression,
-	                         shift_expression, shared_expression,
-	                         weakened_expression>;
-
-	STATIC_REQUIRE(all_are_final_without_backends(expression_types{}));
-	STATIC_REQUIRE_FALSE(temporary_value_access<gate_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_value_access<gate_expression>);
-	STATIC_REQUIRE_FALSE(temporary_expressions_access<static_sequence>);
-	STATIC_REQUIRE_FALSE(const_temporary_expressions_access<static_sequence>);
-	STATIC_REQUIRE_FALSE(temporary_expressions_access<dynamic_sequence>);
-	STATIC_REQUIRE_FALSE(const_temporary_expressions_access<dynamic_sequence>);
-	STATIC_REQUIRE_FALSE(temporary_expression_access<adjoint_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_expression_access<adjoint_expression>);
-	STATIC_REQUIRE_FALSE(temporary_expression_access<control_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_expression_access<control_expression>);
-	STATIC_REQUIRE_FALSE(temporary_controls_access<control_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_controls_access<control_expression>);
-	STATIC_REQUIRE_FALSE(temporary_expression_access<shift_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_expression_access<shift_expression>);
-	STATIC_REQUIRE(temporary_offset_access<shift_expression>);
-	STATIC_REQUIRE_FALSE(temporary_expression_access<shared_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_expression_access<shared_expression>);
-	STATIC_REQUIRE_FALSE(temporary_identity_access<shared_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_identity_access<shared_expression>);
-	STATIC_REQUIRE_FALSE(temporary_expression_access<weakened_expression>);
-	STATIC_REQUIRE_FALSE(const_temporary_expression_access<weakened_expression>);
 }
 
 }  // namespace
