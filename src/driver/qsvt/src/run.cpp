@@ -146,25 +146,6 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 
 namespace {
 
-[[nodiscard]] auto normalize_extracted_direction(Eigen::VectorXcd direction)
-		-> std::expected<Eigen::VectorXcd, std::string> {
-	if (direction.size() > 0 && direction.allFinite()) {
-		auto const largest_component = [](std::complex<double> amplitude) {
-			return std::max(std::abs(amplitude.real()), std::abs(amplitude.imag()));
-		};
-		double const scale = direction.unaryExpr(largest_component).maxCoeff();
-		if (scale > 0.0) {
-			// A finite nonzero response can be arbitrarily small. Remove its
-			// magnitude before applying the physical-solution norm cutoff.
-			direction = direction.unaryExpr([scale](std::complex<double> amplitude) {
-				return std::complex<double>{amplitude.real() / scale,
-				                            amplitude.imag() / scale};
-			});
-		}
-	}
-	return normalize_solution(std::move(direction));
-}
-
 [[nodiscard]] auto reconstruct_physical_solution(
 		Eigen::VectorXcd const& extracted,
 		double rhs_norm,
@@ -814,7 +795,7 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 			std::optional<Eigen::VectorXcd> normalized_state;
 			if (config.state_output) {
 				// A common physical scale cannot change the normalized direction.
-				auto normalized = normalize_extracted_direction(
+				auto normalized = normalize_solution(
 						direction * std::copysign(1.0, solve_scale->reciprocal_scale));
 				if (!normalized) {
 					spdlog::error("{}", normalized.error());

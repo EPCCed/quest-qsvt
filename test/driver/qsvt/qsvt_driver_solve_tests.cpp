@@ -639,7 +639,7 @@ TEST_CASE("solve state output preserves direction independently of physical rang
 	}
 }
 
-TEST_CASE("solve normalizes a tiny nonzero extracted response",
+TEST_CASE("solve rejects an extracted response below the rounding floor",
           "[qsvt-driver][integration][solve][state-tiny-response]") {
 	for (bool const request_physical : {false, true}) {
 		DYNAMIC_SECTION("physical solution requested: " << request_physical) {
@@ -650,36 +650,20 @@ TEST_CASE("solve normalizes a tiny nonzero extracted response",
 			auto const state_output = sandbox.file("state", ".h5");
 			auto const solution_output = sandbox.file("solution", ".h5");
 			write_dense_matrix_h5(matrix_file, 4.0 * Eigen::Matrix2d::Identity());
-			// The degree-one response at x = 1 is sin(2^-51), below the
-			// former absolute normalization cutoff but finite and nonzero.
+			// The degree-one response at x = 1 is sin(2^-51), about 4e-16: below
+			// the absolute rounding floor of a unit-norm simulated state.
 			write_qsp_angles_json(qsp_file,
 			                      {std::scalbn(1.0, -52), std::scalbn(1.0, -52)});
 			Eigen::Vector2cd const rhs{std::complex<double>{3.0, 4.0},
 			                           std::complex<double>{-4.0, 3.0}};
 			REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
-			REQUIRE(run_driver_solve_with_rhs(
+			CHECK(run_driver_solve_with_rhs(
 						matrix_file, qsp_file, rhs_file, state_output,
 						request_physical ? std::optional{solution_output} : std::nullopt,
 						QSVTMethod::Classic, std::scalbn(1.0, -49), true) ==
-			        EXIT_SUCCESS);
-
-			auto state = utils::io::state_vector::read_state_vector(state_output);
-			REQUIRE(state);
-			REQUIRE(state->size() == rhs.size());
-			REQUIRE(state->allFinite());
-			Eigen::Vector2cd const expected = rhs / std::sqrt(50.0);
-			CHECK((align_global_phase(Eigen::Vector2cd{*state}, expected) - expected)
-			              .norm() < 1e-12);
-			if (request_physical) {
-				auto solution =
-						utils::io::state_vector::read_state_vector(solution_output);
-				REQUIRE(solution);
-				REQUIRE(solution->size() == rhs.size());
-				REQUIRE(solution->allFinite());
-				CHECK(solution->norm() > 0.0);
-			} else {
-				CHECK_FALSE(std::filesystem::exists(solution_output));
-			}
+			      EXIT_FAILURE);
+			CHECK_FALSE(std::filesystem::exists(state_output));
+			CHECK_FALSE(std::filesystem::exists(solution_output));
 		}
 	}
 }

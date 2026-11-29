@@ -499,10 +499,19 @@ auto crop_original_solution(Eigen::VectorXcd const& padded_solution,
 
 auto normalize_solution(Eigen::VectorXcd solution)
 		-> std::expected<Eigen::VectorXcd, std::string> {
+	// The block is read from a unit-norm simulated state, whose rounding error
+	// is absolute: below this norm the block is indistinguishable from noise.
+	constexpr double rounding_floor = 1e-15;
 	double const norm = solution.norm();
-	if (!std::isfinite(norm) || norm <= 1e-15) {
+	if (!std::isfinite(norm)) {
 		return std::unexpected(
-				std::string{"Extracted solution block has zero norm"});
+				std::string{"Extracted solution block is not finite"});
+	}
+	if (norm <= rounding_floor) {
+		return std::unexpected(fmt::format(
+				"Extracted solution block norm {:.3g} is below the simulation's "
+				"rounding floor {:.0e}",
+				norm, rounding_floor));
 	}
 	solution /= norm;
 	return solution;
@@ -953,10 +962,10 @@ void log_storage_stats(TransformSpec const& spec,
 	spdlog::info("Prepared projector host element bytes: {}",
 	             memory.projector_host_element_bytes);
 	if (memory.native_device_element_bytes) {
-		spdlog::info("Prepared modeled native device element bytes: {}",
+		spdlog::info("Prepared modelled native device element bytes: {}",
 		             *memory.native_device_element_bytes);
 	} else {
-		spdlog::info("Prepared modeled native device element bytes: unavailable");
+		spdlog::info("Prepared modelled native device element bytes: unavailable");
 	}
 	spdlog::info("Prepared structured scratch resident bytes: {}",
 	             memory.resident_scratch_element_bytes);
