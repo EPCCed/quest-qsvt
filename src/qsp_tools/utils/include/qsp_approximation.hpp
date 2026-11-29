@@ -81,7 +81,7 @@ struct FixedDegreeOptions final {
 	/** Required later admission gap; construction does not establish it. */
 	Real required_contractivity_margin{};
 	ParityRequirement parity{ParityRequirement::unrestricted};
-	/** Modeled payload/owner; excludes allocator, control-block and workspace
+	/** Modelled payload/owner; excludes allocator, control-block and workspace
 	 * bytes. */
 	std::size_t max_result_bytes{std::size_t{1} << 30U};
 };

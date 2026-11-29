@@ -86,7 +86,7 @@ TEST_CASE("Laurent interpolation reconstructs the sampled polynomial",
 	REQUIRE_THAT(test::support::range_abs_diffs(orig_coeffs, poly_coeffs),
 	             Matchers::AllMatch(Matchers::WithinAbs(0.0, 1e-6)));
 }
-TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
+TEMPLATE_TEST_CASE("Laurent interpolation maps every centred Fourier mode",
                    "[unit][weiss][laurent][interpolation]",
                    double) {
 	using Real = TestType;

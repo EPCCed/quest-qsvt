@@ -332,7 +332,7 @@ auto solve(FixedDegreeRequest<double> const& request,
  *
  * Both executors run identical ordered numerical arithmetic under nearest
  * rounding, restoring the worker mode. Resource plans prepay all permitted
- * optimizer iterations/restarts and modeled scalar payload/descriptors.
+ * optimizer iterations/restarts and modelled scalar payload/descriptors.
  * Allocator metadata, unused capacity, runtime and callable memory are
  * excluded.
  */

@@ -20,7 +20,7 @@ struct InterpolationOptions final {
 	bool chop{};
 	/** Prepaid producer tariff, independent of common validation/search work. */
 	std::size_t max_work{std::size_t{1} << 50U};
-	/** Modeled producer payload; excludes common immutable result ownership. */
+	/** Modelled producer payload; excludes common immutable result ownership. */
 	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
 };
 

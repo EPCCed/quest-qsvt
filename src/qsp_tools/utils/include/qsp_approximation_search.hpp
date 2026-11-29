@@ -41,7 +41,7 @@ template <critical_point::interval_real Real>
 using CriterionObservation =
 		std::variant<SampledMaximum<Real>, UniformUpperBound<Real>>;
 
-/** Independent degree, prepaid logical-work and modeled live-payload caps. */
+/** Independent degree, prepaid logical-work and modelled live-payload caps. */
 struct SearchLimits final {
 	int max_degree{128};
 	std::size_t max_work{std::size_t{1} << 50U};

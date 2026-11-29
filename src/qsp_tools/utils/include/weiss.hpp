@@ -601,7 +601,7 @@ template <complex_number Scalar>
  *
  * Interprets `points` as samples \f$y_k = f(\rho·e^{i(\theta_{0} + \frac{2\pi
  * k}{N})})\f$ of a Laurent polynomial f, performs an FFT to obtain Fourier
- * coefficients, rotates them so zero frequency is centered, and demodulates by
+ * coefficients, rotates them so zero frequency is centred, and demodulates by
  * \f$\rho^k e^{ik\theta_{0}}\f$ to recover Laurent coefficients.
  *
  * @tparam Scalar Complex scalar type.

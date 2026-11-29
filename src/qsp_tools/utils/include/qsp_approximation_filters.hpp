@@ -46,7 +46,8 @@ struct IsolatedTarget final {
 	}
 };
 
-/** Independent producer limits; modeled workspace excludes result ownership. */
+/** Independent producer limits; the modelled workspace excludes result
+ * ownership. */
 struct AnalyticFilterLimits final {
 	/** The supported numerical construction also has a fixed ceiling of 512. */
 	int max_degree{512};

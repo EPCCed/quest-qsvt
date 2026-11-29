@@ -17,7 +17,7 @@
 
 using namespace qsp_tools;
 
-TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
+TEMPLATE_TEST_CASE("Laurent interpolation maps every centred Fourier mode",
                    "[unit][weiss][laurent][interpolation]",
                    float) {
 	using Real = TestType;

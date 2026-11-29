@@ -679,7 +679,7 @@ struct PendingChild {
 	std::size_t ordinal{};
 };
 
-/** Exact caller-owned completion slot for one centered direct task. */
+/** Exact caller-owned completion slot for one centred direct task. */
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 using DirectTaskResult = std::expected<PendingChild<Real>, SupNormFailure>;
 

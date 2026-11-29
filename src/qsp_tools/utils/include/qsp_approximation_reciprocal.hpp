@@ -228,7 +228,7 @@ struct ReciprocalOperations {
 /** @endcond */
 
 /** Explicit odd reciprocal from Sunderhauf et al., Theorem 1.
- * Accepts ReciprocalTarget on two gapped fitting intervals in a centered map.
+ * Accepts ReciprocalTarget on two gapped fitting intervals in a centred map.
  * The exact formula's minimax theorem does not certify stored coefficients. */
 template <critical_point::interval_real Real>
 struct SunderhaufReciprocal final
@@ -238,7 +238,7 @@ struct SunderhaufReciprocal final
 
 /** Full finite Martyn inverse times a finite integrated-Gaussian high-pass
  * window. The stored window's coefficient L1 guard does not replace admission
- * of the actual product. Accepts ReciprocalTarget in a centered physical map.
+ * of the actual product. Accepts ReciprocalTarget in a centred physical map.
  */
 template <critical_point::interval_real Real>
 struct WindowedInverse final

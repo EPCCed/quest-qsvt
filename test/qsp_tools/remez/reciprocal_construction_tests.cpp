@@ -186,7 +186,7 @@ TEST_CASE("Installed reciprocal promises and producer resources are checked",
 		options.max_result_bytes = std::numeric_limits<std::size_t>::max();
 		resource = app::Resource::degree;
 	}
-	SECTION("modeled producer workspace is bounded") {
+	SECTION("modelled producer workspace is bounded") {
 		strategy.limits.max_workspace_bytes = 1;
 		resource = app::Resource::modeled_bytes;
 	}

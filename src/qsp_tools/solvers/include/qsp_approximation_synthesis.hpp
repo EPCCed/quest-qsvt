@@ -96,7 +96,7 @@ template <PipelineReal Real>
 struct ApproximationSynthesisOptions final {
 	PipelineOptions<Real> pipeline{};
 	bool retain_approximation_on_failure{false};
-	/** Same modeled payload/owner scope as modeled_storage_bytes(), not RSS. */
+	/** Same modelled payload/owner scope as modeled_storage_bytes(), not RSS. */
 	std::size_t max_retained_approximation_bytes{std::size_t{1} << 30U};
 };
 

@@ -89,7 +89,7 @@ static auto brute_sup_interval(
 	cur.push_back(best);
 
 	for (int lev = 0; lev < levels; ++lev) {
-		// Build candidate windows centered at each current best_x, with width
+		// Build candidate windows centred at each current best_x, with width
 		// shrinking per level.
 		std::vector<Window> next;
 		next.reserve(static_cast<size_t>(topK) * 3);
