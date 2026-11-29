@@ -1,20 +1,20 @@
 # Build directories and binary files
 build/
 out/
-out/coverage/*
 cmake-build-*/
-conan-cache/
 .worktrees/
 **/.DS_Store
 **/.venv
 **/__pycache__/
-docs/figures/node_modules/
 
-# User spesific settings
+# User-specific settings
 CMakeUserPresets.json
-poetry.lock
 tmp
 
+# Coding-agent settings, kept locally
+.agents/
+.claude/
+.codex/
 
 # IDE files
 .vs/
