@@ -1,0 +1,39 @@
+spack:
+  include:
+    - ../common.yaml
+
+  toolchains:
+    gcc16:
+      - spec: "%c=gcc@16.2"
+        when: "%c"
+      - spec: "%cxx=gcc@16.2"
+        when: "%cxx"
+      - spec: "%fortran=gcc@16.2"
+        when: "%fortran"
+
+  view:
+    default:
+      root: .spack-env/view
+      link: run
+
+  specs:
+    - group: compiler
+      specs:
+        - gcc@16.2.0
+        - $build_tools
+        - $docs_tools
+
+    - group: deps
+      needs: [compiler]
+      specs:
+        - matrix:
+            - [$core_deps, $optional_deps, $io_python_deps, quest@4.3.0 +openmp ~mpi]
+            - ["%gcc16"]
+      override:
+        packages:
+          c:
+            prefer: [gcc@16.2.0]
+          cxx:
+            prefer: [gcc@16.2.0]
+          fortran:
+            prefer: [gcc@16.2.0]

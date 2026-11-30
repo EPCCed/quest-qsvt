@@ -1,0 +1,18 @@
+spack:
+  include:
+    - ../common.yaml
+
+  # Uses the site compiler detected by `spack compiler find` or configured in
+  # ~/.spack/packages.yaml (no compiler group is built from source).
+  # On clusters with site MPI, replace `quest@4.3.0 +openmp ~mpi` with
+  # `quest@4.3.0 +openmp +mpi +subcomm` and register your site MPI external.
+  view:
+    default:
+      root: .spack-env/view
+      link: run
+
+  specs:
+    - $build_tools
+    - $core_deps
+    - $optional_deps
+    - quest@4.3.0 +openmp ~mpi

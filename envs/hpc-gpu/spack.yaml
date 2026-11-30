@@ -1,0 +1,19 @@
+spack:
+  include:
+    - ../common.yaml
+
+  # Template for NVIDIA GPU clusters without Nix/devenv.
+  # Register site external compilers, CUDA, and MPI in ~/.spack/packages.yaml
+  # (or site config) and set cuda_arch for your target GPUs (e.g. cuda_arch=80
+  # for A100, cuda_arch=90 for H100). To enable cuQuantum, export CUQUANTUM_ROOT
+  # and append `+cuquantum` to the quest spec.
+  view:
+    default:
+      root: .spack-env/view
+      link: run
+
+  specs:
+    - $build_tools
+    - $core_deps
+    - $optional_deps
+    - quest@4.3.0 +openmp +mpi +subcomm +cuda

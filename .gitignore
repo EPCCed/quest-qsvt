@@ -56,3 +56,7 @@ devenv.local.yaml
 
 # pre-commit
 .pre-commit-config.yaml
+
+# Spack environments
+envs/*/spack.lock
+envs/*/.spack-env/

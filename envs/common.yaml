@@ -1,0 +1,46 @@
+repos:
+  quest_qsvt: ./repo/spack_repo/quest_qsvt
+
+concretizer:
+  unify: true
+
+definitions:
+  - build_tools:
+      - "cmake@3.28:"
+      - ninja
+      - pkgconf
+  - docs_tools:
+      - doxygen
+      - graphviz
+      - doxygen-awesome-css
+  - io_python_deps:
+      - python@3.12:3.14
+      - py-numpy
+      - py-scipy
+      - py-h5py ~mpi
+  - regen_tools:
+      - py-matplotlib
+      - py-mpmath
+      - py-pyqsp
+      - py-nlft-qsp
+  - core_deps:
+      - eigen@5.0.1
+      - "boost@1.90.0: +atomic +chrono +date_time +exception +filesystem +graph +iostreams +locale +log +math +program_options +random +regex +serialization +system +thread +timer +wave"
+      - "fmt@12.0:"
+      - "spdlog@1.16:"
+      - "range-v3@0.12.0:"
+      - autodiff@1.1.2
+      - glaze@9.0.0
+      - stdexec@2025.03.04
+      - "asio@1.38.0:"
+      - hwloc
+      - jemalloc
+      - hpx@2.0.0 cxxstd=20 malloc=jemalloc networking=none
+      - pocketfft
+      - hdf5@1.14.6 +hl ~mpi
+      - h5pp@1.11.3
+      - "cli11@2.6.2:"
+      - "catch2@3.8:"
+  - optional_deps:
+      - caliper@2.15.0 ~mpi ~adiak ~gotcha ~papi ~libunwind ~libdw ~sampler ~kokkos
+      - fftw@3.3.11 ~mpi precision=float,double,long_double
