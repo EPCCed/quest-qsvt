@@ -20,18 +20,26 @@ devenv shell      # or: nix develop
 
 The environment provides CMake, Ninja, the native libraries, QuEST, the Python
 tools used to generate reference data, and the documentation tools. On macOS it
-uses Clang 23 with libc++ and LLVM OpenMP; on Linux it uses the default GCC and
-libstdc++ of the pinned Nixpkgs revision. Network access is needed only to
-fetch missing Nix inputs; configuring, building, testing and generating
+uses Clang 23 with libc++ and LLVM OpenMP; on Linux it uses GCC 16.2 and
+libstdc++ from the pinned Nixpkgs revision, and provides `clang-tools`
+(`clang-format`, `clang-tidy`, `clangd`). Interactive development shells set
+`hardeningDisable = [ "all" ]` and `NIX_ENFORCE_NO_NATIVE = "0"` so `-O0`
+debug builds (`-Werror`), sanitizers, and `-march=native` builds work cleanly
+while packaged Nix derivations retain full hardening. Network access is needed
+only to fetch missing Nix inputs; configuring, building, testing and generating
 documentation then work offline. Nix and devenv pin their inputs in
 `flake.lock` and `devenv.lock` respectively. Update them together and
 deliberately, with `nix flake update nixpkgs` and `devenv update nixpkgs`, and
 review both lockfile changes.
 
+If your Git checkout has unhydrated Git LFS pointer files, run `git lfs pull`
+before running the CLI tests or regenerating the Pennylane inverse catalog.
+
 The pinned environment supports Apple Silicon macOS (`aarch64-darwin`),
 `x86_64-linux` and `aarch64-linux`; the selected Nixpkgs revision no longer
-supports Intel macOS. Elsewhere, plain CMake can be used with independently
-installed dependencies.
+supports Intel macOS. On systems without Nix or devenv (including HPC clusters),
+use the Spack 1.2+ environments below or plain CMake with site-provided
+dependencies.
 
 ### QuEST variants
 
@@ -120,6 +128,39 @@ the devenv environment before running CMake, builds, programs and the
 debugger, and the presets in `CMakePresets.json` and `CMakeUserPresets.json`
 can be used with that toolchain. The first load evaluates the environment and
 may take some time.
+
+### Spack environments (1.2+)
+
+For systems without Nix or devenv (local workstations and HPC clusters), the
+`envs/` directory provides Spack 1.2+ environments backed by `envs/common.yaml`
+and an in-tree Package API v2.7 repository (`envs/repo/spack_repo/quest_qsvt/`
+supplying `stdexec`, `hpx@2.0.0`, `quest@4.3.0`, `glaze@9.0.0`, `h5pp@1.11.3`,
+`pocketfft`, `doxygen-awesome-css`, `py-pyqsp`, and `py-nlft-qsp`). Each
+environment materializes a `link: run` view under `envs/<name>/.spack-env/view`.
+
+- `envs/gcc16`: Self-contained GCC 16.2 environment using Spack 1.2+ spec groups
+  (`compiler` and `deps`) and a `%gcc16` toolchain matrix, including docs and
+  IO Python dependencies.
+- `envs/hpc`: Lean cluster environment without a `compiler` spec group; uses the
+  site compiler detected by `spack compiler find` / `~/.spack/packages.yaml`
+  (switch `quest` to `+openmp +mpi +subcomm` for multi-node MPI).
+- `envs/hpc-gpu`: Template for NVIDIA GPU + MPI clusters (`quest@4.3.0 +openmp +mpi +subcomm +cuda`;
+  configure site `cuda`/`mpi` externals, `cuda_arch`, and optional `CUQUANTUM_ROOT`).
+
+Provision and activate the GCC 16.2 environment:
+
+```bash
+source ~/spack/share/spack/setup-env.sh
+spack -e envs/gcc16 install
+spack env activate envs/gcc16
+```
+
+Once activated, the standard presets (`debug`, `release`, `docs`) and the local
+presets in `CMakeUserPresets.json.example` (`local-debug`, `local-release`)
+build directly against the Spack view compiler and dependencies without extra
+flags. Alternatively, use `spack-gcc-debug`, `spack-gcc-release`,
+`spack-gcc-docs`, `spack-hpc-release`, or `local-spack-*` to point CMake at the
+view without activating the environment first.
 
 ### Site-provided dependencies
 

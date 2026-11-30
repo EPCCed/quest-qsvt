@@ -17,16 +17,21 @@ embedded simulations, and Hadamard overlap estimation.
   build; Catch2 for the tests.
 
 CMake only discovers installed packages and never downloads dependencies. The
-pinned development environment provides all of them:
+pinned development environment provides all of them (via Nix or Spack 1.2+):
 
 ```bash
-devenv shell      # or: nix develop
+devenv shell                 # or: nix develop
+# or without Nix/devenv (Spack 1.2+):
+spack env activate envs/gcc16
 ```
+
+If checking out from Git without automatic LFS hydration, pull the HDF5 test
+fixtures once with `git lfs pull`.
 
 macOS uses Clang with libc++ and LLVM OpenMP; Linux uses GCC and libstdc++.
 The default QuEST package is a portable CPU/OpenMP build. Linux users can opt
 into CUDA, cuQuantum, and MPI with `nix develop .#gpu`; see
-[Getting started](docs/guides/getting_started.md) for GPU, HPC, and
+[Getting started](docs/guides/getting_started.md) for Spack, GPU, HPC, and
 operator-provided dependency setups.
 
 ## Build and test
@@ -43,9 +48,13 @@ configures, builds, and runs the test suite in `out/build/debug`. Other presets:
 | `core-debug` | Backend-neutral core without QuEST |
 | `docs` | Debug build plus Doxygen and the IO reader tests |
 | `gcc-*`, `clang-*` | Force a specific compiler |
+| `spack-gcc-debug`, `spack-gcc-release`, `spack-gcc-docs` | Build directly against `envs/gcc16/.spack-env/view` |
+| `spack-hpc-release` | Build against `envs/hpc/.spack-env/view` using site `CC`/`CXX` |
 
 Personal settings go in an untracked `CMakeUserPresets.json`; see
-`CMakeUserPresets.json.example`. Options and targets are listed in
+`CMakeUserPresets.json.example` (`local-debug` and `local-release` honor the
+active `devenv`, Nix, or Spack environment, and `local-spack-*` target
+`envs/gcc16` directly). Options and targets are listed in
 [CMake options, presets, and targets](docs/reference/cmake_and_targets.md),
 and the test layout in [Testing](docs/reference/testing.md).
 

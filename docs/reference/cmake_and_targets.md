@@ -108,8 +108,9 @@ link it; a single-process QuEST never picks up an unrelated system MPI.
 ## Presets
 
 All presets use Ninja, build into `out/build/<preset>`, and take the compiler
-and packages from the active environment: `devenv shell`, `nix develop`, or
-site modules and `CMAKE_PREFIX_PATH` on HPC systems.
+and packages from the active environment (`devenv shell`, `nix develop`,
+`spack env activate`, or site modules and `CMAKE_PREFIX_PATH` on HPC systems),
+except the `spack-*` presets which point directly at `envs/<name>/.spack-env/view`.
 
 | Preset | Configuration |
 |---|---|
@@ -118,16 +119,21 @@ site modules and `CMAKE_PREFIX_PATH` on HPC systems.
 | `core-debug` | Debug build of the backend-neutral core (`quest_qsvt_ENABLE_QUEST=OFF`). |
 | `docs` | Debug build with Doxygen and the IO reader tests. |
 | `gcc-debug`, `gcc-release`, `clang-debug`, `clang-release` | As `debug`/`release`, forcing `gcc`/`g++` or `clang`/`clang++`. |
+| `spack-gcc-debug`, `spack-gcc-release`, `spack-gcc-docs` | Build with `envs/gcc16/.spack-env/view` (`Debug`, `RelWithDebInfo`, and `Debug` + docs/IO). |
+| `spack-hpc-release` | `RelWithDebInfo` build with `envs/hpc/.spack-env/view`, honoring site `CC`/`CXX`. |
 
 Each configure preset has a build and test preset of the same name, and
-`debug`, `core-debug`, and `release` also have workflow presets:
+`debug`, `core-debug`, `release`, `spack-gcc-debug`, and `spack-gcc-release`
+also have workflow presets:
 
 ```bash
 cmake --workflow --preset debug
 ```
 
 Personal settings belong in an untracked `CMakeUserPresets.json`; see
-`CMakeUserPresets.json.example`. Use a fresh build directory when changing
+`CMakeUserPresets.json.example` (which defines `local-debug`/`local-release` for
+the active environment and `local-spack-debug`/`local-spack-release` for
+`envs/gcc16`). Use a fresh build directory when changing
 compiler, C++ standard library, or QuEST variant.
 
 ## Installed package targets

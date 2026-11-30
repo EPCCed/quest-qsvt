@@ -9,7 +9,7 @@
     {
       "name": "base",
       "hidden": true,
-      "description": "Ninja build with the compiler and packages of the active environment (devenv shell, nix develop, or site modules)",
+      "description": "Ninja build with the compiler and packages of the active environment (devenv shell, nix develop, spack env activate, or site modules)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "installDir": "${sourceDir}/out/install/${presetName}",
@@ -36,6 +36,47 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "spack-common",
+      "description": "Shared Spack view environment and RPATH wiring",
+      "hidden": true,
+      "inherits": "base",
+      "environment": {
+        "PATH": "$env{SPACK_VIEW}/bin:$penv{PATH}",
+        "LD_LIBRARY_PATH": "$env{SPACK_VIEW}/lib64:$env{SPACK_VIEW}/lib:$penv{LD_LIBRARY_PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "$env{SPACK_VIEW}",
+        "Python3_ROOT_DIR": "$env{SPACK_VIEW}",
+        "Python3_FIND_STRATEGY": "LOCATION",
+        "CMAKE_BUILD_WITH_INSTALL_RPATH": "OFF",
+        "CMAKE_INSTALL_RPATH_USE_LINK_PATH": "ON",
+        "CMAKE_EXE_LINKER_FLAGS": "-Wl,-rpath,$env{SPACK_VIEW}/lib64 -Wl,-rpath,$env{SPACK_VIEW}/lib",
+        "CMAKE_SHARED_LINKER_FLAGS": "-Wl,-rpath,$env{SPACK_VIEW}/lib64 -Wl,-rpath,$env{SPACK_VIEW}/lib"
+      }
+    },
+    {
+      "name": "spack-gcc-common",
+      "description": "Spack GCC 16.2 environment settings",
+      "hidden": true,
+      "inherits": "spack-common",
+      "environment": {
+        "SPACK_VIEW": "${sourceDir}/envs/gcc16/.spack-env/view"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "$env{SPACK_VIEW}/bin/gcc",
+        "CMAKE_CXX_COMPILER": "$env{SPACK_VIEW}/bin/g++"
+      }
+    },
+    {
+      "name": "spack-hpc-common",
+      "description": "Spack HPC environment settings (honors site CC/CXX)",
+      "hidden": true,
+      "inherits": "spack-common",
+      "environment": {
+        "SPACK_VIEW": "${sourceDir}/envs/hpc/.spack-env/view"
       }
     },
     {
@@ -94,6 +135,43 @@
       "name": "clang-release",
       "displayName": "Clang Release",
       "inherits": ["clang", "release"]
+    },
+    {
+      "name": "spack-gcc-debug",
+      "displayName": "Spack GCC 16.2 Debug",
+      "description": "Debug build with Spack GCC 16.2",
+      "inherits": "spack-gcc-common",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "spack-gcc-release",
+      "displayName": "Spack GCC 16.2 RelWithDebInfo",
+      "description": "Optimized build with debug information using Spack GCC 16.2",
+      "inherits": "spack-gcc-common",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "spack-gcc-docs",
+      "displayName": "Spack GCC 16.2 Debug with docs and IO tests",
+      "description": "Spack GCC 16.2 Debug build that also generates Doxygen and runs the HDF5/JSON reader tests",
+      "inherits": "spack-gcc-debug",
+      "cacheVariables": {
+        "quest_qsvt_ENABLE_DOCS": "ON",
+        "quest_qsvt_ENABLE_IO_TESTS": "ON"
+      }
+    },
+    {
+      "name": "spack-hpc-release",
+      "displayName": "Spack HPC RelWithDebInfo",
+      "description": "Optimized build with debug information using the Spack HPC environment",
+      "inherits": "spack-hpc-common",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     }
   ],
   "buildPresets": [
@@ -104,7 +182,11 @@
     { "name": "gcc-debug", "configurePreset": "gcc-debug" },
     { "name": "gcc-release", "configurePreset": "gcc-release" },
     { "name": "clang-debug", "configurePreset": "clang-debug" },
-    { "name": "clang-release", "configurePreset": "clang-release" }
+    { "name": "clang-release", "configurePreset": "clang-release" },
+    { "name": "spack-gcc-debug", "configurePreset": "spack-gcc-debug" },
+    { "name": "spack-gcc-release", "configurePreset": "spack-gcc-release" },
+    { "name": "spack-gcc-docs", "configurePreset": "spack-gcc-docs" },
+    { "name": "spack-hpc-release", "configurePreset": "spack-hpc-release" }
   ],
   "testPresets": [
     {
@@ -124,7 +206,11 @@
     { "name": "gcc-debug", "inherits": "test-base", "configurePreset": "gcc-debug" },
     { "name": "gcc-release", "inherits": "test-base", "configurePreset": "gcc-release" },
     { "name": "clang-debug", "inherits": "test-base", "configurePreset": "clang-debug" },
-    { "name": "clang-release", "inherits": "test-base", "configurePreset": "clang-release" }
+    { "name": "clang-release", "inherits": "test-base", "configurePreset": "clang-release" },
+    { "name": "spack-gcc-debug", "inherits": "test-base", "configurePreset": "spack-gcc-debug" },
+    { "name": "spack-gcc-release", "inherits": "test-base", "configurePreset": "spack-gcc-release" },
+    { "name": "spack-gcc-docs", "inherits": "test-base", "configurePreset": "spack-gcc-docs" },
+    { "name": "spack-hpc-release", "inherits": "test-base", "configurePreset": "spack-hpc-release" }
   ],
   "workflowPresets": [
     {
@@ -149,6 +235,22 @@
         { "type": "configure", "name": "release" },
         { "type": "build", "name": "release" },
         { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "spack-gcc-debug",
+      "steps": [
+        { "type": "configure", "name": "spack-gcc-debug" },
+        { "type": "build", "name": "spack-gcc-debug" },
+        { "type": "test", "name": "spack-gcc-debug" }
+      ]
+    },
+    {
+      "name": "spack-gcc-release",
+      "steps": [
+        { "type": "configure", "name": "spack-gcc-release" },
+        { "type": "build", "name": "spack-gcc-release" },
+        { "type": "test", "name": "spack-gcc-release" }
       ]
     }
   ]

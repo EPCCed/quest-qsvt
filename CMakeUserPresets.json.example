@@ -9,7 +9,7 @@
     {
       "name": "local-common",
       "hidden": true,
-      "description": "Local settings; configure from `devenv shell` or `nix develop`",
+      "description": "Local settings; configure from `devenv shell`, `nix develop`, or `spack env activate`",
       "cacheVariables": {
         "quest_qsvt_ENABLE_DOCS": "ON",
         "quest_qsvt_ENABLE_IO_TESTS": "ON"
@@ -24,14 +24,28 @@
       "name": "local-release",
       "displayName": "Local Release",
       "inherits": ["local-common", "release"]
+    },
+    {
+      "name": "local-spack-debug",
+      "displayName": "Local Spack GCC Debug",
+      "inherits": ["local-common", "spack-gcc-debug"]
+    },
+    {
+      "name": "local-spack-release",
+      "displayName": "Local Spack GCC Release",
+      "inherits": ["local-common", "spack-gcc-release"]
     }
   ],
   "buildPresets": [
     { "name": "local-debug", "configurePreset": "local-debug" },
-    { "name": "local-release", "configurePreset": "local-release" }
+    { "name": "local-release", "configurePreset": "local-release" },
+    { "name": "local-spack-debug", "configurePreset": "local-spack-debug" },
+    { "name": "local-spack-release", "configurePreset": "local-spack-release" }
   ],
   "testPresets": [
     { "name": "local-debug", "inherits": "test-base", "configurePreset": "local-debug" },
-    { "name": "local-release", "inherits": "test-base", "configurePreset": "local-release" }
+    { "name": "local-release", "inherits": "test-base", "configurePreset": "local-release" },
+    { "name": "local-spack-debug", "inherits": "test-base", "configurePreset": "local-spack-debug" },
+    { "name": "local-spack-release", "inherits": "test-base", "configurePreset": "local-spack-release" }
   ]
 }

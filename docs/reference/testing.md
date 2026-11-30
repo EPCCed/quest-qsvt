@@ -8,7 +8,8 @@ installed-package layout, or the behaviour of dependencies.
 
 ## Running the tests
 
-From `devenv shell` or `nix develop`:
+From `devenv shell`, `nix develop`, or `spack env activate envs/gcc16` (after
+running `git lfs pull` if HDF5 CLI fixtures are unhydrated):
 
 ```bash
 cmake --workflow --preset debug        # configure, build, and run CTest
