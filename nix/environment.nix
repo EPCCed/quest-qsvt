@@ -6,6 +6,7 @@ let
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
   stdenv = if darwin then pkgs.llvmPackages_23.libcxxStdenv else pkgs.stdenv;
   sameCompiler = package: if darwin then package.override { inherit stdenv; } else package;
+  hardeningDisable = [ "all" ];
   hpxSource = pkgs.fetchFromGitHub {
     owner = "TheHPXProject"; repo = "hpx"; tag = "v2.0.0";
     hash = "sha256-9ot3584DGSbT2Bqp0ejS8KyWzQn0fy1aYHcQ6TP1Bho=";
@@ -30,7 +31,7 @@ let
       patches = [ ./hpx-external-stdexec.patch ];
       buildInputs = [ final.asio final.boost ];
       propagatedBuildInputs = (old.propagatedBuildInputs or []) ++ [ final.stdexec final.jemalloc ];
-      cmakeFlags = (old.cmakeFlags or []) ++ [
+      cmakeFlags = [
         "-DHPX_WITH_CXX_STANDARD=20"
         "-DHPX_WITH_CXX_MODULES=OFF"
         "-DHPX_WITH_MALLOC=jemalloc"
@@ -44,6 +45,7 @@ let
         "-DHPX_WITH_FETCH_HWLOC=OFF"
         "-DHPX_WITH_FETCH_STDEXEC=OFF"
         "-DHPX_WITH_FETCH_APEX=OFF"
+        "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
       ];
       meta = old.meta // { platforms = lib.platforms.unix; };
     });
@@ -181,7 +183,7 @@ let
     ++ [ dependencies.python ]
     ++ dependencies.quest.developmentTools
     ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
-    ++ lib.optionals darwin [ pkgs.llvmPackages_23.clang-tools ];
+    ++ [ (if darwin then pkgs.llvmPackages_23.clang-tools else pkgs.clang-tools) ];
   env = {
     # Keep development discovery order, then expose split libraries from the
     # same direct package values. Do not derive getLib from selected dev outputs.
@@ -189,9 +191,10 @@ let
       (map lib.getDev cmakeDependencies) ++ (map lib.getLib cmakeDependencies)
     )));
     DOXYGEN_AWESOME_CSS_DIR = "${dependencies.doxygen-awesome-css}";
+    NIX_ENFORCE_NO_NATIVE = "0";
     PYTHONNOUSERSITE = "1";
   };
 in {
-  inherit stdenv dependencies cmakeDependencies packages env;
-  shell = (pkgs.mkShell.override { inherit stdenv; }) ({ inherit packages; } // env);
+  inherit stdenv dependencies cmakeDependencies packages env hardeningDisable;
+  shell = (pkgs.mkShell.override { inherit stdenv; }) ({ inherit packages hardeningDisable; } // env);
 }

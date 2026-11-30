@@ -20,6 +20,7 @@ in {
   };
   config = {
     stdenv = environment.stdenv;
+    hardeningDisable = environment.hardeningDisable;
     packages = environment.packages;
     env = environment.env;
   };
